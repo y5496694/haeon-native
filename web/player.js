@@ -94,7 +94,7 @@ function render(){
     $("toast").textContent=s.message;
     $("hint").textContent=s.prompt;
     $("aim").hidden=hud.reticle===false;
-    stats={geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0};
+    stats={geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0,zone:packet?.zone??null};
 }
 function resetInput(){keys.clear();pressed.clear();drag=null;axis=[0,0];$("stick").firstElementChild.style.transform=""}
 function turn(x,y){
@@ -228,6 +228,10 @@ function connect(){
             return;
         }
         if(!msg.players[ident])return;
+        if(msg.zone!==undefined && packet?.zone!==msg.zone){
+            packet=prev=null;
+            try {sessionStorage.setItem(key+".shard",String(msg.zone))}catch {}
+        }
         if(msg.base!==undefined){
             if(!packet||packet.world.frame!==msg.base){ws.close();throw Error("Missing previous snapshot")}
             const bodies={...packet.world.bodies};
@@ -238,7 +242,7 @@ function connect(){
         }
         if(!packet)look=[...msg.players[ident].look];
         prev=packet;packet=msg;arrival=performance.now();
-        $("online").textContent="ONLINE   •   "+Object.keys(msg.players).length+" / "+online;
+        $("online").textContent=(msg.zone===undefined?"ONLINE":"WORLD "+(msg.zone+1))+"   •   "+Object.keys(msg.players).length+" / "+online;
         mix(msg.sounds.map(a=>[a.asset,a.db,a.loop]));
     };
     ws.onclose=()=>{$("online").textContent="연결 종료 · 새로 고침으로 재접속";resetInput()};

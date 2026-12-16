@@ -16,6 +16,8 @@ import replication
 from aiohttp import ClientSession, TCPConnector, web
 from gateway import Gateways, controls, encode, merge
 from hosting import Simulation
+from nodes import RemoteSimulation
+from roaming import Realm, profile_id
 from spec import check, require
 from storage import Store
 
@@ -58,12 +60,16 @@ class Authority:
         self.game = json.loads((root / "game.json").read_text(encoding="utf8"))
         self.durability = cfg.get("durability", "periodic") if store else "memory"
         self.commit_before_send = self.durability in ("sync", "wal")
-        self.sim = Simulation(
+        self.realm = None
+        self.tick_lock = asyncio.Lock()
+        nodes = cfg.get("nodes")
+        self.sim = (RemoteSimulation if nodes else Simulation)(
             root,
             index,
             self.game["revision"],
             cfg.get("restarts", 3),
             cfg.get("fault_round", 0) if index == 0 else 0,
+            **({"nodes": nodes} if nodes else {}),
         )
         self.retain = bool(self.store or self.sim.limit)
         self.durable_frame = None
@@ -82,7 +88,11 @@ class Authority:
     def reserve(self, token, persistent):
         if len(self.users) >= self.limit:
             raise web.HTTPServiceUnavailable(text="Room full")
-        ident = hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
+        ident = (
+            profile_id(self.game["revision"], token)
+            if self.realm
+            else hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
+        )
         if ident in self.users:
             raise web.HTTPConflict(text="Profile already present")
         saved = None
@@ -96,7 +106,11 @@ class Authority:
         )
 
     async def native(self, token, persistent, doc):
-        ident = hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
+        ident = (
+            profile_id(self.game["revision"], token)
+            if self.realm
+            else hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
+        )
         user = self.users.get(ident)
         if user is not None and user["ws"] is not None:
             raise web.HTTPConflict()
@@ -171,107 +185,114 @@ class Authority:
         clock = asyncio.get_running_loop().time
         deadline = clock()
         while not self.stopping:
-            restores = {}
-            tracked = set()
-            now = clock()
-            connections = {}
-            participants = {}
-            for k, u in list(self.users.items()):
-                if u["ws"] is None and u["reply"] is None and now - u["last"] > 3:
-                    self.users.pop(k, None)
-                    continue
-                if not u["joined"]:
-                    continue
-                msg = u["input"].copy()
-                if now - u["last"] > 0.45:
-                    msg = {"seq": msg["seq"]}
-                if u["restore"]:
-                    restores[k] = u["restore"]
-                    u["restore"] = None
-                if u["persistent"]:
-                    tracked.add(k)
-                connections[k] = u
-                participants[k] = msg
-                u["input"].update(use=False, jump=False, buttons=[])
-            if participants or self.count:
-                command = dict(
-                    players=participants,
-                    frames=60 // self.hz,
-                    restore=restores,
-                    persist=self.retain,
-                    binary=True,
-                    interest=self.interest,
-                )
-                submitted = clock()
-                data, raw = await self.sim.advance(command, connections)
-                received = clock()
-                roster = replication.Roster(data, raw, len(participants), self.retain, self.interest > 0)
-                private = data.pop("checkpoint", None)
-                if self.retain:
-                    self.sim.remember(data["world"], private, roster, connections)
-                if self.store:
-                    self.latest = self.sim.save
-                    self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
-                prepared = clock()
-                # No socket sees this frame until the world and persistent profiles have
-                # been committed in the same transaction when synchronous mode is enabled.
-                if self.commit_before_send:
-                    await self.store.save([(self.index, self.latest, self.dirty)])
-                    self.saved(self.latest["frame"])
-                    self.dirty = {}
-                    self.latest = None
-                committed = clock()
-                self.sent += 1
-                for k in participants:
-                    if self.users.get(k) is not connections[k]:
-                        continue
-                    user = self.users[k]
-                    ws = user["ws"]
-                    if ws is None:
-                        pending = user["reply"]
-                        if (
-                            pending is not None
-                            and not pending.done()
-                            and roster.player(roster.index[k])["ack"] >= user["input"]["seq"]
-                        ):
-                            shown = roster.players(roster.visible[k])
-                            pending.set_result(
-                                encode(
-                                    {
-                                        **data,
-                                        "id": k,
-                                        "hz": self.hz,
-                                        "players": shown,
-                                        "resumed": user["resumed"],
-                                    }
-                                ).encode()
-                            )
-                        continue
-                self.coalesced += self.delivery.publish(
-                    self.index, data, roster, raw, len(participants), self.retain, self.interest > 0
-                )
-                done = clock()
-                self.last_frame = data["world"]["frame"]
-                if participants:
-                    if not self.count:
-                        self.history.clear()
-                    if done - now > 1 / self.hz:
-                        self.overruns += 1
-                    self.history.append(
-                        (
-                            done,
-                            self.last_frame,
-                            submitted - now,
-                            received - submitted,
-                            prepared - received,
-                            committed - prepared,
-                            done - committed,
-                            done - now,
-                        )
-                    )
-            self.count = len(participants)
+            async with self.tick_lock:
+                await self.advance(clock)
             deadline = max(deadline + 1 / self.hz, clock() - 0.1)
             await asyncio.sleep(max(0, deadline - clock()))
+
+    async def advance(self, clock):
+        restores = {}
+        tracked = set()
+        now = clock()
+        connections = {}
+        participants = {}
+        for k, u in list(self.users.items()):
+            if u["ws"] is None and u["reply"] is None and now - u["last"] > 3:
+                self.users.pop(k, None)
+                continue
+            if not u["joined"]:
+                continue
+            msg = u["input"].copy()
+            if now - u["last"] > 0.45:
+                msg = {"seq": msg["seq"]}
+            if u["restore"]:
+                restores[k] = u["restore"]
+                u["restore"] = None
+            if u["persistent"]:
+                tracked.add(k)
+            connections[k] = u
+            participants[k] = msg
+            u["input"].update(use=False, jump=False, buttons=[])
+        if participants or self.count or (isinstance(self.sim, RemoteSimulation) and not self.sim.alive()):
+            command = dict(
+                players=participants,
+                frames=60 // self.hz,
+                restore=restores,
+                persist=self.retain,
+                binary=True,
+                interest=self.interest,
+            )
+            submitted = clock()
+            data, raw = await self.sim.advance(command, connections)
+            received = clock()
+            roster = replication.Roster(data, raw, len(participants), self.retain, self.interest > 0)
+            private = data.pop("checkpoint", None)
+            if self.retain:
+                self.sim.remember(data["world"], private, roster, connections)
+            if self.store:
+                self.latest = self.sim.save
+                self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
+            prepared = clock()
+            # No socket sees this frame until the world and persistent profiles have
+            # been committed in the same transaction when synchronous mode is enabled.
+            if self.commit_before_send:
+                await self.store.save([(self.index, self.latest, self.dirty)])
+                self.saved(self.latest["frame"])
+                self.dirty = {}
+                self.latest = None
+            committed = clock()
+            if self.realm:
+                data["zone"] = self.index
+                self.realm.observe(self, roster, tracked)
+            self.sent += 1
+            for k in participants:
+                if self.users.get(k) is not connections[k]:
+                    continue
+                user = self.users[k]
+                ws = user["ws"]
+                if ws is None:
+                    pending = user["reply"]
+                    if (
+                        pending is not None
+                        and not pending.done()
+                        and roster.player(roster.index[k])["ack"] >= user["input"]["seq"]
+                    ):
+                        shown = roster.players(roster.visible[k])
+                        pending.set_result(
+                            encode(
+                                {
+                                    **data,
+                                    "id": k,
+                                    "hz": self.hz,
+                                    "players": shown,
+                                    "resumed": user["resumed"],
+                                }
+                            ).encode()
+                        )
+                    continue
+            self.coalesced += self.delivery.publish(
+                self.index, data, roster, raw, len(participants), self.retain, self.interest > 0
+            )
+            done = clock()
+            self.last_frame = data["world"]["frame"]
+            if participants:
+                if not self.count:
+                    self.history.clear()
+                if done - now > 1 / self.hz:
+                    self.overruns += 1
+                self.history.append(
+                    (
+                        done,
+                        self.last_frame,
+                        submitted - now,
+                        received - submitted,
+                        prepared - received,
+                        committed - prepared,
+                        done - committed,
+                        done - now,
+                    )
+                )
+        self.count = len(participants)
 
 
 class Hub:
@@ -279,23 +300,40 @@ class Hub:
 
     def __init__(self, rooms):
         self.rooms = rooms
+        self.realm = rooms[0].realm
+
+    def resolve(self, shard, uid):
+        room = self.rooms[shard]
+        if self.realm and uid not in room.users:
+            return self.realm.active(uid) or room
+        return room
 
     async def reserve(self, shard, token, persistent):
         room = min(self.rooms, key=lambda r: len(r.users)) if shard is None else self.rooms[shard]
+        if self.realm:
+            async with self.realm.moves:
+                uid = profile_id(room.game["revision"], token)
+                selected = self.realm.route(uid, room)
+                async with selected.tick_lock:
+                    return selected.reserve(token, persistent)
         return room.reserve(token, persistent)
 
     def join(self, shard, uid):
-        self.rooms[shard].users[uid]["joined"] = True
+        self.resolve(shard, uid).users[uid]["joined"] = True
 
     def input(self, shard, uid, event):
-        u = self.rooms[shard].users[uid]
+        u = self.resolve(shard, uid).users[uid]
         u.update(input=merge(u["input"], event), last=asyncio.get_running_loop().time())
 
     def leave(self, shard, uid):
-        self.rooms[shard].users.pop(uid, None)
+        self.resolve(shard, uid).users.pop(uid, None)
 
     async def native(self, shard, *args):
-        return await self.rooms[shard].native(*args)
+        room = self.rooms[shard]
+        if self.realm:
+            async with self.realm.moves:
+                room = self.realm.route(profile_id(room.game["revision"], args[0]), room)
+        return await room.native(*args)
 
     async def config(self):
         room = self.rooms[0]
@@ -306,6 +344,7 @@ class Hub:
             revision=room.game["revision"],
             shards=[len(r.users) for r in self.rooms],
             persistent=bool(room.store),
+            roaming=bool(room.realm),
             capacity=room.limit * len(self.rooms),
         )
 
@@ -315,7 +354,13 @@ async def run(job):
     root = Path(cfg["root"])
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf8"))
     store = (
-        Store(cfg["store"], manifest["revision"], cfg["shards"], cfg.get("durability", "periodic"))
+        Store(
+            cfg["store"],
+            manifest["revision"],
+            cfg["shards"],
+            cfg.get("durability", "periodic"),
+            cfg.get("roaming", False),
+        )
         if cfg["store"]
         else None
     )
@@ -325,6 +370,9 @@ async def run(job):
     ]
     room = rooms[0]
 
+    realm = Realm(rooms, store, cfg.get("portals", [])) if cfg.get("roaming") else None
+    for r in rooms:
+        r.realm = realm
     delivery = Gateways(cfg, Hub(rooms))
     for r in rooms:
         r.delivery = delivery
@@ -356,7 +404,14 @@ async def run(job):
     def publish():
         tmp = job / "metrics.tmp"
         tmp.write_text(
-            encode(dict(timestamp=time.time(), shards=[r.metrics() for r in rooms])), encoding="utf8"
+            encode(
+                dict(
+                    timestamp=time.time(),
+                    shards=[r.metrics() for r in rooms],
+                    realm=realm.stats() if realm else None,
+                )
+            ),
+            encoding="utf8",
         )
         try:
             tmp.replace(job / "metrics.json")
@@ -374,6 +429,9 @@ async def run(job):
             encode(
                 dict(
                     url=f"http://{host}:{port}/",
+                    roaming=bool(realm),
+                    revision=manifest["revision"],
+                    nodes=len(cfg.get("nodes", [])),
                     players=room.limit,
                     hz=room.hz,
                     session=job.name,
@@ -396,6 +454,8 @@ async def run(job):
                     await task
             await asyncio.sleep(0.1)
             tick += 1
+            if realm:
+                await realm.requests(job)
             pending = list(job.glob("checkpoint-*.request")) if store else []
             if tick % 10 == 0 or pending:
                 await flush()
@@ -411,6 +471,8 @@ async def run(job):
         for r in rooms:
             r.stopping = True
         await asyncio.gather(*tasks, return_exceptions=True)
+        if realm:
+            await asyncio.gather(*list(realm.jobs.values()), return_exceptions=True)
         try:
             await flush()
             publish()
@@ -703,7 +765,7 @@ def parallel_load(url, count, rounds, shards, interest, signal, tokens, turn_eve
     )
 
 
-async def check_reconnect(url, store, tokens, shards, signal, samples):
+async def check_reconnect(url, store, tokens, shards, signal, samples, roaming=False):
     """Compare the live post-restart packets with the persisted row for each private profile."""
     import sqlite3
     from contextlib import closing
@@ -720,7 +782,11 @@ async def check_reconnect(url, store, tokens, shards, signal, samples):
 
         async def restore(j, token):
             shard = j % shards
-            uid = hashlib.sha256((revision + str(shard) + token).encode()).hexdigest()[:24]
+            uid = (
+                profile_id(revision, token)
+                if roaming
+                else hashlib.sha256((revision + str(shard) + token).encode()).hexdigest()[:24]
+            )
             saved = peers[shard, uid]
             require(saved["ack"] >= samples + 8, "Stale player checkpoint")
             async with http.ws_connect(
@@ -829,7 +895,13 @@ async def join(url, ops, profile=None, shard=0):
                         await ws.send_json(dict(msg, seq=seq))
                         while last["self"]["ack"] < seq:
                             last = await receive()
-            return dict(id=ident, results=history, resumed=hello["resumed"], shard=hello["shard"], **last)
+            return dict(
+                id=ident,
+                results=history,
+                resumed=hello["resumed"],
+                shard=last.get("zone", hello["shard"]),
+                **last,
+            )
 
 
 if __name__ == "__main__":

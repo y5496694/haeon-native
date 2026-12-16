@@ -10,7 +10,7 @@ from spec import require
 
 
 class Store:
-    def __init__(self, path, revision, shards, durability="periodic"):
+    def __init__(self, path, revision, shards, durability="periodic", roaming=False):
         self.write_lock = asyncio.Lock()
         self.path = Path(path).resolve()
         self.path.parent.mkdir(exist_ok=True, parents=True)
@@ -33,6 +33,23 @@ class Store:
                 == (revision, shards),
                 "Store requires matching game revision and shard count",
             )
+        existing = self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transfers'"
+        ).fetchone()
+        if roaming and not existing:
+            require(
+                not self.db.execute("SELECT 1 FROM peers LIMIT 1").fetchone()
+                and not self.db.execute("SELECT 1 FROM worlds LIMIT 1").fetchone(),
+                "Roaming requires a new store, or an existing roaming store",
+            )
+            self.db.executescript("""
+                BEGIN;
+                CREATE UNIQUE INDEX one_location ON peers(uid);
+                CREATE TABLE transfers(request TEXT PRIMARY KEY, uid TEXT NOT NULL, signature TEXT NOT NULL,
+                                       result TEXT NOT NULL, stamp INTEGER NOT NULL);
+                COMMIT;
+            """)
+        require(not existing or roaming, "Reopen this database with --roaming")
         self.reader = sqlite3.connect(self.path)
         # Keep ordinary WAL checkpoints off the snapshot delivery path. A larger
         # automatic checkpoint remains as a fallback if housekeeping falls behind.
@@ -60,6 +77,35 @@ class Store:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def location(self, uid):
+        row = self.reader.execute("SELECT shard FROM peers WHERE uid=?", (uid,)).fetchone()
+        return row[0] if row else None
+
+    def receipt(self, request, signature):
+        row = self.reader.execute(
+            "SELECT signature,result FROM transfers WHERE request=?", (request,)
+        ).fetchone()
+        if row:
+            require(row[0] == signature, "Transfer request ID already used for different parameters")
+            return {**json.loads(row[1]), "replayed": True}
+
+    def transfer(self, states, result, signature):
+        # The unique uid and receipt live in the same transaction. Before commit a
+        # retry still sees the source, after commit it sees the original receipt.
+        with self.db:
+            changed = self.db.executemany(
+                "UPDATE peers SET shard=?, state=? WHERE uid=? AND shard=?",
+                (
+                    (result["to"], json.dumps(state, allow_nan=False), uid, result["source"])
+                    for uid, state in states.items()
+                ),
+            )
+            require(changed.rowcount == len(states), "Source profile changed during transfer")
+            self.db.execute(
+                "INSERT INTO transfers VALUES (?,?,?,?,strftime('%s','now'))",
+                (result["request"], result["id"], signature, json.dumps(result, allow_nan=False)),
+            )
+
     async def save(self, records):
         async with self.write_lock:
             await asyncio.to_thread(self.commit, records)
@@ -75,7 +121,7 @@ class Store:
                     (shard, world["frame"], encode(world)),
                 )
                 self.db.executemany(
-                    "INSERT OR REPLACE INTO peers VALUES (?,?,?)",
+                    "INSERT INTO peers VALUES (?,?,?) ON CONFLICT(shard,uid) DO UPDATE SET state=excluded.state",
                     ((shard, k, encode(v)) for k, v in players.items()),
                 )
 
@@ -106,4 +152,18 @@ def inspect_store(path, backup):
             with closing(sqlite3.connect(dest)) as copy:
                 db.backup(copy)
                 require(copy.execute("PRAGMA quick_check").fetchone() == ("ok",), "Invalid backup")
-        return dict(revision=revision, shards=shards, worlds=records, backup=backup)
+        roaming = bool(
+            db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='transfers'").fetchone()
+        )
+        return dict(
+            revision=revision,
+            shards=shards,
+            worlds=records,
+            backup=backup,
+            roaming=roaming,
+            transfers=db.execute("SELECT count(*) FROM transfers").fetchone()[0] if roaming else 0,
+            profiles_by_shard=[
+                (db.execute("SELECT count(*) FROM peers WHERE shard=?", (i,)).fetchone()[0])
+                for i in range(shards)
+            ],
+        )

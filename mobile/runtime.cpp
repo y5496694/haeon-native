@@ -350,7 +350,8 @@ string frame(int width, int height, double seconds, float side, float forward, f
     string prefix;
     if (p.online) {
         if (w.local.empty()) return "Connecting...";
-        prefix = "ONLINE  " + std::to_string(w.remote.fields().size()) + "     ";
+        prefix = (p.client.zone < 0 ? string("ONLINE") : ("WORLD " + std::to_string(p.client.zone + 1))) +
+                 "  /  " + std::to_string(w.remote.fields().size()) + "     ";
     }
     if (w.won) return prefix + w.data.at("hud").str("ending", "Complete");
     if (w.frame < w.messageUntil) return prefix + w.message;
@@ -368,11 +369,14 @@ void receive(const string& raw) {
     p.client.receive(w, raw);
     int count = int(w.remote.fields().size());
     if (!w.data.yes("qaReport")) return;
-    auto current = w.state.dump();
+    auto current = std::to_string(p.client.zone) + w.state.dump();
     if (p.reported != count || p.reportedState != current || p.client.seq % 30 == 0) {
         p.reportedState = std::move(current);
-        writeJson(p.savePath.parent_path() / "haeon-report.json",
-                  J{{"ok", true}, {"snapshot", w.snapshot()}, {"players", count}, {"ack", p.client.seq}});
+        writeJson(p.savePath.parent_path() / "haeon-report.json", J{{"ok", true},
+                                                                    {"snapshot", w.snapshot()},
+                                                                    {"players", count},
+                                                                    {"zone", p.client.zone},
+                                                                    {"ack", p.client.seq}});
         p.reported = count;
     }
 }

@@ -205,6 +205,7 @@ class Front:
             delta=delta,
             sync=False,
             joined=False,
+            shard=shard,
             outbox=asyncio.Queue(maxsize=3),
         )
         writer = None
@@ -226,11 +227,13 @@ class Front:
                     burst = burst + 1 if now - last < 0.01 else 0
                     event = controls(json.loads(msg.data), seq, self.bindings)
                     last, seq = now, event["seq"]
-                    self.hub.input(shard, ident, event)
+                    self.hub.input(u["shard"], ident, event)
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     await ws.close(code=1008, message=b"Invalid input")
                     break
         finally:
+            shard = u["shard"]
+            view = self.views[shard]
             if view.users.get(ident) is u:
                 view.users.pop(ident)
                 self.hub.leave(shard, ident)
@@ -238,6 +241,17 @@ class Front:
                 writer.cancel()
                 await asyncio.gather(writer, return_exceptions=True)
         return ws
+
+    def transfer(self, uid, source, target):
+        u = self.views[source].users.pop(uid, None)
+        if u:
+            u["shard"] = target
+            u["sync"] = False
+            # The first destination snapshot is always complete. A delta in
+            # the old world cannot serve as its base even at the same frame.
+            while not u["outbox"].empty():
+                u["outbox"].get_nowait()
+            self.views[target].users[uid] = u
 
     async def native(self, req):
         shard = self.shard(req, "0")
@@ -398,6 +412,10 @@ class Remote:
                         f.set_exception(ERRORS[packet["error"]](text=packet["text"]))
                     else:
                         f.set_result(packet.get("value", raw))
+                continue
+            if packet.get("op") == "transfer":
+                self.flush()
+                front.transfer(packet["uid"], packet["source"], packet["target"])
                 continue
             if packet.get("op") == "stop":
                 break
@@ -570,6 +588,12 @@ class Gateways:
             if w.task.done():
                 w.task.result()
                 raise RuntimeError("Lost delivery worker")
+
+    def transfer(self, uid, source, target):
+        if self.local:
+            self.local.transfer(uid, source, target)
+        for worker in self.workers:
+            worker.channel.send(dict(op="transfer", uid=uid, source=source, target=target))
 
     def stats(self, index):
         if self.local:

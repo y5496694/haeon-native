@@ -74,7 +74,11 @@ struct Room {
         Roster wire;
         auto& users = packet.at("players");
         require(users.object() && users.size() <= 512, "Invalid player count");
-        std::erase_if(peers, [&](const auto& entry) { return !users.has(entry.first); });
+        // A profile can leave and return between two simulation ticks.
+        // Explicit checkpoints take priority over stale in-memory avatars.
+        std::erase_if(peers, [&](const auto& entry) {
+            return !users.has(entry.first) || packet.at("restore").has(entry.first);
+        });
         std::set<int> occupied;
         for (auto& [_, peer] : peers)
             occupied.insert(peer.slot);

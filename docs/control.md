@@ -2,7 +2,7 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 36개
+## 명령 38개
 
 [광선 추적·지오메트리·캐릭터·서버·앱 빌드](advanced.md)와 [월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
@@ -17,6 +17,10 @@
 | `html DIR --out FILE.html` | 싱글플레이 오프라인 파일 생성 |
 | `web DIR --out DIR` | 브라우저 배포 폴더와 SHA-256 목록 생성 |
 | `browser WEB --device phone --play --out FILE.png` | 웹 리플레이, 터치 검사, 캡처 |
+| `node WEB --key PATH [--slots N]` | 조정 서버가 사용할 C++ 시뮬레이션 노드 시작 |
+| `travel SESSION --list` | 월드별로 접속 중인 영속 캐릭터 ID 조회 |
+| `travel SESSION --profile FILE` | 캐릭터의 저장 위치 조회. `--player ID`도 사용 가능 |
+| `travel SESSION --party "@party.json" --from-shard 0 --to 1 --request move1` | 지정한 캐릭터를 함께 이동. `--at X Y Z`로 첫 인원의 도착 위치 지정 |
 | `serve WEB --players 4` | HTTP 제공 및 협동 세션 생성. 0은 싱글플레이 |
 | `server SESSION [--checkpoint 또는 --stop]` | 로컬 서버 상태, 영속 월드 커밋 또는 종료 |
 | `join URL --ops OPS` | 서버에 플레이 입력 전송 및 공유 상태 검사 |
@@ -42,6 +46,10 @@
 | `build DIR --out NEW_DIR` · `verify BUILD_DIR` | 독립 게임 폴더 생성 · 배포 파일의 SHA-256 확인 |
 
 `schema cli`는 모든 선택지와 기본값을 포함합니다. `schema project`의 `$defs.action`은 규칙 안에서 가능한 동작, `schema ops`의 `$defs.op`는 모든 자동화 연산입니다. `validate`는 JSON Schema로 표현되지 않는 상호 참조도 확인합니다.
+
+### 월드 이동
+
+`serve`와 `loadtest`에서 `--nodes FILE`로 시뮬레이션 노드 목록을 읽습니다. `--roaming`은 영속 프로필의 소속 월드를 하나로 유지합니다. `serve --portals FILE`로 이동 구역을 로드합니다. `travel` 명령의 재시도와 응답 필드는 [월드 이동 가이드](roaming.md)에 있습니다. `run --connect URL --updates N`은 응답의 `zone`에 0부터 시작하는 월드 번호를 표시합니다. 일반 서버는 −1입니다. `android --connect URL --emulator SERIAL --expect-zone N`은 해당 월드의 네이티브 응답을 기다립니다.
 
 ### 네이티브 네트워크와 앱 검사
 

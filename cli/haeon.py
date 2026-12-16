@@ -502,6 +502,23 @@ def endpoint(a):
     return remote.rstrip("/") + "/input?shard=" + str(a.shard)
 
 
+def start_service(job, script):
+    with (job / "server.log").open("wb") as log:
+        proc = subprocess.Popen(
+            [sys.executable, "-B", str(HOME / "cli" / script), str(job)],
+            cwd=job,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    try:
+        return wait_file(job / "ready.json", 55, proc)
+    except Exception as e:
+        (job / "stop").touch()
+        raise Invalid(str(e) + " - check " + str(job / "server.log"))
+
+
 def dispatch(a):
     cmd = a.cmd
     if cmd == "rebuild-web":
@@ -658,6 +675,8 @@ def dispatch(a):
             project=a.project,
             players=(a.clients + a.shards - 1) // a.shards,
             workers=a.workers,
+            nodes=a.nodes,
+            roaming=a.roaming,
             durability=a.durability,
             restarts=a.restarts,
             fault_round=a.fault_round,
@@ -675,6 +694,8 @@ def dispatch(a):
             result["drivers"] = a.shards if a.parallel_shards else 1
             result["hz"] = a.hz
             result["workers"] = a.workers
+            result["nodes"] = server.get("nodes", 0)
+            result["roaming"] = a.roaming
         finally:
             ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
         result["server"] = ended["metrics"]["shards"]
@@ -694,7 +715,7 @@ def dispatch(a):
             server = dispatch(config)
             try:
                 result["recovery"] = asyncio.run(
-                    check_reconnect(server["url"], a.store, tokens, a.shards, signal, a.rounds)
+                    check_reconnect(server["url"], a.store, tokens, a.shards, signal, a.rounds, a.roaming)
                 )
             finally:
                 dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
@@ -717,6 +738,57 @@ def dispatch(a):
         from room import join
 
         return asyncio.run(join(a.url, data(a.ops), a.profile, a.shard))
+    if cmd == "travel":
+        import re
+
+        from roaming import profile_id
+
+        check(a.session, "id")
+        job = BIN / "rooms" / a.session
+        server = read(job / "ready.json")
+        require(server.get("roaming") and not (job / "closed").exists(), "Expected active --roaming server")
+        if a.list:
+            require(a.to is None, "Use a profile, player or party for transfers")
+            doc = dict(list=True)
+        elif a.party is not None:
+            ids = data(a.party)
+            require(
+                type(ids) is list
+                and 1 <= len(ids) <= 512
+                and a.to is not None
+                and all(type(k) is str and re.fullmatch("[a-f0-9]{24}", k) for k in ids),
+                "Use 1..512 ids with --to",
+            )
+            doc = dict(id=ids[0], party=ids)
+        else:
+            if a.profile:
+                token = Path(a.profile).read_text(encoding="ascii").strip()
+                require(re.fullmatch("[a-f0-9]{64}", token), "Invalid profile")
+                uid = profile_id(server["revision"], token)
+            else:
+                uid = a.player
+            require(re.fullmatch("[a-f0-9]{24}", uid), "Expected a persistent player id")
+            doc = dict(id=uid)
+        if a.to is not None:
+            require(a.from_shard is not None, "Supply --from-shard for transfer")
+            if a.at is not None:
+                check(a.at, "v3")
+            check(a.request or "auto", "id")
+            doc.update(
+                to=a.to, source=a.from_shard, arrival=a.at, request=a.request or "move_" + uuid.uuid4().hex
+            )
+        else:
+            require(a.from_shard is None and a.at is None and a.request is None, "Supply --to for transfer")
+        req = job / ("travel-" + uuid.uuid4().hex + ".request")
+        reply = req.with_suffix(".reply")
+        write(req, doc)
+        try:
+            response = wait_file(reply, 30)
+            require(response["success"], response.get("error", "Travel failed"))
+            return response["result"]
+        finally:
+            req.unlink(missing_ok=True)
+            reply.unlink(missing_ok=True)
     if cmd == "server":
         check(a.session, "id")
         job = BIN / "rooms" / a.session
@@ -748,7 +820,7 @@ def dispatch(a):
             closed=(job / "closed").exists(),
             metrics=read(metrics) if metrics.exists() else None,
         )
-    if cmd in ("serve", "verify"):
+    if cmd in ("serve", "verify", "node"):
         root = Path(a.project).resolve()
         report = read(root / "manifest.json")
         required = (
@@ -763,7 +835,7 @@ def dispatch(a):
                 p.is_relative_to(root) and p.is_file() and file_hash(p) == expected,
                 "Missing or modified " + name,
             )
-        if cmd == "serve":
+        if cmd in ("serve", "node"):
             import importlib.util
             import ipaddress
 
@@ -772,6 +844,29 @@ def dispatch(a):
                 "Install requirements-server.txt with Python",
             )
             require(report.get("platform") == "web", "Export with web before hosting")
+            if cmd == "node":
+                from hosting import EXE as HOST_EXE
+                from nodes import key_at
+
+                bind = ipaddress.IPv4Address(a.bind)
+                require(
+                    bind.is_private
+                    and not bind.is_unspecified
+                    and 0 <= a.port <= 65535
+                    and 1 <= a.slots <= 128,
+                    "Use private IPv4, valid port and 1..128 slots",
+                )
+                require(HOST_EXE.is_file(), "Build HaeonHost first")
+                key = Path(a.key).resolve()
+                require(not key.is_relative_to(root), "Node key belongs outside the web export")
+                key_at(key, create=True)
+                job = BIN / "rooms" / ("n" + uuid.uuid4().hex)
+                job.mkdir(parents=True)
+                write(
+                    job / "config.json",
+                    dict(root=str(root), key=str(key), bind=str(bind), port=a.port, slots=a.slots),
+                )
+                return start_service(job, "nodes.py")
             require(0 <= a.port <= 65535 and 0 <= a.players <= 512, "Invalid port or player limit")
             durability = getattr(a, "durability", "periodic")
             require(
@@ -782,7 +877,7 @@ def dispatch(a):
             require(not workers or a.players, "Workers require multiplayer")
             bind = ipaddress.IPv4Address(a.bind)
             require(bind.is_private or bind.is_loopback, "Use loopback or a private LAN IPv4 address")
-            if a.players:
+            if a.players and not getattr(a, "nodes", None):
                 require(
                     (BIN / ("HaeonHost.exe" if os.name == "nt" else "HaeonHost")).is_file(),
                     "Build HaeonHost with rebuild",
@@ -803,10 +898,26 @@ def dispatch(a):
             require(
                 not store or not Path(store).is_relative_to(root), "Store must be outside game directory"
             )
+            from nodes import inventory
+            from roaming import portals
+
+            nodes = inventory(a.nodes, root) if getattr(a, "nodes", None) else []
+            roaming = getattr(a, "roaming", False)
+            triggers = getattr(a, "portals", None)
+            require(not nodes or a.players, "Simulation nodes require --players")
+            require(
+                not roaming or (store and shards >= 2), "Roaming requires --store and two or more shards"
+            )
+            require(not triggers or roaming, "Portals require --roaming")
+            if roaming and durability == "periodic":
+                durability = "wal"
             write(
                 job / "config.json",
                 dict(
                     bind=str(bind),
+                    nodes=nodes,
+                    roaming=roaming,
+                    portals=portals(triggers, shards),
                     workers=workers,
                     durability=durability,
                     restarts=getattr(a, "restarts", 3),
@@ -820,20 +931,7 @@ def dispatch(a):
                     interest=interest,
                 ),
             )
-            with (job / "server.log").open("wb") as log:
-                proc = subprocess.Popen(
-                    [sys.executable, "-B", str(HOME / "cli/room.py"), str(job)],
-                    cwd=job,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            try:
-                return wait_file(job / "ready.json", 55, proc)
-            except Exception as e:
-                (job / "stop").touch()
-                raise Invalid(str(e) + " - check " + str(job / "server.log"))
+            return start_service(job, "room.py")
         return dict(files=len(report["sha256"]), revision=report["revision"])
     root = Path(a.project).resolve()
     file = root / "project.json"
@@ -953,6 +1051,8 @@ def dispatch(a):
 
 
 HELP = {
+    "node": "Start a private simulation worker that hosts C++ worlds for a coordinator.",
+    "travel": "Locate or transfer a persistent profile on an active roaming server.",
     "gpu": "List adapters, D3D12 features, shader model and DXR inline support.",
     "android": "Build a native Android GLES APK with the NDK.",
     "ios": "Create a native iOS app, or build with Xcode on macOS.",
@@ -1020,6 +1120,39 @@ def parser():
             add("file")
             add("--out", required=True)
             add("--leaf", type=int, default=256)
+            continue
+        if name == "node":
+            add("project", help="Verified web export with the same game revision as the coordinator")
+            add(
+                "--key",
+                required=True,
+                help="Private key file outside the game. Creates a new key if absent.",
+            )
+            add("--bind", default="127.0.0.1")
+            add("--port", type=int, default=0)
+            add("--slots", type=int, default=8, help="Maximum concurrent simulation processes (1..128)")
+            continue
+        if name == "travel":
+            add("session")
+            identity = q.add_mutually_exclusive_group(required=True)
+            identity.add_argument("--profile", help="Existing private profile file")
+            identity.add_argument("--player", help="Persistent player id")
+            identity.add_argument(
+                "--party", help="Array of persistent player ids, inline or @file. Transfer all together."
+            )
+            identity.add_argument(
+                "--list", action="store_true", help="List connected persistent player ids per world"
+            )
+            add("--from-shard", type=int, help="Required source when transferring")
+            add("--to", type=int, help="Destination. Omit to locate the player.")
+            add(
+                "--at",
+                type=float,
+                nargs=3,
+                metavar="XYZ",
+                help="Arrival and respawn coordinates. Defaults to current position.",
+            )
+            add("--request", help="Stable operation id for safe retries")
             continue
         if name == "storage":
             add("path")
@@ -1121,7 +1254,20 @@ def parser():
             add(
                 "--peers", type=int, default=0, help="Start a private room with 2 to 4 real browser players"
             )
-        if name == "serve":
+        if name in ("serve", "loadtest"):
+            add(
+                "--nodes",
+                help="Private JSON file containing an array of {url,key} simulation worker entries",
+            )
+            add(
+                "--roaming",
+                action="store_true",
+                help="Keep persistent profile ids and ownership across worlds. Requires a new or roaming store.",
+            )
+            if name == "loadtest":
+                add("project", help="Verified web export")
+                continue
+            add("--portals", help="JSON array of spatial triggers. Requires --roaming.")
             add("--bind", default="127.0.0.1")
             add("--port", type=int, default=0)
             add("--players", type=int, default=0)
@@ -1141,6 +1287,11 @@ def parser():
                 add(
                     "--emulator",
                     help="Install a fresh QA package only on this emulator serial and verify startup replay",
+                )
+                add(
+                    "--expect-zone",
+                    type=int,
+                    help="Wait for a specified roaming world index during a connected emulator test",
                 )
                 add("--adb", help="Android platform-tools adb path")
                 add("--adb-port", type=int, default=5037)
@@ -1255,10 +1406,24 @@ def catalog():
     return {
         k: {
             "help": HELP[k],
+            **(
+                {
+                    "exactlyOne": ["profile", "player", "party", "list"],
+                    "requires": {
+                        "party": ["to", "from_shard"],
+                        "to": ["from_shard"],
+                        "at": ["to"],
+                        "request": ["to"],
+                    },
+                }
+                if k == "travel"
+                else {}
+            ),
             "arguments": [
                 {
                     "name": a.dest,
                     "flags": a.option_strings,
+                    "nargs": a.nargs if a.nargs is not None else 1,
                     "required": a.required,
                     "default": a.default,
                     "choices": a.choices,

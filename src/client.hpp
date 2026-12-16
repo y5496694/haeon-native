@@ -3,7 +3,7 @@
 namespace hn {
 // Only the game thread touches this state. Platform transports exchange immutable JSON.
 struct Client {
-    int seq = 0;
+    int seq = 0, zone = -1;
     Input input{};
     void sample(const Input& k) {
         input.side = k.side;
@@ -30,12 +30,13 @@ struct Client {
         input.buttons.clear();
         return J{{"revision", w.data.str("revision")}, {"input", msg}}.dump();
     }
-    void receive(World& w, const string& raw) const {
+    void receive(World& w, const string& raw) {
         auto response = J::parse(raw);
         auto id = response.str("id");
         require(!id.empty() && response.at("players").at(id).integer("ack") == seq,
                 "Invalid server acknowledgment");
         w.replicate(response, id);
+        zone = response.integer("zone", -1);
     }
 };
 } // namespace hn

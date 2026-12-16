@@ -45,6 +45,7 @@ class WindowsClient {
     }
 
   public:
+    int zone() const { return client.zone; }
     int updates = 0;
     bool resumed = false;
     explicit WindowsClient(const string& address, World& w, const string& profile) {
@@ -59,7 +60,7 @@ class WindowsClient {
         std::wstring host(url.lpszHostName, url.dwHostNameLength);
         pathQuery.assign(url.lpszUrlPath, url.dwUrlPathLength);
         if (url.dwExtraInfoLength) pathQuery.append(url.lpszExtraInfo, url.dwExtraInfoLength);
-        session.value = WinHttpOpen(L"Haeon/0.8", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
+        session.value = WinHttpOpen(L"Haeon/0.9", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
         require(session.value && WinHttpSetTimeouts(session.value, 4000, 4000, 5000, 9000),
                 "Cannot open HTTP transport");
         connection.value = WinHttpConnect(session.value, host.c_str(), url.nPort, 0);

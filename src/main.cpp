@@ -311,6 +311,7 @@ int run(int argc, wchar_t** argv) {
                                    {"frame", w.frame},
                                    {"players", int(w.remote.fields().size())},
                                    {"updates", app.network->updates},
+                                   {"zone", app.network->zone()},
                                    {"resumed", app.network->resumed},
                                    {"at", w.player.feet.json()},
                                    {"state", w.state},

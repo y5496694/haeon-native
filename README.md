@@ -8,7 +8,7 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.8.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.9.0** · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
@@ -26,7 +26,24 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
-## 0.8의 새 기능
+## 0.9의 새 기능
+
+한 캐릭터를 다른 월드로 옮길 수 있습니다. 포털을 통과하면 같은 연결로 새 월드의 스냅샷을 받습니다. `travel`로 파티의 소속 월드도 한 번에 바꿀 수 있습니다. `node`는 별도 프로세스에서 C++ 시뮬레이션을 실행합니다. 시뮬레이션 노드가 사라지면 조정 서버가 다른 노드에 마지막 상태와 처리 중인 입력을 넘깁니다.
+
+![두 번째 월드에 도착한 Android 클라이언트](docs/roaming-android.png)
+
+아래 명령으로 한 컴퓨터에서 두 월드를 실행합니다. 반환된 주소를 브라우저로 열고 플레이를 누르세요. W 또는 터치 스틱으로 앞으로 약 2m 이동하면 화면의 월드 번호가 바뀝니다. 실험이 끝나면 `.\haeon.cmd server $room.session --stop`으로 종료합니다.
+
+```powershell
+python -m pip install -r requirements-server.txt
+.\haeon.cmd web examples/Foundry --out .\FoundryWeb
+$room = .\haeon.cmd serve .\FoundryWeb --players 16 --shards 2 --store .\out\realm.db --roaming --portals examples/portals.json | ConvertFrom-Json
+$room.url
+```
+
+[다중 노드 구성과 파티 이동 예제](docs/roaming.md) · [월드 이동 및 장애 시험](docs/validation.md)
+
+## 0.8의 애니메이션과 복구 기능
 
 `Stride`에서 L 키를 누르면 걷기와 옆걸음 클립을 같은 보행 주기에 맞춰 대각선으로 이동합니다. [두 방향을 잇는 경로](examples/Stride/blend.json)를 실행하면 각 클립의 가중치와 관절 위치, 발을 디딘 횟수가 JSON에 담깁니다.
 
@@ -176,7 +193,7 @@ $room.url
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 36개와 런타임 연산 46개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 38개와 런타임 연산 47개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
 | 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |

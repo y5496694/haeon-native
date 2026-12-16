@@ -140,6 +140,9 @@ def emulator_test(a, apk, revision, adb):
             report = json.loads(contents)
             if not report.get("ok"):
                 break
+            if a.expect_zone is not None and report.get("zone") != a.expect_zone:
+                report = None
+                continue
         dimensions = text("exec-out", "run-as", a.bundle, "cat", "files/frame.ok", required=False)
         if re.fullmatch(r"[0-9]+x[0-9]+", dimensions):
             break
@@ -162,6 +165,7 @@ def emulator_test(a, apk, revision, adb):
         bundle=a.bundle,
         display=dimensions,
         frame=report["snapshot"]["frame"],
+        zone=report.get("zone"),
         won=report["snapshot"]["won"],
         report=a.report,
         capture=a.capture,
@@ -169,6 +173,11 @@ def emulator_test(a, apk, revision, adb):
 
 
 def android(a, root, game, refs):
+    if a.expect_zone is not None:
+        require(
+            a.emulator and a.endpoint and 0 <= a.expect_zone < 128,
+            "--expect-zone needs an online emulator test and zone 0..127",
+        )
     sdk = Path(a.sdk or os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME", "")).resolve()
     ndk = Path(a.ndk or os.environ.get("ANDROID_NDK_HOME") or sdk / "ndk/28.2.13676358").resolve()
     tools = Path(a.tools or sdk / "build-tools/35.0.0").resolve()

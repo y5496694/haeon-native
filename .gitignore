@@ -25,6 +25,7 @@ _tests/
 *.mobileprovision
 *.xcarchive/
 *.profile
+*.key
 *.sqlite*
 *.db
 *.db-*

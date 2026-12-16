@@ -111,13 +111,16 @@ class Simulation:
         require(0 <= size <= 8388608, "Excessive host roster")
         return data, await self.proc.stdout.readexactly(size)
 
+    def alive(self):
+        return self.proc is not None and self.proc.returncode is None
+
     async def advance(self, command, sessions):
         clock = time.monotonic
         started = None
         original = None
         while True:
             try:
-                if self.proc.returncode is not None:
+                if not self.alive():
                     raise EOFError("Simulation exited")
                 reply, raw = await asyncio.wait_for(self.exchange(command), 10)
                 if self.fail_round and any(
@@ -161,7 +164,7 @@ class Simulation:
                 slots = {}
                 if self.roster:
                     for uid, user in sessions.items():
-                        if self.sessions.get(uid) is user:
+                        if uid not in restore and self.sessions.get(uid) is user:
                             restore[uid] = self.roster.checkpoint(uid)
                             if uid in self.slots:
                                 slots[uid] = self.slots[uid]
@@ -169,7 +172,11 @@ class Simulation:
                 command = {**command, "restore": restore, "slots": slots}
                 if len(self.events) > 1:
                     await asyncio.sleep(min(1.0, 0.1 * len(self.events)))
-                await self.spawn()
+                try:
+                    await self.spawn()
+                except (EOFError, ConnectionError, TimeoutError, OSError):
+                    # An unreachable simulation fleet must still obey the restart budget.
+                    continue
 
     def metrics(self):
         return dict(

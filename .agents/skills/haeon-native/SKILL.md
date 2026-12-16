@@ -1,6 +1,6 @@
 ---
 name: haeon-native
-description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, 샤드 장애 복구, GLB 모션 매칭과 블렌드 스페이스, 얼굴 모프, 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
+description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, 시뮬레이션 노드, 파티 이동과 샤드 장애 복구, GLB 모션 매칭과 블렌드 스페이스, 얼굴 모프, 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
 ---
 
 # Haeon Native
@@ -13,6 +13,13 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 - 기존 프로젝트는 `validate DIR`의 revision과 `get DIR /world`, `get DIR /rules`부터 읽는다. 프리팹 결과는 `get DIR /entities/<id> --compiled`로 조회한다. 대량 인스턴스가 있는 장면은 필요한 포인터만 읽는다.
 - 새 게임은 `init DIR`로 만든다. 유적 탐험은 `--template vesper`, 강체 실험은 `--template foundry`를 활용할 수 있다. 두 예제의 `route.json`은 실행 가능한 회귀 검사다.
 - [장면 제작 명세](../../../docs/project.md)에서 좌표계, 콜라이더, 재질과 이벤트를 확인한다. [CLI 명세](../../../docs/control.md)에서 연산별 인수와 응답 경로를 확인한다.
+
+## 월드 이동과 분산 실행
+
+- [노드와 월드 이동](../../../docs/roaming.md)을 따른다. `node WEB --key PATH`의 key는 비공개 파일이다. 응답 URL과 키 파일 경로로 만든 목록을 `serve WEB --nodes FILE`에 넘긴다. 프로필과 키 내용은 출력하거나 Git에 추가하지 않는다.
+- `serve WEB --players 16 --shards 2 --roaming --store out/world.db --portals examples/portals.json`은 Foundry에서 포털을 사용한다. 기존 일반 게임 DB를 재사용하지 않는다. `travel SESSION --list`로 온라인 ID를 확인하고 `travel SESSION --profile FILE`로 위치를 조회한다.
+- 한 명은 `--player ID`, 여러 명은 `--party "@ids.json"`을 쓴다. `travel SESSION --party "@ids.json" --from-shard 0 --to 1 --request group_01`처럼 원래 샤드와 요청 ID를 명시한다. 응답이 없으면 같은 인수와 ID로 재시도한다. `replayed`가 참이면 이전 결과다. 현재 위치는 다시 조회한다.
+- `server SESSION`의 `metrics.shards`에서 `node`, `node_changes`와 `resumed_sessions`를 확인한다. 테스트를 끝낼 때 조정 서버부터 `server SESSION --stop`으로 종료하고 이번 작업에서 만든 노드만 정리한다. 실서비스 서버의 부하 시험에 기존 DB를 재사용하지 않는다.
 
 ## 변경과 증명
 
