@@ -42,6 +42,7 @@ void World::replicate(const J& packet, const string& id) {
         }
         if (s.at("clips").has(key)) {
             auto& c = s.at("clips").at(key);
+            e.anim = c.at("anim");
             e.clip = c.str("name");
             e.clipStart = c.integer("frame");
         }
@@ -205,6 +206,11 @@ J execute(const J& op) {
             input.buttons.clear();
         }
         return w.frame;
+    }
+    if (name == "pose") return scene->skeleton(w, op.str("id"));
+    if (name == "geometry") {
+        scene->collect(w, 1.6f);
+        return scene->virtualStats;
     }
     if (name == "audit") return scene->audit(w);
     if (name == "state" || name == "ray" || name == "inspect" || name == "contacts" || name == "path")

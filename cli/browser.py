@@ -65,6 +65,19 @@ def replay(a, ops, server):
                     results += page.evaluate("op=>haeon.execute([op])", op)
             if not a.play and not a.intro:
                 page.evaluate("document.getElementById('intro').hidden=true")
+            if a.peers:
+                others = []
+                for j in range(a.peers - 1):
+                    other = browser.new_page(viewport={"width": 640, "height": 360})
+                    other.on("pageerror", lambda err: errors.append(str(err)))
+                    other.goto(server["url"], timeout=60000)
+                    other.locator("#play:enabled").click(timeout=60000)
+                    others.append(other)
+            elif a.play and ops:
+                state = page.evaluate('async()=> (await haeon.execute([{op:"state"}]))[0]')
+                require(
+                    not state["snapshot"]["won"], "Route already finished. Omit --play for ending capture."
+                )
             before = page.evaluate("haeon.stats()")
             if a.play:
                 if mobile:
@@ -90,6 +103,14 @@ def replay(a, ops, server):
                         sum((before["eye"][k] - after["eye"][k]) ** 2 for k in [0, 2]) > 0.01,
                         "No movement from touch",
                     )
+            if a.peers:
+                for client in [page, *others]:
+                    client.wait_for_function(
+                        "n=>haeon.stats().players===n && haeon.stats().frame>=120",
+                        arg=a.peers,
+                        timeout=60000,
+                    )
+                    require(not client.evaluate("haeon.stats().glError"), "Remote WebGL error")
             page.screenshot(path=str(out), timeout=60000)
             stats = page.evaluate("haeon.stats()")
             require(

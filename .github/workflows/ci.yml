@@ -47,3 +47,41 @@ jobs:
           .\haeon.cmd verify build/FoundryWeb
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_network.py build/FoundryWeb
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compile native iOS app for simulator and unsigned device
+        run: |
+          python3 cli/haeon.py ios examples/Vesper --bundle dev.haeon.vesper --out build/simulator --mode simulator
+          python3 cli/haeon.py ios examples/Studio --bundle dev.haeon.studio --out build/device --mode device
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK targets and EGL test tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          sudo apt-get update
+          sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri
+      - name: Compile the authoritative server, GLES player and native Android libraries
+        run: |
+          python3 cli/haeon.py rebuild --host-only
+          python3 cli/haeon.py android examples/Vesper --ndk "$ANDROID_HOME/ndk/28.2.13676358" --abi both --bundle dev.haeon.vesper --out build/Vesper.apk
+          python3 cli/haeon.py ios examples/Vesper --ops @examples/Vesper/route.json --out build/check
+          cmake -S . -B build-host -DHAEON_GLES_CHECK=ON
+          cmake --build build-host --target mobile_gles -j 3
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 build-host/mobile_gles build/check/game build/save.json
+          python3 -c "import json; d=json.load(open('build/haeon-report.json')); assert d['ok'] and d['snapshot']['won']"

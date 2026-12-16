@@ -187,6 +187,7 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
     }
     for (auto& nd : data.at("nodes").items()) {
         NodePose p;
+        p.name = nd.str("name", "joint_" + std::to_string(m.nodes.size()));
         p.p = vec(nd.at("translation"));
         p.scale = vec(nd.at("scale"), one);
         auto& rot = nd.at("rotation");
@@ -230,14 +231,17 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
             t.prop = target.str("path");
             t.node = target.integer("node", -1);
             auto mode = sampler.str("interpolation", "LINEAR");
-            require(mode == "STEP" || mode == "LINEAR", "Unsupported animation interpolation");
+            require(mode == "STEP" || mode == "LINEAR" || mode == "CUBICSPLINE",
+                    "Unsupported animation interpolation");
             t.step = mode == "STEP";
+            t.cubic = mode == "CUBICSPLINE";
             require(t.prop == "translation" || t.prop == "scale" || t.prop == "rotation",
                     "Expected a transform track");
             int width = t.prop == "rotation" ? 4 : 3;
             t.time = glb.values(sampler.integer("input"), 1);
             auto out = glb.values(sampler.integer("output"), width);
-            require(std::is_sorted(t.time.begin(), t.time.end()) && out.size() == t.time.size() * width,
+            require(!t.time.empty() && std::is_sorted(t.time.begin(), t.time.end()) &&
+                        out.size() == t.time.size() * width * (t.cubic ? 3 : 1),
                     "Invalid clip keys");
             for (size_t i = 0; i < out.size(); i += width)
                 t.values.emplace_back(out[i], out[i + 1], out[i + 2], width == 4 ? out[i + 3] : 0);
@@ -248,45 +252,5 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
     }
     m.pose("", 0);
     return m;
-}
-vector<M> Model::pose(const string& name, float time) const {
-    auto frame = nodes;
-    if (!name.empty()) {
-        auto& clip = clips.at(name);
-        float current = clip.duration > 0 ? fmodf(time, clip.duration) : 0;
-        for (auto& t : clip.tracks) {
-            auto& node = frame.at(t.node);
-            auto it = std::upper_bound(t.time.begin(), t.time.end(), current);
-            size_t a = it == t.time.begin() ? 0 : size_t(it - t.time.begin() - 1),
-                   b = std::min(t.time.size() - 1, a + 1);
-            float u =
-                a == b || t.step ? 0 : sat((current - t.time[a]) / std::max(1e-8f, t.time[b] - t.time[a]));
-            auto x = t.values[a], y = t.values[b];
-            if (t.prop == "rotation")
-                node.rot = slerp({x.xyz(), x.w}, {y.xyz(), y.w}, u);
-            else if (t.prop == "translation")
-                node.p = mix(x.xyz(), y.xyz(), u);
-            else
-                node.scale = mix(x.xyz(), y.xyz(), u);
-        }
-    }
-    vector<M> poses(nodes.size());
-    vector<int> visited(nodes.size());
-    std::function<void(size_t, int)> visit = [&](size_t i, int depth) {
-        if (visited.at(i) == 2) return;
-        require(!visited[i] && depth < 256, "Invalid model hierarchy");
-        visited[i] = 1;
-        auto& n = frame[i];
-        M local = n.fixed ? n.matrix : M::pose(n.p, n.rot, n.scale);
-        if (n.parent >= 0) {
-            visit(n.parent, depth + 1);
-            local = poses[n.parent] * local;
-        }
-        poses[i] = local;
-        visited[i] = 2;
-    };
-    for (size_t i = 0; i < frame.size(); i++)
-        visit(i, 0);
-    return poses;
 }
 } // namespace hn

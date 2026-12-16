@@ -5,6 +5,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -63,6 +64,86 @@ async def scenario(url):
 
 
 class Multiplayer(unittest.TestCase):
+    def test_persistent_shards(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as tmp:
+            path = Path(tmp)
+            store = path / "save.db"
+            profile = path / "profile"
+            backup = path / "backup.db"
+
+            def start(db):
+                return cli(
+                    "serve", self.game, "--players", 4, "--shards", 2, "--store", db, "--interest", 12
+                )
+
+            def play(server, *ops, shard=1):
+                r = cli(
+                    "join", server["url"], "--shard", shard, "--profile", profile, "--ops", json.dumps(ops)
+                )
+                self.assertNotIn("checkpoint", r)
+                self.assertNotIn("inside", r["self"])
+                return r
+
+            srv = start(store)
+            try:
+                a = play(
+                    srv, dict(op="step", buttons=["F"], move=[0, 1], frames=24), dict(op="step", frames=48)
+                )
+                self.assertTrue(a["world"]["hidden"].get("tray"))
+                self.assertFalse(a["resumed"])
+                b = play(srv, shard=0)
+                self.assertFalse(b["world"]["hidden"].get("tray"))
+                self.assertFalse(b["resumed"])
+            finally:
+                cli("server", srv["session"], "--stop")
+            report = cli("storage", store, "--backup", backup)
+            self.assertEqual([w["players"] for w in report["worlds"]], [1, 1])
+            srv = start(backup)
+            try:
+                c = play(srv)
+                self.assertTrue(c["resumed"])
+                self.assertEqual(c["id"], a["id"])
+                self.assertNotEqual(c["id"], b["id"])
+                self.assertTrue(c["world"]["hidden"].get("tray"))
+                self.assertGreater(c["world"]["frame"], a["world"]["frame"])
+                self.assertAlmostEqual(c["self"]["at"][2], a["self"]["at"][2], places=3)
+                self.assertNotAlmostEqual(c["self"]["at"][2], b["self"]["at"][2], places=1)
+            finally:
+                cli("server", srv["session"], "--stop")
+
+    def test_interest_and_deltas(self):
+        import zlib
+
+        srv = cli("serve", self.game, "--players", 2, "--interest", 0.25)
+
+        async def run():
+            async with ClientSession() as session:
+                async with (
+                    session.ws_connect(srv["url"] + "room", protocols=["haeon.pack.v1"]) as first,
+                    session.ws_connect(srv["url"] + "room") as second,
+                ):
+                    a = (await first.receive_json())["id"]
+                    b = (await second.receive_json())["id"]
+                    state = await second.receive_json(timeout=5)
+                    self.assertEqual(list(state["players"]), [b])
+                    before = None
+                    patches = 0
+                    for i in range(45):
+                        msg = json.loads(zlib.decompress(await first.receive_bytes(timeout=5)))
+                        self.assertEqual(list(msg["players"]), [a])
+                        self.assertNotIn("checkpoint", msg)
+                        if "base" in msg:
+                            self.assertEqual(msg["base"], before)
+                            patches += 1
+                        before = msg["world"]["frame"]
+                    self.assertGreater(patches, 40)
+                    self.assertLess(patches, 44)
+
+        try:
+            asyncio.run(run())
+        finally:
+            cli("server", srv["session"], "--stop")
+
     def test_room(self):
         srv = cli("serve", self.game, "--players", 4)
         try:

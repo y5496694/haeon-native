@@ -54,6 +54,7 @@ World::World(J project, fs::path dir, const J& save) : data(std::move(project)),
         }
         auto& current = save.at("clips").at(name);
         if (!current.null()) {
+            e.anim = current.has("anim") ? current.at("anim") : J::obj();
             e.clip = current.str("name");
             e.clipStart = current.integer("frame");
         }
@@ -189,6 +190,21 @@ Camera World::camera() const {
 }
 void World::animate(Entity& e) {
     auto& d = *e.spec;
+    if (d.has("animator")) {
+        for (auto& transition : d.at("animator").items()) {
+            bool active = true;
+            for (auto& [key, value] : transition.at("when").fields())
+                if (state.at(key) != value) active = false;
+            if (!active) continue;
+            if (e.clip != transition.str("clip")) {
+                auto change = transition;
+                change["op"] = "clip";
+                change["id"] = e.id;
+                action(change);
+            }
+            break;
+        }
+    }
     auto& m = d.at("motion");
     if (m.null()) return;
     float t = frame * dt + m.num("phase"), phase = t / m.num("period", 4);
@@ -319,9 +335,36 @@ void World::action(const J& a, int depth) {
         asset(name);
         if (a.yes("loop")) loops[name] = a.num("db");
         sounds.push_back({name, a.num("db"), a.yes("loop"), {}});
+    } else if (op == "layer" || op == "ik") {
+        auto& e = entity(id);
+        require(e.spec->str("kind") == "model", "Rig operation requires a model");
+        if (op == "layer") {
+            if (!a.has("clip") || a.num("weight", 1) == 0)
+                e.anim.erase("layer");
+            else {
+                e.anim["layer"] = a;
+                e.anim["layer"]["start"] = frame;
+            }
+        } else {
+            auto root = std::to_string(a.integer("root"));
+            if (a.num("weight", 1) == 0) {
+                if (e.anim.has("ik")) e.anim["ik"].erase(root);
+            } else
+                e.anim["ik"][root] = a;
+        }
     } else if (op == "clip") {
         auto& e = entity(id);
         require(e.spec->str("kind") == "model", "Clip needs a model");
+        if (a.integer("fade") > 0)
+            e.anim["from"] = J{{"name", e.clip},
+                               {"frame", e.clipStart},
+                               {"rate", e.anim.num("rate", 1)},
+                               {"loop", e.anim.yes("loop", true)}};
+        else
+            e.anim.erase("from");
+        e.anim["rate"] = a.num("rate", 1);
+        e.anim["loop"] = a.yes("loop", true);
+        e.anim["fade"] = a.integer("fade");
         e.clip = a.str("clip");
         e.clipStart = frame;
     } else if (op == "impulse" || op == "velocity") {
@@ -468,7 +511,8 @@ J World::snapshot() const {
         cells.push(l);
     for (auto& [id, e] : entities) {
         if (!e.visible) hidden[id] = true;
-        if (!e.clip.empty()) clips[id] = J{{"name", e.clip}, {"frame", e.clipStart}};
+        if (!e.clip.empty() || e.anim.size())
+            clips[id] = J{{"name", e.clip}, {"frame", e.clipStart}, {"anim", e.anim}};
         if (e.dynamic >= 0) {
             auto& b = physics.bodies[e.dynamic];
             rigid[id] = J{{"at", b.center.json()},

@@ -1,5 +1,7 @@
 #pragma once
 #include <charconv>
+#include <sstream>
+#include <iomanip>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -133,8 +135,15 @@ class J {
             char buf[48];
             auto d = real();
             require(std::isfinite(d), "Non-finite JSON value");
+#if defined(__ANDROID__) || defined(__APPLE__)
+            std::ostringstream os;
+            os.imbue(std::locale::classic());
+            os << std::setprecision(17) << d;
+            out += os.str();
+#else
             auto end = std::to_chars(buf, buf + sizeof(buf), d);
             out.append(buf, end.ptr);
+#endif
             break;
         }
         case 3:
@@ -276,9 +285,18 @@ class Reader {
         }
         if (c != '-' && (c < '0' || c > '9')) fail();
         double d = 0;
+#if defined(__ANDROID__) || defined(__APPLE__)
+        size_t start = i;
+        while (i < s.size() && std::string_view("-0123456789eE+.").find(s[i]) != std::string_view::npos)
+            ++i;
+        std::istringstream parser(string(s.substr(start, i - start)));
+        parser.imbue(std::locale::classic());
+        if (!(parser >> d) || !parser.eof() || !std::isfinite(d)) fail();
+#else
         auto ret = std::from_chars(s.data() + i, s.data() + s.size(), d);
         if (ret.ec != std::errc{} || !std::isfinite(d)) fail();
         i = ret.ptr - s.data();
+#endif
         return d;
     }
 

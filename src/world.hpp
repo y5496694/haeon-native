@@ -15,6 +15,7 @@ struct Entity {
     vector<int> colliders;
     int dynamic = -1;
     string clip;
+    J anim = J::obj();
     int clipStart = 0;
     M transform() const { return M::pose(pos, rot, vec(spec->at("scale"), one)); }
 };

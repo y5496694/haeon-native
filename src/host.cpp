@@ -25,6 +25,16 @@ struct Peer {
         pitch = w.pitch;
         prompt = w.prompt;
     }
+    void restore(const J& s) {
+        body.feet = vec(s.at("at"));
+        body.velocity = vec(s.at("velocity"));
+        body.grounded = s.yes("grounded");
+        spawn = vec(s.at("spawn"), spawn);
+        yaw = s.at("look")[1].f();
+        pitch = s.at("look")[0].f();
+        inside = s.at("inside");
+        prompt = s.str("prompt");
+    }
     J state() const {
         return {{"at", body.feet.json()},
                 {"look", A{pitch, yaw}},
@@ -38,7 +48,18 @@ struct Room {
     World w;
     std::map<string, Peer> peers;
     Peer initial;
-    explicit Room(const fs::path& folder) : w(readJson(folder / "game.json"), folder) { initial.capture(w); }
+    explicit Room(const fs::path& folder, const J& save) : w(readJson(folder / "game.json"), folder, save) {
+        initial.capture(w);
+        if (save.object()) {
+            initial.spawn = initial.body.feet = vec(w.settings().at("spawn"), {0, 1, 6});
+            initial.body.velocity = {};
+            initial.body.grounded = false;
+            initial.inside = J::obj();
+            initial.prompt = "";
+            initial.pitch = w.settings().at("look")[0].f();
+            initial.yaw = w.settings().at("look")[1].f();
+        }
+    }
     J advance(const J& packet) {
         auto& users = packet.at("players");
         require(users.object() && users.size() <= 32, "Invalid player count");
@@ -46,7 +67,10 @@ struct Room {
         for (auto& [id, msg] : users.fields()) {
             if (!peers.contains(id)) {
                 auto& p = peers[id] = initial;
-                if (peers.size() > 1) p.body.feet.x += (peers.size() - 1) * .85f;
+                if (packet.at("restore").has(id))
+                    p.restore(packet.at("restore").at(id));
+                else if (peers.size() > 1)
+                    p.body.feet.x += (peers.size() - 1) * .85f;
             }
             peers.at(id).ack = msg.integer("seq");
         }
@@ -79,19 +103,30 @@ struct Room {
             sounds.push(J{{"asset", s.asset}, {"db", s.db}, {"loop", s.loop}});
         w.sounds.clear();
         J snapshot = w.snapshot();
+        J privateState;
+        if (packet.yes("persist")) {
+            privateState = J{{"world", snapshot}, {"peers", J::obj()}};
+            for (auto& [id, p] : peers) {
+                J state = players.at(id);
+                state["inside"] = p.inside;
+                state["spawn"] = p.spawn.json();
+                privateState["peers"][id] = state;
+            }
+        }
         for (auto key :
              {"inside", "fired", "timers", "touching", "spawn", "at", "look", "velocity", "grounded"})
             snapshot.erase(key);
-        return {{"players", players},
+        return {{"checkpoint", privateState},
+                {"players", players},
                 {"world", snapshot},
                 {"sounds", sounds},
                 {"message", w.frame < w.messageUntil ? w.message : ""},
                 {"tiles", w.pages.size()}};
     }
 };
-int serve(const fs::path& folder) {
+int serve(const fs::path& folder, const fs::path& checkpoint) {
     try {
-        Room room(folder);
+        Room room(folder, checkpoint.empty() ? J{} : readJson(checkpoint));
         std::cout << J{{"ok", true}, {"revision", room.w.data.str("revision")}}.dump() << std::endl;
         string line;
         while (std::getline(std::cin, line)) {
@@ -106,12 +141,13 @@ int serve(const fs::path& folder) {
     }
 }
 } // namespace hn
+namespace fs = std::filesystem;
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
-    return argc == 2 ? hn::serve(argv[1]) : 2;
+    return argc == 2 || argc == 3 ? hn::serve(argv[1], argc == 3 ? fs::path(argv[2]) : fs::path{}) : 2;
 }
 #else
 int main(int argc, char** argv) {
-    return argc == 2 ? hn::serve(argv[1]) : 2;
+    return argc == 2 || argc == 3 ? hn::serve(argv[1], argc == 3 ? fs::path(argv[2]) : fs::path{}) : 2;
 }
 #endif

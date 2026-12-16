@@ -12,7 +12,7 @@ bool World::ready(V p) const {
 }
 void World::install(const string& key, J page) {
     if (!wanted.contains(key) || pages.contains(key)) return;
-    int size = data.at("paging").at("chunks").at(key)[2].f();
+    int size = int(data.at("paging").at("chunks").at(key)[2].real());
     require(page.object(), "Invalid tile payload");
     Page& p = pages[key];
     p = {std::move(page), size, reads + 1};

@@ -1,0 +1,27 @@
+[
+  {
+    "op": "geometry"
+  },
+  {
+    "op": "step",
+    "buttons": [
+      "F"
+    ],
+    "frames": 30
+  },
+  {
+    "op": "pose",
+    "id": "bot"
+  },
+  {
+    "op": "step",
+    "buttons": [
+      "G"
+    ],
+    "frames": 12
+  },
+  {
+    "op": "pose",
+    "id": "bot"
+  }
+]

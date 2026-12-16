@@ -1,6 +1,6 @@
 ---
 name: haeon-native
-description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 협동 서버, WebAssembly, 모바일 터치, 웹 배포, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
+description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, GLB 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
 ---
 
 # Haeon Native
@@ -34,3 +34,13 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 2. 스트리밍 또는 협동은 `web DIR --out WEB`으로 빌드하고 `verify WEB`으로 검사한다. 타일 팩이 없는 싱글플레이는 `html DIR --out GAME.html`로 제공할 수 있다. `browser WEB --device phone --play --out phone.png`와 `tablet`, `landscape`, `desktop`을 사용한다. 테스트 환경에서 화면 크기 모의 실행과 실기기 결과를 구분한다.
 3. `serve WEB --players 4`의 `url`과 `session`을 보관한다. `join URL --ops "@client.json"`은 `step`, `state`, `assert`만 허용한다. 검사 경로는 `self.at`, `players`, `world.state`를 사용한다. 작업이 끝나면 `server SESSION --stop`을 실행한다. `loadtest WEB --clients 8 --rounds 100`은 별도 로컬 방에서 실행된다.
 4. `trace DIR --size 1280x720 --samples 64 --bounces 5 --timeout 600 --out reference.png`로 오프라인 결과를 만든다. `--panorama`는 2대1 출력에 사용한다. 생성된 파노라마를 `asset`으로 등록해 `/world/environment`에 연결한다. 실시간 결과는 `capture`와 `browser`로 따로 검증한다.
+
+## 0.4 고급 기능
+
+[설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 34개 명령, `schema ops`에는 게임 동작과 자동화 연산 43개가 있다.
+
+- `virtualize SRC.obj --out MODEL.hvg --leaf 256` 후 `asset DIR ID MODEL.hvg`로 등록한다. `kind:virtual` 엔티티에 asset과 mat을 지정한다. `warp`와 `geometry`를 번갈아 원거리와 근거리 화면에서 페이지 교체와 삼각형 수를 확인한다. 루트 수보다 작은 예산은 허용하지 않는다.
+- 캐릭터는 `init DIR --template studio`로 먼저 검증한다. `pose`의 노드 인덱스와 부모를 확인한 뒤 `clip`, `layer`, `ik`를 적용한다. 모델 공간 목표와 `joints[tip].localToModel`을 비교한다. 그래프의 when 조건, fade 틱, 마스크 root와 weight를 명시한다.
+- Windows 광선 추적은 `{"op":"rt","enabled":true}` 또는 `patch DIR "@examples/reflections.patch.json"`으로 활성화한다. `metrics.rt`와 `rayTriangles`, `omittedTriangles`, `bvhRefits`를 기록한다. 캡처와 벤치마크에서 드라이버, 품질과 내부 해상도가 같은지 확인한다.
+- `serve WEB --players 16 --shards 4 --store out/world.db --interest 60` 후 `join URL --shard 0 --profile out/local.profile --ops "@client.json"`을 사용한다. 다른 서버에 이 키를 재사용하지 않는다. `storage out/world.db --backup out/copy.db`로 사본을 만들고 동일한 게임 리비전과 샤드 수로 복구 시험을 진행한다. `loadtest`에 운영 DB를 쓰지 않는다. `browser WEB --device landscape --peers 2 --out local.png`로 실제 브라우저 복제를 확인한다.
+- `android DIR --out game.apk --bundle dev.example.game --abi both`는 디버그 APK를 빌드한다. `ios DIR --out IOS --bundle dev.example.game`는 소스를 생성한다. Mac에서는 `--mode simulator` 또는 `--mode device`를 사용한다. 두 명령 모두 `--ops "@route.json"`으로 시작 검사를 내장할 수 있다. 기기에서 `haeon-report.json`을 읽어 성공과 최종 상태를 검사한다. 소스 내보내기, 바이너리 빌드, 기기 실행과 배포를 구분해 보고한다. 키·프로필·DB와 SDK 로컬 작업 파일은 소스 배포본에서 제외한다.

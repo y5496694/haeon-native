@@ -24,6 +24,7 @@ struct Light {
     float range, cosAngle;
 };
 struct NodePose {
+    string name;
     V p, scale = one;
     Q rot;
     M matrix;
@@ -33,7 +34,7 @@ struct NodePose {
 struct Track {
     int node;
     string prop;
-    bool step;
+    bool step, cubic = false;
     vector<float> time;
     vector<F4> values;
 };
@@ -58,7 +59,8 @@ struct Model {
     vector<Skin> skins;
     std::map<int, vector<Weights>> weights;
     std::map<string, Clip> clips;
-    vector<M> pose(const string& clip, float time) const;
+    vector<NodePose> sample(const string&, float, bool) const;
+    vector<M> pose(const string& clip, float time, const J& anim = {}, int tick = 0) const;
 };
 struct DrawPart {
     int mesh = -1, material = 0;
@@ -66,7 +68,7 @@ struct DrawPart {
     const J* definition = nullptr;
     vector<M> instances;
     std::map<std::pair<int, int>, int> skinMeshes;
-    string model;
+    string model, hvg;
     bool shadow = true;
     float nearRange = 0, farRange = 0;
 };
@@ -91,12 +93,36 @@ struct Scene {
     vector<Draw> draws;
     std::map<int, vector<Vertex>> deformed;
     size_t instanceCount = 0, culled = 0;
+    struct Page {
+        V center;
+        float radius, error;
+        uint64_t offset;
+        int vertices, indices;
+        std::array<int, 2> children{-1, -1};
+    };
+    struct Tree {
+        fs::path file;
+        vector<Page> nodes;
+        int original;
+    };
+    using PageKey = std::pair<string, int>;
+    struct Cached {
+        int mesh;
+        size_t used;
+    };
+    std::map<string, Tree> hierarchies;
+    std::map<PageKey, Cached> resident;
+    size_t pageClock = 0, pageReads = 0, pageEvictions = 0;
+    J virtualStats = J::obj();
+    void openGeometry(const string& id, const fs::path& path);
+    void virtualDraw(const World& w, float aspect, bool full, int height);
     explicit Scene(const World& world);
     int addMesh(Mesh m);
     int makeMesh(const J& spec);
     void addPart(const Entity& e, const J& d, M local);
     Model loadModel(const fs::path& file, const string& id);
-    void collect(const World& world, float aspect, bool full = false);
+    void collect(const World& world, float aspect, bool full = false, int height = 720);
     J audit(const World& w) const;
+    J skeleton(World&, const string&) const;
 };
 } // namespace hn

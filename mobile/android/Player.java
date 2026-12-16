@@ -1,0 +1,151 @@
+package dev.haeon;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.opengl.GLSurfaceView;
+import android.view.*;
+import android.widget.*;
+import android.media.MediaPlayer;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+public final class Player extends Activity implements GLSurfaceView.Renderer {
+    static { System.loadLibrary("haeon"); }
+    static native String open(String root,String save);
+    static native String draw(int w,int h,double dt,float x,float y,float p,float a,int buttons);
+    static native String audio();
+    static native void checkpoint();
+
+    private GLSurfaceView surface;
+    private TextView caption;
+    private LinearLayout buttons;
+    private int width,height,flags,left=-1,right=-1;
+    private float x,y,ax,ay,rx,ry,pitch,yaw;
+    private long previous;
+    private String game,last="";
+    private final List<MediaPlayer> playing=new ArrayList<>();
+    private boolean failed;
+
+    private void copy(String asset,File dest) throws IOException {
+        String[] names=getAssets().list(asset);
+        if(names!=null && names.length>0){
+            if(!dest.isDirectory() && !dest.mkdirs())throw new IOException("Cannot create asset folder");
+            for(String name:names)copy(asset+"/"+name,new File(dest,name));
+        }else{
+            byte[] data=new byte[65536];
+            try(InputStream in=getAssets().open(asset);OutputStream out=new FileOutputStream(dest)){
+                int n;while((n=in.read(data))!=-1)out.write(data,0,n);
+            }
+        }
+    }
+    private void button(String text,final int mask){
+        Button b=new Button(this);b.setText(text);b.setMinWidth(0);b.setMinimumWidth(0);
+        b.setOnClickListener(new View.OnClickListener(){public void onClick(View v){synchronized(Player.this){flags|=mask;}}});
+        buttons.addView(b);
+    }
+    private FrameLayout.LayoutParams layout(int g){
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,g);p.setMargins(25,30,25,28);return p;
+    }
+    @Override protected void onCreate(Bundle b){
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(5894);
+        FrameLayout view=new FrameLayout(this);
+        caption=new TextView(this);caption.setTextColor(0xfffff8d9);caption.setTextSize(18);
+        caption.setShadowLayer(6,1,1,0xff000000);caption.setText("HAEON");
+        view.addView(caption,layout(Gravity.START|Gravity.TOP));
+        buttons=new LinearLayout(this);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.addView(buttons);
+        view.addView(scroll,layout(Gravity.BOTTOM|Gravity.END));
+        setContentView(view);
+        final File dir=new File(getFilesDir(),"game-__REV__");
+        game=dir.getAbsolutePath();
+        new Thread(new Runnable(){public void run(){
+            try{
+                File stamp=new File(dir,".installed");
+                if(!stamp.exists()){copy("game",dir);stamp.createNewFile();}
+                runOnUiThread(new Runnable(){public void run(){start(view);}});
+            }catch(Exception ex){fail(ex);}
+        }}).start();
+    }
+    private void fail(Exception ex){
+        failed=true; final String msg=ex.toString();
+        runOnUiThread(new Runnable(){public void run(){caption.setText(msg);}});
+    }
+    private void start(FrameLayout view){
+        if(isDestroyed()||isFinishing())return;
+        surface=new GLSurfaceView(this);surface.setEGLContextClientVersion(3);
+        surface.setEGLConfigChooser(8,8,8,8,24,0);surface.setPreserveEGLContextOnPause(true);
+        surface.setRenderer(this);
+        surface.setOnTouchListener(new View.OnTouchListener(){public boolean onTouch(View v,MotionEvent e){return input(e);}});
+        view.addView(surface,0,new FrameLayout.LayoutParams(-1,-1));
+        TextView pad=new TextView(this);pad.setText("   ◎   ");pad.setTextSize(48);pad.setTextColor(0xaaffffff);
+        view.addView(pad,layout(Gravity.BOTTOM|Gravity.START));
+    }
+    private synchronized boolean input(MotionEvent e){
+        int a=e.getActionMasked(),k=e.getActionIndex(),id=e.getPointerId(k);
+        if(a==0||a==5){
+            if(e.getX(k)<width*.46f){left=id;ax=e.getX(k);ay=e.getY(k);}
+            else{right=id;rx=e.getX(k);ry=e.getY(k);}
+        }
+        if(a==2)for(int j=0;j<e.getPointerCount();j++){
+            float u=e.getX(j),v=e.getY(j);
+            if(e.getPointerId(j)==left){
+                float d=Math.max(height*.14f,(float)Math.hypot(u-ax,v-ay));x=(u-ax)/d;y=(ay-v)/d;
+            }
+            if(e.getPointerId(j)==right){
+                pitch-=(v-ry)*100/height;yaw-=(u-rx)*100/height;rx=u;ry=v;
+            }
+        }
+        if(a==1||a==6||a==3){if(left==id||a==3){left=-1;x=y=0;}if(right==id||a==3)right=-1;}
+        return true;
+    }
+    public void onSurfaceCreated(GL10 gl,EGLConfig config){
+        try{
+            final String custom=open(game,new File(getFilesDir(),"save.json").getAbsolutePath());
+            runOnUiThread(new Runnable(){public void run(){
+                buttons.removeAllViews();button("↺",4);button("USE",2);button("JUMP",1);
+                for(int j=0;j<custom.length();j++)button(custom.substring(j,j+1),8<<j);
+            }});
+            previous=System.nanoTime();
+        }catch(Exception ex){fail(ex);}
+    }
+    public void onSurfaceChanged(GL10 gl,int w,int h){width=w;height=h;}
+    private void sounds(String raw){
+        try{
+            JSONArray list=new JSONArray(raw);
+            for(int j=0;j<list.length();j++){
+                JSONObject s=list.getJSONObject(j);
+                MediaPlayer player=new MediaPlayer();
+                player.setDataSource(game+"/"+s.getString("file"));player.setLooping(s.getBoolean("loop"));
+                float volume=(float)Math.min(1,Math.pow(10,s.getDouble("db")/20));
+                player.setVolume(volume,volume);player.prepare();playing.add(player);
+                player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){public void onCompletion(MediaPlayer m){playing.remove(m);m.release();}});
+                player.start();
+            }
+        }catch(Exception e){android.util.Log.w("Haeon","Sound unavailable",e);}
+    }
+    public void onDrawFrame(GL10 gl){
+        if(failed||height<1||width<1)return;
+        try{
+            float dx,dy,dp,da;int keys;
+            synchronized(this){dx=x;dy=y;dp=pitch;da=yaw;keys=flags;pitch=yaw=0;flags=0;}
+            long now=System.nanoTime();
+            final String message=draw(width,height,(now-previous)*1e-9,dx,dy,dp,da,keys);
+            previous=now;final String events=audio();
+            if(!message.equals(last)||events.length()>2){
+                last=message;runOnUiThread(new Runnable(){public void run(){caption.setText(message);if(events.length()>2)sounds(events);}});
+            }
+        }catch(Exception ex){fail(ex);}
+    }
+    @Override protected void onPause(){
+        if(surface!=null){surface.queueEvent(new Runnable(){public void run(){try{checkpoint();}catch(Exception ex){fail(ex);}}});surface.onPause();}
+        for(MediaPlayer m:playing)if(m.isPlaying())m.pause();
+        super.onPause();
+    }
+    @Override protected void onResume(){super.onResume();if(surface!=null)surface.onResume();for(MediaPlayer m:playing)m.start();}
+    @Override protected void onDestroy(){for(MediaPlayer m:playing)m.release();playing.clear();super.onDestroy();}
+}

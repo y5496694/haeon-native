@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "rays.hpp"
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <cstring>
@@ -32,6 +33,7 @@ struct Frame {
         mistVolume, grade, display;
     F4 shadowX, shadowY, cascade[2];
     GpuLight lights[16];
+    F4 raySettings;
 };
 struct Surface {
     F4 baseRough, params, shallowAccent, flags;
@@ -39,7 +41,7 @@ struct Surface {
 struct Instance {
     F4 x, y, z;
 };
-static_assert(sizeof(Frame) == 1024 && sizeof(Surface) == 64 && sizeof(Instance) == 48 && sizeof(Vertex) == 32);
+static_assert(sizeof(Frame) == 1040 && sizeof(Surface) == 64 && sizeof(Instance) == 48 && sizeof(Vertex) == 32);
 } // namespace
 struct Renderer::Impl {
     ComPtr<ID3D11Device> device;
@@ -66,6 +68,25 @@ struct Renderer::Impl {
     string adapter;
     Hud hud;
     J info = J::obj();
+    Rays rays;
+    ComPtr<ID3D11ShaderResourceView> rayBuffer[2];
+    template <class T> void structured(const vector<T>& src, int index) {
+        rayBuffer[index].Reset();
+        if (src.empty()) return;
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = UINT(sizeof(T) * src.size());
+        desc.StructureByteStride = sizeof(T);
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        D3D11_SUBRESOURCE_DATA init{src.data(), 0, 0};
+        ComPtr<ID3D11Buffer> b;
+        checkHr(device->CreateBuffer(&desc, &init, &b), "GPU ray buffer");
+        D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+        view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+        view.Buffer.NumElements = UINT(src.size());
+        checkHr(device->CreateShaderResourceView(b.Get(), &view, &rayBuffer[index]), "GPU ray view");
+    }
     int calls = 0, triangles = 0;
     Impl(int w, int h, const string& level, const string& driver, HWND window)
         : width(w), height(h), quality(level == "low"    ? 0
@@ -346,9 +367,21 @@ struct Renderer::Impl {
         triangles++;
     }
     void render(const World& w, Scene& scene, bool show) {
-        scene.collect(w, float(width) / height);
+        bool rt = w.settings().yes("raytrace");
+        scene.collect(w, float(width) / height, rt, height);
+        if (rt && rays.update(w, scene)) {
+            structured(rays.nodes, 0);
+            structured(rays.tris, 1);
+        }
         upload(w, scene);
         auto f = globals(w, scene);
+        if (rt)
+            f.raySettings = {float(rays.nodes.size()), w.settings().num("rayRange", 40),
+                             w.settings().yes("rayShadows", true) ? 1.f : 0.f,
+                             w.settings().num("rayRoughness", .44f)};
+        ID3D11ShaderResourceView* accel[] = {rt ? rayBuffer[0].Get() : nullptr,
+                                             rt ? rayBuffer[1].Get() : nullptr};
+        ctx->PSSetShaderResources(9, 2, accel);
         ctx->UpdateSubresource(frame.Get(), 0, nullptr, &f, 0, 0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->RSSetState(raster.Get());
@@ -408,7 +441,13 @@ struct Renderer::Impl {
                  {"culled", scene.culled},
                  {"batches", scene.draws.size()},
                  {"lights", int(f.display.z)},
-                 {"shadow_resolution", resolution}};
+                 {"shadow_resolution", resolution},
+                 {"rt", rt},
+                 {"rayTriangles", rt ? rays.tris.size() : 0},
+                 {"rayNodes", rt ? rays.nodes.size() : 0},
+                 {"omittedTriangles", rt ? rays.omitted : 0},
+                 {"bvhBuilds", rays.rebuilds},
+                 {"bvhRefits", rays.refits}};
     }
 };
 Renderer::Renderer(int width, int height, const string& quality, const string& driver, HWND window)
@@ -416,6 +455,9 @@ Renderer::Renderer(int width, int height, const string& quality, const string& d
 }
 Renderer::~Renderer() = default;
 void Renderer::releaseScene() {
+    impl->rays = Rays{};
+    for (auto& view : impl->rayBuffer)
+        view.Reset();
     impl->meshes.clear();
     impl->maps.clear();
     impl->surfaces.clear();

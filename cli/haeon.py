@@ -438,9 +438,22 @@ def dispatch(a):
         return compile_web()
     if cmd == "rebuild":
         os.environ.setdefault("VSLANG", "1033")
-        build = Path(a.build_dir).resolve() if a.build_dir else HOME / "build"
+        build = (
+            Path(a.build_dir).resolve()
+            if a.build_dir
+            else HOME / ("build-host" if a.host_only else "build")
+        )
+        output = BIN / ("HaeonHost.exe" if os.name == "nt" else "HaeonHost") if a.host_only else EXE
         cmds = [
-            ["cmake", "-S", str(HOME), "-B", str(build), "-DHAEON_PLAYER=ON", "-DCMAKE_BUILD_TYPE=Release"],
+            [
+                "cmake",
+                "-S",
+                str(HOME),
+                "-B",
+                str(build),
+                "-DHAEON_PLAYER=" + ("OFF" if a.host_only else "ON"),
+                "-DCMAKE_BUILD_TYPE=Release",
+            ],
             ["cmake", "--build", str(build), "--config", "Release", "--parallel", "4"],
             ["ctest", "--test-dir", str(build), "-C", "Release", "--output-on-failure", "--no-tests=error"],
         ]
@@ -455,7 +468,10 @@ def dispatch(a):
             )
             require(p.returncode == 0, p.stdout[-4500:])
         return dict(
-            executable=str(EXE), bytes=EXE.stat().st_size, sha256=file_hash(EXE), tests=p.stdout[-1200:]
+            executable=str(output),
+            bytes=output.stat().st_size,
+            sha256=file_hash(output),
+            tests=p.stdout[-1200:],
         )
     if cmd == "test":
         require(EXE.is_file(), "Build the player with haeon rebuild")
@@ -483,6 +499,11 @@ def dispatch(a):
                 "em++": bool(os.environ.get("HAEON_EMXX") or shutil.which("em++")),
                 "aiohttp": importlib.util.find_spec("aiohttp") is not None,
                 "playwright": importlib.util.find_spec("playwright") is not None,
+                "pillow": importlib.util.find_spec("PIL") is not None,
+                "androidSdk": bool(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")),
+                "xcode": bool(shutil.which("xcodebuild")),
+                "iosExport": (HOME / "mobile/ios/main.mm").exists(),
+                "androidExport": (HOME / "mobile/android/Player.java").exists(),
             },
         )
     if cmd == "schema":
@@ -495,31 +516,70 @@ def dispatch(a):
     if cmd == "browser":
         from browser import replay
 
+        require(a.peers in (0, 2, 3, 4), "Use 2 to 4 peers")
+        if a.peers:
+            require(not data(a.ops) and not a.intro, "Co-op checks use live inputs")
+            a.play = True
+
         server = dispatch(
-            argparse.Namespace(cmd="serve", project=a.project, players=0, port=0, bind="127.0.0.1")
+            argparse.Namespace(cmd="serve", project=a.project, players=a.peers, port=0, bind="127.0.0.1")
         )
         try:
             return replay(a, data(a.ops), server)
         finally:
             dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+    if cmd == "virtualize":
+        from virtual import build
+
+        return build(Path(a.file), Path(a.out), a.leaf)
+    if cmd == "storage":
+        from storage import inspect_store
+
+        return inspect_store(a.path, a.backup)
     if cmd == "loadtest":
+        require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
+        require(
+            1 <= a.shards <= 128 and a.shards <= a.clients <= min(512, a.shards * 32),
+            "Maximum 32 clients per shard",
+        )
         import asyncio
 
         from room import test_room
 
         server = dispatch(
-            argparse.Namespace(cmd="serve", project=a.project, players=a.clients, port=0, bind="127.0.0.1")
+            argparse.Namespace(
+                cmd="serve",
+                project=a.project,
+                players=(a.clients + a.shards - 1) // a.shards,
+                shards=a.shards,
+                hz=a.hz,
+                store=a.store,
+                port=0,
+                bind="127.0.0.1",
+            )
         )
         try:
-            return asyncio.run(test_room(server["url"], a.clients, a.rounds))
+            return dict(hz=a.hz, **asyncio.run(test_room(server["url"], a.clients, a.rounds, a.shards)))
         finally:
             dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
     if cmd == "join":
         import asyncio
+        from urllib.parse import urlsplit
+
+        if a.profile:
+            parsed = urlsplit(a.url)
+            import ipaddress
+
+            require(
+                parsed.scheme in ("https", "wss")
+                or parsed.hostname == "localhost"
+                or (parsed.scheme in ("http", "ws") and ipaddress.ip_address(parsed.hostname).is_private),
+                "Send private profiles only over TLS or to a trusted private host",
+            )
 
         from room import join
 
-        return asyncio.run(join(a.url, data(a.ops)))
+        return asyncio.run(join(a.url, data(a.ops), a.profile, a.shard))
     if cmd == "server":
         check(a.session, "id")
         job = BIN / "rooms" / a.session
@@ -565,7 +625,32 @@ def dispatch(a):
                 )
             job = BIN / "rooms" / ("r" + uuid.uuid4().hex)
             job.mkdir(parents=True)
-            write(job / "config.json", dict(bind=str(bind), port=a.port, players=a.players, root=str(root)))
+            shards = getattr(a, "shards", 1)
+            interest = getattr(a, "interest", 0)
+            store = str(Path(a.store).resolve()) if getattr(a, "store", None) else None
+            require(
+                1 <= shards <= 128 and 0 <= interest <= 1000000, "Invalid shard count or interest radius"
+            )
+            require(
+                a.players or (shards == 1 and not store and not interest),
+                "Enable multiplayer with --players",
+            )
+            require(
+                not store or not Path(store).is_relative_to(root), "Store must be outside game directory"
+            )
+            write(
+                job / "config.json",
+                dict(
+                    bind=str(bind),
+                    port=a.port,
+                    players=a.players,
+                    root=str(root),
+                    shards=shards,
+                    hz=getattr(a, "hz", 20),
+                    store=store,
+                    interest=interest,
+                ),
+            )
             with (job / "server.log").open("wb") as log:
                 proc = subprocess.Popen(
                     [sys.executable, "-B", str(HOME / "cli/room.py"), str(job)],
@@ -591,7 +676,7 @@ def dispatch(a):
         root.mkdir(parents=True, exist_ok=True)
         if a.template == "highlands":
             raw = highlands(a.side, a.density, a.seed)
-        elif a.template in ("vesper", "foundry", "atrium"):
+        elif a.template in ("vesper", "foundry", "atrium", "studio"):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
             if (example / "assets").exists():
@@ -661,6 +746,13 @@ def dispatch(a):
         return info(game, refs)
     if cmd == "get":
         return dict(value=find(game, a.pointer))
+    if cmd in ("android", "ios"):
+        import mobile
+
+        a.ops = data(a.ops)
+        if a.ops is not None:
+            check(a.ops, "ops")
+        return mobile.package(a, root, game, refs)
     if cmd == "html":
         from webbuild import export, single_file
 
@@ -679,6 +771,10 @@ def dispatch(a):
 
 
 HELP = {
+    "android": "Build a native Android GLES APK with the NDK.",
+    "ios": "Create a native iOS app, or build with Xcode on macOS.",
+    "virtualize": "Cook indexed OBJ triangles into a paged geometry hierarchy.",
+    "storage": "Check the world database and create a consistent backup.",
     "loadtest": "Launch a private local room and measure input acknowledgments from multiple agents.",
     "trace": "Offline CPU path tracing. Render the current world to a PNG.",
     "html": "Embed a single-player web game and all assets in one local HTML file.",
@@ -691,7 +787,7 @@ HELP = {
     "cook": "Bake immutable spatial page packs and report instance and byte budgets.",
     "rebuild": "Build the native player, shaders and tests with CMake.",
     "test": "Run end-to-end tests against the built native player.",
-    "doctor": "Check the bundled Windows runtime and Python.",
+    "doctor": "Check the bundled runtime, Python, and available target tools.",
     "schema": "Describe CLI, authoring or automation inputs.",
     "rpc": "Process JSON Lines, one {id, argv} per line.",
     "init": "Create a project in an empty directory.",
@@ -699,7 +795,7 @@ HELP = {
     "validate": "Compile and validate without launching.",
     "patch": "Apply atomic JSON Patch. Pass a JSON array, @file or - for stdin.",
     "undo": "Restore the previous committed project.",
-    "asset": "Import GLB, PCM16 WAV, PNG or JPEG by content hash.",
+    "asset": "Import HVG, GLB, PCM16 WAV, PNG or JPEG by content hash.",
     "simulate": "Run physics and scripted inputs, headless unless rendering is requested.",
     "run": "Launch the interactive game.",
     "record": "Render a replay to a numbered PNG sequence offline.",
@@ -729,13 +825,42 @@ def parser():
             add("topic", choices=["project", "ops", "cli"], nargs="?", default="project")
         if name == "rebuild":
             add("--build-dir", help="CMake binary directory")
+            add(
+                "--host-only",
+                action="store_true",
+                help="Build the portable C++ server and core tests without Direct3D",
+            )
         if name in ("doctor", "schema", "rpc", "rebuild", "test", "rebuild-web"):
             continue
+        if name == "virtualize":
+            add("file")
+            add("--out", required=True)
+            add("--leaf", type=int, default=256)
+            continue
+        if name == "storage":
+            add("path")
+            add("--backup")
+            continue
+        if name in ("serve", "loadtest"):
+            add("--shards", type=int, default=1)
+            add(
+                "--hz",
+                choices=[10, 12, 15, 20],
+                type=int,
+                default=20,
+                help="Authoritative snapshots per second",
+            )
+            add("--store")
         if name == "loadtest":
             add("--clients", type=int, default=8)
             add("--rounds", type=int, default=100)
         if name == "join":
             add("url")
+            add(
+                "--profile",
+                help="Private resume key path for trusted servers. Keep out of version control.",
+            )
+            add("--shard", type=int, default=0)
             add("--ops", default="[]")
             continue
         if name == "server":
@@ -749,14 +874,34 @@ def parser():
             add("--ops", default="[]")
             add("--play", action="store_true")
             add("--intro", action="store_true")
+            add(
+                "--peers", type=int, default=0, help="Start a private room with 2 to 4 real browser players"
+            )
         if name == "serve":
             add("--bind", default="127.0.0.1")
             add("--port", type=int, default=0)
             add("--players", type=int, default=0)
+            add("--interest", type=float, default=0)
         add("project", help="Project directory" if name != "verify" else "Build directory")
+        if name in ("android", "ios"):
+            add("--out", required=True)
+            add("--bundle", default="dev.haeon.game")
+            add("--ops", help="Embed a deterministic startup replay and write an app-local report")
+            if name == "android":
+                add("--sdk")
+                add("--ndk")
+                add("--tools")
+                add("--jar")
+                add("--abi", choices=["arm64-v8a", "x86_64", "both"], default="arm64-v8a")
+                add("--unsigned", action="store_true")
+            else:
+                add("--mode", choices=["project", "simulator", "device", "archive"], default="project")
+                add("--team")
         if name == "init":
             add(
-                "--template", choices=["blank", "vesper", "foundry", "highlands", "atrium"], default="blank"
+                "--template",
+                choices=["blank", "vesper", "foundry", "highlands", "atrium", "studio"],
+                default="blank",
             )
             add("--title")
             add("--side", type=int, default=32)

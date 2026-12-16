@@ -9,12 +9,10 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
-FORMATS = {"image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
-KINDS = (
-    "box ball column ring terrain grass water batch group particles light spot sound model marker".split()
-)
+FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
+KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
 GEO = KINDS[:7]
 ACTIONS = {
     "set": "key:id value:scalar",
@@ -27,7 +25,9 @@ ACTIONS = {
     "message": "text:str seconds?:pos",
     "emit": "event:id",
     "sound": "asset:id db?:num loop?:bool",
-    "clip": "id:id clip:str",
+    "clip": "id:id clip:str fade?:ticks rate?:pos loop?:bool",
+    "layer": "id:id clip?:str root?:joint rate?:pos weight?:unit additive?:bool loop?:bool",
+    "ik": "id:id root:joint mid:joint tip:joint target:v3 pole?:v3 weight?:unit",
     "impulse": "id:id vector:v3 at?:v3",
     "velocity": "id:id vector:v3 angular?:v3",
     "win": "",
@@ -41,6 +41,9 @@ OPS = {
     **ACTIONS,
     "step": "buttons?:ids frames?:ticks move?:v2 look?:v2 jump?:bool use?:bool sprint?:bool",
     "audit": "",
+    "pose": "id:id",
+    "geometry": "",
+    "rt": "enabled:bool",
     "trace": "path:str panorama?:bool denoise?:bool samples?:samples bounces?:bounces focus?:pos aperture?:nonneg seed?:int",
     "stream": "wait?:bool",
     "path": "at:v3 to:id",
@@ -59,10 +62,10 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
-ENTITY = """paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
+ENTITY = """animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
 near:nonneg far:pos body:body mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
 area:v3 count:count seed:int instances:instances mesh:shape scales:v2 resolution:res frequency:pos island:bool
 lifetime:pos drift:v3 color:color range:pos angle:fov energy:nonneg asset:id db:num play:bool loop:bool clip:str"""
@@ -70,6 +73,7 @@ MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scal
 unlit:bool wind:nonneg amplitude:nonneg shallow:color moss:unit"""
 HUD = "chapter:str objective:str location:str help:str compass:bool reticle:bool ending:str targets:ids count:hudcount counter:id"
 TYPES = {
+    "transition": "when:state clip:str fade:ticks rate:pos loop:bool",
     "landscape": "side:tiles density:density seed:int",
     "project": "landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
     "world": WORLD,
@@ -83,6 +87,7 @@ TYPES = {
     "shape": "kind:geo size:size sides:sides tip:nonneg resolution:res frequency:pos island:bool seed:int",
 }
 REQUIRED = {
+    "transition": "clip",
     "landscape": "side density seed",
     "project": "format title world entities",
     "rule": "on actions",
@@ -102,6 +107,7 @@ MAPS = {
     "checks": "test",
 }
 LISTS = {
+    "graph": ("transition", 1, 128),
     "actions": ("action", 1, 1000),
     "parts": ("entity", 0, 10000),
     "path": ("v3", 2, 10000),
@@ -110,6 +116,9 @@ LISTS = {
     "ops": ("op", 0, 10000),
 }
 LIMITS = {
+    "joint": (0, 65535),
+    "pagecount": (1, 4096),
+    "raybudget": (1, 1000000),
     "samples": (1, 4096),
     "bounces": (1, 16),
     "rings": (1, 4),
@@ -296,7 +305,14 @@ def inspect_asset(path):
     require(info["bytes"] > 0, f"Empty asset {path.name}")
     with path.open("rb") as f:
         header = f.read(16)
-        if ext == ".glb":
+        if ext == ".hvg":
+            require(header[:4] == b"HVG1", "Invalid geometry")
+            length = struct.unpack_from("<I", header, 4)[0]
+            require(0 < length <= 32 * 1024 * 1024, "Invalid geometry index")
+            f.seek(8)
+            doc = json.loads(f.read(length))
+            info.update(pages=len(doc["nodes"]), triangles=doc["triangles"])
+        elif ext == ".glb":
             require(
                 len(header) >= 12 and struct.unpack("<4sII", header[:12]) == (b"glTF", 2, info["bytes"]),
                 f"Invalid GLB {path.name}",
@@ -413,14 +429,14 @@ def compile_project(root, raw):
             require(d["mat"] in game["materials"], label + " unknown material " + d["mat"])
         if body != "none":
             require(
-                kind in ["box", "ball", "column", "terrain", "ring", "model", "marker"],
+                kind in ["box", "ball", "column", "terrain", "ring", "model", "marker", "virtual"],
                 label + " unsupported collider kind",
             )
             require(
                 "scale" not in d and "motion" not in d,
                 label + " use size instead of scale, physics bodies cannot have motion",
             )
-            if kind in ("model", "marker", "ring"):
+            if kind in ("model", "marker", "ring", "virtual"):
                 require("hitbox" in d, label + " requires hitbox")
             if kind == "terrain":
                 require(
@@ -429,12 +445,19 @@ def compile_project(root, raw):
                 )
             if kind == "column":
                 require("hitbox" in d, label + " column needs explicit box hitbox")
+        if kind == "virtual":
+            asset(d.get("asset"), "virtual")
         if kind in ("model", "sound"):
             asset(d.get("asset"), "audio" if kind == "sound" else "model")
         if "friction" in d or "restitution" in d:
             require(body != "none", label + " contact parameters need a body")
         if any(k in d for k in ("velocity", "angular", "drag", "mass")):
             require(body == "rigid", label + " dynamics need rigid")
+        for transition in d.get("animator", []):
+            require(
+                kind == "model" and transition["clip"] in refs[d["asset"]]["animations"],
+                "Missing animator clip",
+            )
         if "clip" in d:
             require(
                 kind == "model" and d["clip"] in refs[d["asset"]]["animations"],
@@ -509,7 +532,7 @@ def compile_project(root, raw):
         if r["on"] == "arrive":
             require(r.get("target") in names, key + " missing arrival target")
         for a in r["actions"]:
-            if "target" in a:
+            if "target" in a and a["op"] != "ik":
                 require(a["target"] in names, key + " missing camera focus")
             if "to" in a:
                 require(a["to"] in points, key + " missing waypoint")
@@ -519,7 +542,9 @@ def compile_project(root, raw):
                 asset(a["asset"], "audio")
             if a["op"] in ("impulse", "velocity"):
                 require(names[a["id"]].get("body") == "rigid", key + " expects a rigid body")
-            if a["op"] == "clip":
+            if a["op"] in ("ik", "layer"):
+                require(names[a["id"]]["kind"] == "model", "Rig action requires a model")
+            if a["op"] in ("clip", "layer") and "clip" in a:
                 model = names[a["id"]]
                 require(
                     model["kind"] == "model" and a["clip"] in refs[model["asset"]]["animations"],
@@ -528,7 +553,10 @@ def compile_project(root, raw):
     for rule in game["rules"].values():
         for a in rule["actions"]:
             require(
-                not any(names.get(a.get(k), {}).get("paged") for k in ("id", "target")),
+                not any(
+                    names.get(a.get(k), {}).get("paged") if isinstance(a.get(k), str) else False
+                    for k in ("id", "target")
+                ),
                 "Keep gameplay targets resident",
             )
     game.pop("prefabs")

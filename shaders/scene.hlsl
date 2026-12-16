@@ -17,6 +17,7 @@ cbuffer Frame : register(b0) {
     float4 shadowY;
     float4 cascade[2];        // snapped center and inverse half extent
     Light lights[16];
+    float4 raySettings;
 };
 cbuffer Surface : register(b1) {
     float4 baseRough;
@@ -161,6 +162,7 @@ float shadowPCF(float3 position,float3 normal){
             s+=shadows.SampleCmpLevelZero(depthCompare,uv+float2(x,y)*pitch,projected.z-bias);
     return s/9;
 }
+#include "rays.hlsli"
 float3 directBRDF(float3 n,float3 v,float3 l,float3 base,float rough,float metallic){
     float3 h=normalize(v+l);
     float nl=saturate(dot(n,l)),nv=max(.001,saturate(dot(n,v)));
@@ -242,11 +244,19 @@ float4 MainPS(RasterData i):SV_Target{
     }
     rough=clamp(rough,.09,1);
     float shadow=shadowPCF(pos,n);
+    [branch] if(raySettings.x>0 && raySettings.z>0 && dist<raySettings.y && dot(n,sunPower.xyz)>0) {
+        float t; if(rayHit(pos+n*.007,sunPower.xyz,true,t)>=0)shadow=0;
+    }
     float hemi=.48+.52*saturate(n.y*.5+.5);
     float3 color=base*ambientFill.rgb*ambientFill.w*hemi*ao*(1-.62*metal);
     color+=directBRDF(n,v,sunPower.xyz,base,rough,metal)*sunlightCloud.rgb*sunPower.w*shadow*2.52;
     float3 r=reflect(-v,n);
-    if(shadowY.w>0){
+    [branch] if(raySettings.x>0 && rough<=raySettings.w && dist<raySettings.y){
+        float3 F0=lerp(.04,base,metal);
+        float3 F=F0+(max(1-rough,F0)-F0)*pow(1-saturate(dot(n,v)),5);
+        float3 bg=sky(r,false);
+        color+=reflectionRay(pos,n,r,bg)*F*ao*(1-.76*rough);
+    }else if(shadowY.w>0){
         float3 F0=lerp(.04,base,metal);
         float3 F=F0+(max(1-rough,F0)-F0)*pow(1-saturate(dot(n,v)),5);
         color+=ao*(probe(r,rough*8)*F+probe(n,7)*base*(1-metal)*.38);

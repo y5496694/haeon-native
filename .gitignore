@@ -19,3 +19,13 @@ _tests/
 .ruff_cache/
 .venv/
 *.hpk
+*.apk
+*.keystore
+*.jks
+*.mobileprovision
+*.xcarchive/
+*.profile
+*.sqlite*
+*.db
+*.db-*
+*.writer

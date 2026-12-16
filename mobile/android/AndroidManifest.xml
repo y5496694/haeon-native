@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="__BUNDLE__" android:versionCode="4" android:versionName="0.4.0">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+  <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+  <application android:debuggable="__DEBUG__" android:allowBackup="false" android:extractNativeLibs="true" android:label="__TITLE__" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <activity android:name="dev.haeon.Player" android:screenOrientation="sensorLandscape" android:configChanges="screenSize|orientation|keyboardHidden" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

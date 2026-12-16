@@ -82,6 +82,124 @@ class Engine(unittest.TestCase):
     def sim(self, *ops, flags=(), fail=False):
         return self.cli("simulate", "--ops", "-", *flags, doc=list(ops), fail=fail)
 
+    def studio(self):
+        self.root = self.base / "Studio"
+        self.cli("init", "--template", "studio")
+
+    def test_virtual_import(self):
+        source = self.base / "model.obj"
+        source.write_text("v -1 0 0\nv 1 0 0\nv 1 2 0\nv -1 2 0\nf 1 2 3 4\n", encoding="ascii")
+        target = self.base / "model.hvg"
+        result = subprocess.run(
+            [*CLI, "virtualize", str(source), "--out", str(target)], capture_output=True, encoding="utf8"
+        )
+        self.assertEqual(json.loads(result.stdout)["triangles"], 2)
+        self.cli("asset", "panel", target)
+        self.add({"entities/panel": dict(kind="virtual", asset="panel", mat="slate")})
+        self.assertEqual(self.sim(dict(op="geometry"))["results"][0]["triangles"], 2)
+
+    def test_geometry_residency(self):
+        self.studio()
+        g = dict(op="geometry")
+
+        def move(x, z):
+            return dict(op="warp", at=[x, 0, z], look=[0, 0])
+
+        rows = self.sim(g, g, move(0, 1100), g, move(-6, -1), g, move(6, -1), g)["results"]
+        self.assertEqual(rows[0]["sourceTriangles"], 32768)
+        self.assertEqual(rows[1]["newPages"], 0)
+        self.assertEqual(rows[2]["selected"], 1)
+        self.assertGreater(rows[0]["triangles"], rows[2]["triangles"])
+        self.assertGreater(rows[4]["evicted"], rows[3]["evicted"])
+        self.assertTrue(all(s["resident"] <= 12 for s in rows))
+
+    def test_animation_graph_and_ik(self):
+        self.studio()
+        pose = dict(op="pose", id="bot")
+        r = self.sim(
+            pose,
+            dict(op="step", buttons=["F"], frames=12),
+            pose,
+            dict(op="step", frames=18),
+            pose,
+            dict(op="step", buttons=["G"]),
+            pose,
+            flags=("--save", self.base / "pose.json"),
+        )
+        first, blend, lift, ik = r["results"]
+
+        def tip(p):
+            return p["joints"][2]["localToModel"]
+
+        self.assertEqual(first["clip"], "Idle")
+        self.assertEqual(blend["clip"], "Lift")
+        self.assertLess(1, tip(blend)[1])
+        self.assertLess(tip(blend)[1], tip(lift)[1])
+        self.assertAlmostEqual(tip(lift)[1], 2.282, places=2)
+        self.assertAlmostEqual(tip(ik)[0], 1, places=5)
+        self.assertAlmostEqual(tip(ik)[1], 2, places=5)
+        restored = self.sim(pose, flags=("--load", self.base / "pose.json"))
+        self.assertEqual(restored["results"][0], ik)
+        self.sim(dict(op="ik", id="bot", root=2, mid=1, tip=0, target=[0, 0, 0]), pose, fail=True)
+
+    def test_masked_animation(self):
+        self.studio()
+        pose = dict(op="pose", id="bot")
+        wave = dict(op="layer", id="bot", clip="Wave", weight=0.5, root=0, additive=True)
+        step = dict(op="step", frames=30)
+        a, b, c = self.sim(wave, step, pose, dict(wave, root=1), step, pose, dict(wave, weight=0), pose)[
+            "results"
+        ]
+        self.assertAlmostEqual(a["joints"][2]["localToModel"][1], 0.482362, places=4)
+        self.assertEqual(b["joints"][2]["localToModel"], [2, 1, 0])
+        self.assertNotIn("layer", c["anim"])
+
+    def test_ray_dispatch(self):
+        self.add({"world/rayBudget": 128})
+        r = self.cli(
+            "capture",
+            "--driver",
+            "warp",
+            "--no-hud",
+            "--size",
+            "320x180",
+            "--quality",
+            "low",
+            "--out",
+            self.base / "rt.png",
+            "--ops",
+            "-",
+            doc=[dict(op="rt", enabled=True)],
+        )
+        m = r["metrics"]
+        self.assertTrue(m["rt"])
+        self.assertGreater(m["rayNodes"], 0)
+        self.assertEqual(m["rayTriangles"], 12)
+
+    def test_ios_project(self):
+        import plistlib
+
+        folder = self.base / "iOS"
+        self.cli(
+            "ios", "--out", folder, "--bundle", "dev.haeon.test", "--ops", '[{"op":"step","frames":12}]'
+        )
+        self.assertEqual(json.loads((folder / "game/startup.json").read_text())[0]["frames"], 12)
+        with (folder / "Info.plist").open("rb") as fp:
+            self.assertEqual(plistlib.load(fp)["CFBundleIdentifier"], "dev.haeon.test")
+        for path in [
+            "main.mm",
+            "build.py",
+            "world.cpp",
+            "animation.cpp",
+            "runtime.cpp",
+            "runtime.hpp",
+            "virtual.cpp",
+            "game/game.json",
+            "game/scene.vert",
+            "game/scene.frag",
+        ]:
+            self.assertGreater((folder / path).stat().st_size, 16)
+
     def test_streaming_pages(self):
         self.root = self.base / "hills"
         self.cli("init", "--template", "highlands", "--side", "32", "--density", "16")

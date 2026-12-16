@@ -282,7 +282,7 @@ J trace(World& w, Scene& s, int width, int height, const J& op) {
     float focus = op.num("focus", 5), aperture = op.num("aperture"), exposure = w.settings().num("exposure", 1);
     bool panorama = op.yes("panorama"), denoise = op.yes("denoise", true);
     require(!panorama || width == height * 2, "Panorama requires a 2:1 output");
-    s.collect(w, aspect, true);
+    s.collect(w, aspect, true, height);
     const Integrator renderer(w, s);
     vector<unsigned char> pixels(size_t(width) * height * 4, 255);
     vector<V> image(size_t(width) * height);

@@ -1,3 +1,4 @@
+#include "checks.hpp"
 #include "renderer.hpp"
 #include <shellapi.h>
 #include <objbase.h>
@@ -9,26 +10,7 @@ namespace hn {
 using Clock = std::chrono::steady_clock;
 J trace(World&, Scene&, int, int, const J&);
 namespace {
-void verify(const J& checks, const J& report) {
-    for (auto& [field, want] : checks.fields()) {
-        const J* got = &report;
-        size_t begin = 0;
-        for (;;) {
-            auto end = field.find('.', begin);
-            string key = field.substr(begin, end - begin);
-            if (got->array())
-                got = &(*got)[std::stoul(key)];
-            else
-                got = &got->at(key);
-            if (end == string::npos) break;
-            begin = end + 1;
-        }
-        bool ok = want.has("near") ? got->number() && fabs(got->real() - want.at("near").real()) <=
-                                                          want.at("tolerance").real(.01)
-                                   : want == *got;
-        require(ok, "Assertion failed at " + field + ", expected " + want.dump() + ", observed " + got->dump());
-    }
-}
+
 J errorResult(const string& why) {
     return J{{"ok", false}, {"errors", A{why}}};
 }
@@ -86,6 +68,7 @@ struct App {
     }
     J status() const {
         auto s = world->status();
+        s["geometry"] = scene->virtualStats;
         s["metrics"] = renderer ? renderer->metrics() : J{{"renderer", "none"}};
         return s;
     }
@@ -118,7 +101,15 @@ struct App {
         for (auto& op : ops.items()) {
             try {
                 string name = op.str("op");
-                if (name == "step") {
+                if (name == "pose")
+                    results.push_back(scene->skeleton(*world, op.str("id")));
+                else if (name == "geometry") {
+                    world->pump(true);
+                    scene->collect(*world, float(width) / height, false, height);
+                    results.push_back(scene->virtualStats);
+                } else if (name == "rt") {
+                    world->data["world"]["raytrace"] = op.yes("enabled");
+                } else if (name == "step") {
                     Input keys{op.at("move")[0].f(), op.at("move")[1].f(), op.yes("sprint"), op.yes("jump"),
                                op.yes("use")};
                     for (auto& key : op.at("buttons").items())
@@ -169,7 +160,7 @@ struct App {
                     running = false;
                     break;
                 } else {
-                    if (name == "clip") {
+                    if (name == "clip" || (name == "layer" && op.has("clip"))) {
                         auto& e = world->entity(op.str("id"));
                         auto model = scene->models.find(e.spec->str("asset"));
                         require(model != scene->models.end() && model->second.clips.contains(op.str("clip")),

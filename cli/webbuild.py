@@ -18,7 +18,10 @@ def compile_web():
     require(
         compiler and Path(compiler).is_file(), "Activate emsdk, or set HAEON_EMXX to the em++ executable"
     )
-    sources = [f"src/{f}.cpp" for f in ("world", "geometry", "physics", "model", "stream", "web")]
+    sources = [
+        f"src/{f}.cpp"
+        for f in ("world", "geometry", "physics", "model", "stream", "virtual", "animation", "web")
+    ]
     BIN.mkdir(parents=True, exist_ok=True)
     flags = [
         "-std=c++20",

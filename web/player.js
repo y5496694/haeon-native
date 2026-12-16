@@ -25,7 +25,7 @@ const gpu=await graphics(canvas,mod,game,init,files);
 const online=JSON.parse(new TextDecoder().decode(await bytes("room.json"))).players;
 const preset=game.world.look||[0,0], hud=game.hud||{};
 let look=[...preset],last=0,acc=0,playing=false,overlay=true,keys=new Set(),pressed=new Set(),axis=[0,0],drag=null,paused=false;
-let audio,clips=new Map(),loops=new Map(),sounds=[],ws,ident,seq=0,lastSend=0,prev,packet,arrival=0;
+let audio,clips=new Map(),loops=new Map(),sounds=[],ws,ident,seq=0,lastSend=0,prev,packet,arrival=0,period=50;
 document.title=game.title;
 $("title").textContent=game.title.split("/")[0].trim().toUpperCase();
 $("subtitle").textContent=game.title.split("/").slice(1).join(" / ").trim()||hud.location||hud.objective||"";
@@ -154,14 +154,45 @@ function controls(){
     pressed.clear();return input;
 }
 function connect(){
-    ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/room");
+    const key="haeon.resume."+game.revision;
+    let shard=new URLSearchParams(location.search).get("shard");
+    const proto=["DecompressionStream" in window?"haeon.pack.v1":"haeon.delta.v1"];
+    try {
+        let token=sessionStorage.getItem(key);
+        if(!token){
+            token=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+            sessionStorage.setItem(key,token);
+        }
+        proto.push("session."+token);
+        shard??=sessionStorage.getItem(key+".shard");
+    } catch {}
+    const suffix=shard===null?"":"?shard="+encodeURIComponent(shard);
+    ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/room"+suffix,proto);
+    let receiving=Promise.resolve();
     ws.onmessage=e=>{
-        const msg=JSON.parse(e.data);
+        receiving=receiving.then(async()=>{
+            if(typeof e.data==="string")return apply(JSON.parse(e.data));
+            const stream=e.data.stream().pipeThrough(new DecompressionStream("deflate"));
+            apply(await new Response(stream).json());
+        }).catch(error=>{console.error(error);ws.close()});
+    };
+    function apply(msg){
         if(msg.id){
             if(msg.revision!==game.revision){ws.close();throw Error("Game revision mismatch")}
-            ident=msg.id;return;
+            ident=msg.id;period=1000/msg.hz;
+            try {sessionStorage.setItem(key+".shard",String(msg.shard))}catch {}
+            return;
         }
         if(!msg.players[ident])return;
+        if(msg.base!==undefined){
+            if(!packet||packet.world.frame!==msg.base){ws.close();throw Error("Missing previous snapshot")}
+            const bodies={...packet.world.bodies};
+            for(const id of msg.drop)delete bodies[id];
+            for(const [id,changes] of Object.entries(msg.changed))bodies[id]={...bodies[id],...changes};
+            msg.world={...packet.world,...msg.world,bodies};
+            delete msg.changed;delete msg.drop;delete msg.base;
+        }
+        if(!packet)look=[...msg.players[ident].look];
         prev=packet;packet=msg;arrival=performance.now();
         $("online").textContent="ONLINE   •   "+Object.keys(msg.players).length+" / "+online;
         mix(msg.sounds.map(a=>[a.asset,a.db,a.loop]));
@@ -169,11 +200,11 @@ function connect(){
     ws.onclose=()=>{$("online").textContent="연결 종료 · 새로 고침으로 재접속";resetInput()};
 }
 function network(now){
-    if(ws.readyState===1&&now-lastSend>=48){
+    if(ws.readyState===1&&packet&&now-lastSend>=period-2){
         ws.send(JSON.stringify({...controls(),seq:++seq}));lastSend=now;
     }
     if(!packet)return;
-    const t=Math.max(0,Math.min(1,(now-arrival)/50));
+    const t=Math.max(0,Math.min(1,(now-arrival)/period));
     const players={};
     for(const [id,p] of Object.entries(packet.players)){
         const before=prev?.players[id]?.at;

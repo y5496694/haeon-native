@@ -1,0 +1,248 @@
+{
+  "format": 1,
+  "title": "Studio / Kinematics",
+  "world": {
+    "spawn": [
+      0,
+      0.05,
+      4.5
+    ],
+    "look": [
+      -6,
+      0
+    ],
+    "geometryPages": 12,
+    "pixelError": 8,
+    "far": 1500,
+    "sun": [
+      -0.45,
+      0.8,
+      0.52
+    ],
+    "ambient": "#bfdaee"
+  },
+  "hud": {
+    "objective": "F  /  Lift       G  /  Reach       H  /  Rest"
+  },
+  "materials": {
+    "slate": {
+      "style": "stone",
+      "color": "#707e85"
+    },
+    "blue": {
+      "color": "#24465b",
+      "metal": 0.47,
+      "roughness": 0.43
+    },
+    "line": {
+      "color": "#45d4eb",
+      "glow": 2
+    },
+    "dark": {
+      "color": "#152330",
+      "metal": 0.7,
+      "roughness": 0.2
+    }
+  },
+  "assets": {
+    "arm": "assets/arm.glb",
+    "wave": "assets/wave.hvg"
+  },
+  "prefabs": {},
+  "state": {
+    "lift": false
+  },
+  "rules": {
+    "up": {
+      "on": "lift",
+      "actions": [
+        {
+          "op": "ik",
+          "id": "bot",
+          "root": 0,
+          "mid": 1,
+          "tip": 2,
+          "target": [
+            1,
+            2,
+            0
+          ],
+          "pole": [
+            1,
+            0,
+            0
+          ],
+          "weight": 0
+        },
+        {
+          "op": "set",
+          "key": "lift",
+          "value": true
+        }
+      ]
+    },
+    "reach": {
+      "on": "reach",
+      "actions": [
+        {
+          "op": "ik",
+          "id": "bot",
+          "root": 0,
+          "mid": 1,
+          "tip": 2,
+          "target": [
+            1,
+            2,
+            0
+          ],
+          "pole": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    "down": {
+      "on": "rest",
+      "actions": [
+        {
+          "op": "ik",
+          "id": "bot",
+          "root": 0,
+          "mid": 1,
+          "tip": 2,
+          "target": [
+            1,
+            2,
+            0
+          ],
+          "pole": [
+            1,
+            0,
+            0
+          ],
+          "weight": 0
+        },
+        {
+          "op": "set",
+          "key": "lift",
+          "value": false
+        }
+      ]
+    }
+  },
+  "cells": {},
+  "entities": {
+    "ground": {
+      "kind": "box",
+      "size": [
+        32,
+        1,
+        32
+      ],
+      "at": [
+        0,
+        -0.5,
+        0
+      ],
+      "mat": "slate",
+      "body": "static"
+    },
+    "relief": {
+      "kind": "virtual",
+      "mat": "blue",
+      "asset": "wave",
+      "at": [
+        0,
+        0,
+        -2.4
+      ]
+    },
+    "bot": {
+      "kind": "model",
+      "asset": "arm",
+      "clip": "Idle",
+      "at": [
+        -0.55,
+        0.24,
+        0
+      ],
+      "animator": [
+        {
+          "when": {
+            "lift": true
+          },
+          "clip": "Lift",
+          "fade": 24
+        },
+        {
+          "clip": "Idle",
+          "fade": 16
+        }
+      ]
+    },
+    "platform": {
+      "kind": "box",
+      "at": [
+        0,
+        0.11,
+        0
+      ],
+      "size": [
+        4.8,
+        0.22,
+        1.7
+      ],
+      "mat": "dark",
+      "body": "static"
+    },
+    "strip": {
+      "kind": "box",
+      "at": [
+        0,
+        0.13,
+        0.852
+      ],
+      "size": [
+        4.5,
+        0.02,
+        0.01
+      ],
+      "mat": "line"
+    },
+    "edge0": {
+      "kind": "box",
+      "at": [
+        -2.8,
+        2,
+        -1.9
+      ],
+      "size": [
+        0.06,
+        4,
+        0.06
+      ],
+      "mat": "line"
+    },
+    "edge2": {
+      "kind": "box",
+      "at": [
+        2.8,
+        2,
+        -1.9
+      ],
+      "size": [
+        0.06,
+        4,
+        0.06
+      ],
+      "mat": "line"
+    }
+  },
+  "bindings": {
+    "F": "lift",
+    "G": "reach",
+    "H": "rest"
+  }
+}

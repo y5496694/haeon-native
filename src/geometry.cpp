@@ -93,8 +93,8 @@ Mesh geometry(const J& d) {
         };
         for (int i = 0; i < 7; i++) {
             float a = tau * i / 7, b = tau * (i + 1) / 7;
-            V n{cosf(a), 0, sinf(a)};
-            tri(n * .15f - up * .3f, V{cosf(b), 0, sinf(b)} * .15f - up * .3f, up * 9, n, 0);
+            V trunk{cosf(a), 0, sinf(a)};
+            tri(trunk * .15f - up * .3f, V{cosf(b), 0, sinf(b)} * .15f - up * .3f, up * 9, trunk, 0);
         }
         for (int j = 0; j < (d.yes("coarse") ? 24 : 105); j++) {
             float t = j / (d.yes("coarse") ? 24.f : 105.f), a = j * 2.399963f + rng.unit() * .32f;
@@ -106,9 +106,9 @@ Mesh geometry(const J& d) {
                   norm = (axis * .75f + up * .55f + side * sign * .5f).unit();
                 V mid = mix(start, end, .47f) + wing - up * .27f;
                 tri(start, mid, end, norm, 1);
-                for (int k = 0; k < (d.yes("coarse") ? 0 : 3); k++) {
-                    V p = mix(start, end, .24f + .205f * k);
-                    tri(p, p + wing * (1.25f - .21f * k) + axis * (.29f * r) - up * rng.range(.16f, .53f),
+                for (int branch = 0; branch < (d.yes("coarse") ? 0 : 3); branch++) {
+                    V p = mix(start, end, .24f + .205f * branch);
+                    tri(p, p + wing * (1.25f - .21f * branch) + axis * (.29f * r) - up * rng.range(.16f, .53f),
                         p + axis * (.35f * r), norm, 1);
                 }
             }
@@ -205,6 +205,10 @@ void Scene::addPart(const Entity& e, const J& d, M local) {
     part.farRange = d.num("far");
     if (kind == "light" || kind == "spot") {
         part.mesh = -2;
+    } else if (kind == "virtual") {
+        part.hvg = d.str("asset");
+        part.mesh = -3;
+        openGeometry(part.hvg, building->asset(part.hvg));
     } else if (kind == "model") {
         part.model = d.str("asset");
         require(models.contains(part.model), "Unknown model asset");
@@ -284,6 +288,8 @@ void Scene::reconcile(const World& w) {
     for (auto& [id, epoch] : tiles)
         if (!live.contains(id) || live.at(id) != epoch) parts.erase(id);
     std::set<int> active;
+    for (auto& [key, page] : resident)
+        active.insert(page.mesh);
     for (auto& [id, list] : parts)
         for (auto& part : list) {
             active.insert(part.mesh);
@@ -304,7 +310,7 @@ void Scene::reconcile(const World& w) {
     tiles = std::move(live);
     pageEpoch = w.pageEpoch;
 }
-void Scene::collect(const World& w, float aspect, bool full) {
+void Scene::collect(const World& w, float aspect, bool full, int height) {
     reconcile(w);
     instanceCount = culled = 0;
     lights.clear();
@@ -341,13 +347,14 @@ void Scene::collect(const World& w, float aspect, bool full) {
         for (auto& part : list) {
             M tx = root * part.local;
             auto& d = *part.definition;
+            if (part.mesh == -3) continue;
             if (part.mesh == -2) {
                 lights.push_back({tx.p, color(d.str("color", "#ffd885")) * d.num("energy", 2), -tx.z.unit(),
                                   d.num("range", 10),
                                   d.str("kind") == "spot" ? cosf(d.num("angle", 45) * rad) : -2});
             } else if (!part.model.empty()) {
                 const auto& model = models.at(part.model);
-                auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f);
+                auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame);
                 for (size_t i = 0; i < model.nodes.size(); i++) {
                     auto& node = model.nodes[i];
                     if (node.mesh < 0) continue;
@@ -407,6 +414,7 @@ void Scene::collect(const World& w, float aspect, bool full) {
             }
         }
     }
+    if (!hierarchies.empty()) virtualDraw(w, aspect, full, height);
     std::sort(lights.begin(), lights.end(),
               [&](auto& a, auto& b) { return (a.pos - view.eye).sq() < (b.pos - view.eye).sq(); });
 }

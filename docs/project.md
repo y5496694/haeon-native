@@ -48,6 +48,7 @@ $rev = (.\haeon.cmd validate .\Level | ConvertFrom-Json).revision
 | `batch` | `mesh`에 기하 종류와 크기를 둡니다. `instances`의 각 행은 위치·회전·배율 XYZ 순서로 9개 숫자입니다. 또는 `count`, `area`, `scales`, `seed`로 분산합니다. 개별 인스턴스는 시각 요소입니다. |
 | `light` · `spot` | `color`, `energy`, `range`를 받습니다. 스폿은 로컬 −Z 방향과 `angle`을 사용합니다. |
 | `particles` | `mat`, `count`, `area`, `size`, `drift`, `lifetime`으로 분포, 크기, 가속도와 수명을 지정합니다. |
+| `virtual` | `asset`은 HVG ID입니다. `mat`으로 재질을 지정합니다. [계층 생성과 캐릭터 명세](advanced.md)를 참고하세요. |
 | `model` | `asset`에 GLB ID, `clip`에 애니메이션 이름을 지정합니다. mat을 생략하면 파일 재질을 사용합니다. |
 | `sound` | 이름이 있는 엔티티에 WAV asset, `range`, `db`, `play`, `loop`를 지정합니다. 카메라 위치에 따라 감쇠와 스테레오 패닝이 바뀝니다. |
 
@@ -55,7 +56,7 @@ $rev = (.\haeon.cmd validate .\Level | ConvertFrom-Json).revision
 
 ### 에셋과 재질
 
-`.\haeon.cmd asset .\Level statue .\statue.glb`로 파일을 해시 이름으로 등록합니다. GLB 2.0의 삼각형, 내장 버퍼·이미지, STEP과 LINEAR 변환 애니메이션을 지원합니다. 이미지에는 PNG 또는 JPEG, 오디오에는 모노·스테레오 16비트 PCM WAV를 사용합니다. 직접 등록하는 참조는 소문자 확장자와 `assets/` 아래 상대 경로를 사용합니다.
+`.\haeon.cmd asset .\Level statue .\statue.glb`로 파일을 해시 이름으로 등록합니다. GLB 2.0의 삼각형, 내장 버퍼·이미지, STEP, LINEAR, CUBICSPLINE 변환 애니메이션을 지원합니다. 이미지에는 PNG 또는 JPEG, 오디오에는 모노·스테레오 16비트 PCM WAV를 사용합니다. 직접 등록하는 참조는 소문자 확장자와 `assets/` 아래 상대 경로를 사용합니다.
 
 `materials` 아래 재질 이름을 키로 사용하고, 엔티티에서 `mat`으로 참조합니다. 색상은 `#RRGGBB` 또는 `#RRGGBBAA`입니다. 기본 `style`은 `pbr`입니다. `color`, `metal`, `roughness`, `texture`, `normal`, `orm`, `scale`, `glow`, `unlit`을 지원합니다. ORM은 R에 차폐, G에 거칠기, B에 금속성을 담습니다. `stone`은 `moss`와 절차적 표면, `leaf`는 `wind`, `sea`는 `shallow`와 `amplitude`를 추가합니다.
 

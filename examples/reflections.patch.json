@@ -1,0 +1,7 @@
+[
+  {"op":"add","path":"/world/raytrace","value":true},
+  {"op":"add","path":"/world/rayShadows","value":false},
+  {"op":"add","path":"/world/rayRoughness","value":0.2},
+  {"op":"add","path":"/world/rayBudget","value":100000},
+  {"op":"add","path":"/world/rayRange","value":40}
+]

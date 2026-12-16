@@ -2,12 +2,16 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 30개
+## 명령 34개
 
-[월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
+[광선 추적·지오메트리·캐릭터·서버·앱 빌드](advanced.md)와 [월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
 | 명령 | 기능 |
 |---|---|
+| `virtualize FILE.obj --out FILE.hvg --leaf 256` | 삼각형을 계층화하고 페이지별 오프셋을 작성 |
+| `storage DB [--backup COPY]` | 저장소 검사와 일관된 백업 |
+| `android DIR --out FILE.apk [--abi both]` | Android NDK로 네이티브 라이브러리와 APK 생성 |
+| `ios DIR --out DIR [--mode project]` | 이식 가능한 소스 생성. Mac은 simulator, device, archive 선택 가능 |
 | `rebuild-web` | Emscripten으로 WebAssembly 런타임 컴파일 |
 | `cook DIR` | 스태틱 월드의 공간 분할, 팩 캐시 생성과 통계 |
 | `html DIR --out FILE.html` | 싱글플레이 오프라인 파일 생성 |
@@ -18,7 +22,7 @@
 | `join URL --ops OPS` | 서버에 플레이 입력 전송 및 공유 상태 검사 |
 | `loadtest WEB --clients 8 --rounds 100` | 로컬 전용 방 다중 접속 시험 |
 | `trace DIR --out FILE.png` | CPU 패스 트레이싱. `--panorama`로 환경 맵 생성 |
-| `rebuild [--build-dir DIR]` | CMake로 네이티브 플레이어와 셰이더를 빌드하고 CTest 실행 |
+| `rebuild [--build-dir DIR] [--host-only]` | CMake로 네이티브 플레이어와 셰이더를 빌드하고 CTest 실행 |
 | `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
 | `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
 | `rpc` | 표준 입출력에서 JSON Lines 처리 |
@@ -96,7 +100,7 @@ finally:
     p.wait()
 ```
 
-## 게임 규칙과 자동화에서 공통인 동작 19개
+## 게임 규칙과 자동화에서 공통인 동작 21개
 
 형식은 `{"op":"동작", ...}`입니다. 아래 `?`는 옵션입니다.
 
@@ -107,7 +111,9 @@ finally:
 | `warp` · `checkpoint` | `at, look?`으로 캐릭터 이동 · `at?`을 부활 지점으로 설정 |
 | `objective` · `message` | `text`로 목표 교체 · `seconds?` 동안 메시지 표시 |
 | `emit` · `after` · `cancel` | `event` 즉시 실행 · `frames` 후 예약 · 예약 취소. 같은 이름은 최신 예약 한 개를 유지 |
-| `sound` · `clip` | `asset, db?, loop?`로 전역 음원 재생 · `id, clip`으로 모델 애니메이션 변경 |
+| `layer` | `id, clip?, root?, weight?, rate?, additive?, loop?`로 마스크 혼합과 해제 |
+| `ik` | `id, root, mid, tip, target, pole?, weight?`로 두 뼈 체인 조절 |
+| `sound` · `clip` | `asset, db?, loop?`로 전역 음원 재생 · `id, clip, fade?, rate?, loop?`로 모델 애니메이션 변경 |
 | `impulse` | `id, vector, at?`. 월드 지점 at에 충격량을 적용합니다. 생략하면 질량 중심에 작용합니다. |
 | `velocity` | `id, vector, angular?`. 강체 선속도와 선택적 각속도를 지정합니다. |
 | `place` | `id, at, rot?`. 강체 또는 별도 모션이 없는 비물리 물체의 자세를 바꿉니다. |
@@ -115,12 +121,15 @@ finally:
 | `navigate` | `id, to, speed`. 물리와 motion이 없는 엔티티를 경유지까지 옮기고 arrive 이벤트를 발생시킵니다. |
 | `win` | 완료 상태를 설정하고 게임 진행을 정지합니다. |
 
-## 에이전트 연산 17개
+## 추가 에이전트 연산
 
 | op | 인수와 동작 |
 |---|---|
 | `step` | `frames?, move?, look?, jump?, sprint?, use?, buttons?`. 기본 1틱입니다. move는 [오른쪽, 전진]이고 길이는 1로 제한됩니다. buttons는 첫 틱만, 다른 입력은 전체 틱 동안 유지합니다. |
 | `look` · `event` | `look:[피치,요]` 지정 · `event, target?`으로 이벤트 직접 호출 |
+| `pose` | `id` 모델의 관절별 모델·월드 위치와 혼합 상태 반환 |
+| `geometry` | 페이지 선택, 상주 바이트, 읽기, 퇴거 통계 반환 |
+| `rt` | `enabled`로 D3D11 광선 추적 전환 |
 | `state` · `inspect` | 전체 상태 · `id`로 활성 엔티티 위치, 회전, 표시와 애니메이션 조회 |
 | `ray` · `contacts` | `origin?, direction?, distance?`에 따른 가장 가까운 충돌 · 마지막 소단계의 강체 접촉점과 법선 충격량 |
 | `path` | `at, to`로 A* 경유지 좌표열 반환 |
