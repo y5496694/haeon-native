@@ -85,13 +85,13 @@ struct App {
         require(n > 0 && n <= 216000, "Invalid benchmark length");
         auto& gpu = graphics();
         for (int i = 0; i < 12; i++)
-            gpu.draw(*world, *scene, false);
+            gpu.draw(*world, *scene, false, true);
         gpu.sync();
         vector<double> elapsed;
         for (int i = 0; i < n; i++) {
             if (window) window->pump();
             auto begin = Clock::now();
-            gpu.draw(*world, *scene, false);
+            gpu.draw(*world, *scene, false, true);
             gpu.sync();
             elapsed.push_back(std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
         }
@@ -113,10 +113,17 @@ struct App {
                     results.push_back(scene->skeleton(*world, op.str("id")));
                 else if (name == "geometry") {
                     world->pump(true);
+                    scene->blockGeometry = op.yes("wait", true);
                     scene->collect(*world, float(width) / height, false, height);
+                    scene->blockGeometry = false;
                     results.push_back(scene->virtualStats);
                 } else if (name == "rt") {
-                    world->data["world"]["raytrace"] = op.yes("enabled");
+                    auto& config = world->data["world"];
+                    config["raytrace"] = op.yes("enabled");
+                    if (op.has("denoise")) config["rayDenoise"] = op.at("denoise");
+                    if (op.has("backend")) config["rayBackend"] = op.at("backend");
+                    if (op.has("bounces")) config["rayBounces"] = op.at("bounces");
+                    if (op.has("accumulate")) config["rayAccumulate"] = op.at("accumulate");
                 } else if (name == "step") {
                     Input keys{op.at("move")[0].f(), op.at("move")[1].f(), op.yes("sprint"), op.yes("jump"),
                                op.yes("use")};
@@ -132,7 +139,8 @@ struct App {
                     }
                 } else if (name == "state")
                     results.push_back(status());
-                else if (name == "inspect" || name == "contacts" || name == "ray" || name == "path")
+                else if (name == "inspect" || name == "contacts" || name == "ray" || name == "sweep" ||
+                         name == "path")
                     results.push_back(world->query(op));
                 else if (name == "stream") {
                     world->pump(op.yes("wait", true));
@@ -159,8 +167,10 @@ struct App {
                     require(file.extension() == ".png", "PNG extension required");
                     world->pump(true);
                     auto& gpu = graphics();
+                    scene->blockGeometry = true;
                     for (int i = 0; i <= op.integer("warmup"); i++)
                         gpu.draw(*world, *scene, false);
+                    scene->blockGeometry = false;
                     results.push_back(gpu.capture(file));
                 } else if (name == "benchmark")
                     results.push_back(benchmark(op));
@@ -282,6 +292,10 @@ int run(int argc, wchar_t** argv) {
                 else
                     throw std::runtime_error("Unknown argument " + narrow(arg));
             }
+        }
+        if (request.yes("probe")) {
+            writeJson(reply, gpuReport());
+            return 0;
         }
         App app(request);
         if (app.play) {

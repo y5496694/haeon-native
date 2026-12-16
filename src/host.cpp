@@ -1,6 +1,11 @@
 // Single-writer authoritative simulation. The transport supplies inputs, never poses.
 #include "world.hpp"
 #include <iostream>
+#include "roster.hpp"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 namespace hn {
 struct Peer {
     Character body;
@@ -60,7 +65,11 @@ struct Room {
             initial.yaw = w.settings().at("look")[1].f();
         }
     }
+    string binary;
     J advance(const J& packet) {
+        binary.clear();
+        bool compact = packet.yes("binary");
+        Roster wire;
         auto& users = packet.at("players");
         require(users.object() && users.size() <= 512, "Invalid player count");
         std::erase_if(peers, [&](const auto& entry) { return !users.has(entry.first); });
@@ -116,13 +125,21 @@ struct Room {
         }
         J players = J::obj(), sounds = J::list();
         for (auto& [id, p] : peers)
-            players[id] = p.state();
+            if (compact)
+                wire.add(id, p, packet.yes("persist"));
+            else
+                players[id] = p.state();
         for (auto& s : w.sounds)
             sounds.push(J{{"asset", s.asset}, {"db", s.db}, {"loop", s.loop}});
         w.sounds.clear();
         J snapshot = w.snapshot();
         J privateState;
-        if (packet.yes("persist")) {
+        if (compact && packet.yes("persist")) {
+            privateState = J::obj();
+            for (auto name :
+                 {"inside", "fired", "timers", "touching", "spawn", "at", "look", "velocity", "grounded"})
+                if (snapshot.has(name)) privateState[name] = snapshot.at(name);
+        } else if (packet.yes("persist")) {
             privateState = J{{"world", snapshot}, {"peers", J::obj()}};
             for (auto& [id, p] : peers) {
                 J state = players.at(id);
@@ -134,23 +151,34 @@ struct Room {
         for (auto key :
              {"inside", "fired", "timers", "touching", "spawn", "at", "look", "velocity", "grounded"})
             snapshot.erase(key);
-        return {{"checkpoint", privateState},
-                {"players", players},
-                {"world", snapshot},
-                {"sounds", sounds},
-                {"message", w.frame < w.messageUntil ? w.message : ""},
-                {"tiles", w.pages.size()}};
+        J envelope{{"checkpoint", privateState},
+                   {"players", players},
+                   {"world", snapshot},
+                   {"sounds", sounds},
+                   {"message", w.frame < w.messageUntil ? w.message : ""},
+                   {"tiles", w.pages.size()}};
+        if (compact) binary = wire.finish(envelope, packet.at("interest").real());
+        return envelope;
     }
 };
 int serve(const fs::path& folder, const fs::path& checkpoint) {
     try {
+#ifdef _WIN32
+        _setmode(_fileno(stdout), _O_BINARY);
+        _setmode(_fileno(stdin), _O_BINARY);
+#endif
+        std::ios::sync_with_stdio(false);
+        std::cin.tie(nullptr);
         Room room(folder, checkpoint.empty() ? J{} : readJson(checkpoint));
         std::cout << J{{"ok", true}, {"revision", room.w.data.str("revision")}}.dump() << std::endl;
         string line;
         while (std::getline(std::cin, line)) {
             auto packet = J::parse(line);
             if (packet.yes("reset")) return 0;
-            std::cout << room.advance(packet).dump() << std::endl;
+            auto head = room.advance(packet).dump();
+            std::cout << head << '\n';
+            if (!room.binary.empty()) std::cout.write(room.binary.data(), std::streamsize(room.binary.size()));
+            std::cout.flush();
         }
         return 0;
     } catch (std::exception& e) {

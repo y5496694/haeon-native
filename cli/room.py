@@ -8,7 +8,9 @@ import mimetypes
 import re
 import secrets
 import sys
+import time
 import zlib
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -93,6 +95,10 @@ class Authority:
         self.latest = None
         self.previous = None
         self.sent = 0
+        self.history = deque(maxlen=300)
+        self.overruns = 0
+        self.coalesced = 0
+        self.last_frame = 0
         self.stopping = False
         self.root = root
         self.limit = limit
@@ -163,6 +169,8 @@ class Authority:
         u["sync"] = False
         u["restore"] = saved
         u["persistent"] = bool(tokens)
+        u["outbox"] = asyncio.Queue(maxsize=3)
+        writer = None
         self.users[ident] = u
         clock = asyncio.get_running_loop().time
         try:
@@ -176,6 +184,7 @@ class Authority:
                     "resumed": bool(saved),
                 }
             )
+            writer = asyncio.create_task(self.write_socket(u))
             u["joined"] = True
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -196,7 +205,22 @@ class Authority:
         finally:
             if self.users.get(ident) is u:
                 self.users.pop(ident, None)
+            if writer:
+                writer.cancel()
+                await asyncio.gather(writer, return_exceptions=True)
         return ws
+
+    @staticmethod
+    async def write_socket(user):
+        ws = user["ws"]
+        send = ws.send_bytes if user["packed"] else ws.send_str
+        try:
+            while not ws.closed:
+                packet = await user["outbox"].get()
+                async with asyncio.timeout(2):
+                    await send(packet)
+        except (TimeoutError, ConnectionError, RuntimeError):
+            await ws.close()
 
     async def native(self, req):
         # One outstanding request per session. Respond only after its input was simulated.
@@ -255,6 +279,27 @@ class Authority:
         finally:
             user["reply"] = None
 
+    def metrics(self):
+        recent = list(self.history)
+        stats = dict(
+            shard=self.index,
+            players=self.count,
+            updates=self.sent,
+            frame=self.last_frame,
+            target_hz=self.hz,
+            overruns=self.overruns,
+            coalesced=self.coalesced,
+            window=len(recent),
+        )
+        if len(recent) > 1:
+            duration = recent[-1][0] - recent[0][0]
+            stats["tick_hz"] = round((len(recent) - 1) / max(1e-6, duration), 3)
+            stats["simulation_hz"] = round((recent[-1][1] - recent[0][1]) / max(1e-6, duration), 3)
+            for idx, name in enumerate(("input", "host", "unpack", "enqueue", "total"), 2):
+                values = sorted(s[idx] for s in recent)
+                stats[name + "_p95_ms"] = round(1000 * values[math.ceil(0.95 * len(values)) - 1], 3)
+        return stats
+
     async def loop(self):
         clock = asyncio.get_running_loop().time
         deadline = clock()
@@ -290,19 +335,29 @@ class Authority:
                                 frames=60 // self.hz,
                                 restore=restores,
                                 persist=bool(self.store),
+                                binary=True,
+                                interest=self.interest,
                             )
                         )
                         + "\n"
                     ).encode()
                 )
+                submitted = clock()
                 await self.proc.stdin.drain()
                 line = await asyncio.wait_for(self.proc.stdout.readline(), 20)
                 require(line and not line.startswith(b'{"error"'), "Simulation stopped")
                 data = json.loads(line)
+                n = data.pop("bytes")
+                require(0 <= n <= 8388608, "Excessive host roster")
+                raw = await asyncio.wait_for(self.proc.stdout.readexactly(n), 10)
+                received = clock()
+                roster = replication.Roster(
+                    data, raw, len(participants), bool(self.store), self.interest > 0
+                )
                 checkpoint = data.pop("checkpoint", None)
-                if checkpoint:
-                    self.latest = checkpoint["world"]
-                    self.dirty.update({k: s for k, s in checkpoint["peers"].items() if k in tracked})
+                if self.store:
+                    self.latest = {**data["world"], **checkpoint}
+                    self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
                 patch = None
                 if (
                     self.previous is not None
@@ -312,16 +367,11 @@ class Authority:
                     patch = {**data, **difference(self.previous, data["world"])}
                 self.previous = data["world"]
                 self.sent += 1
-                peers = data["players"]
-                visibility = replication.Visibility(peers, self.interest)
-                grid = (
-                    replication.GridEncoder(peers) if any(u["grid"] for u in connections.values()) else None
-                )
                 views = {}
-
-                async def send(k):
+                prepared = clock()
+                for k in participants:
                     if self.users.get(k) is not connections[k]:
-                        return
+                        continue
                     user = self.users[k]
                     ws = user["ws"]
                     if ws is None:
@@ -329,9 +379,9 @@ class Authority:
                         if (
                             pending is not None
                             and not pending.done()
-                            and peers[k]["ack"] >= user["input"]["seq"]
+                            and roster.player(roster.index[k])["ack"] >= user["input"]["seq"]
                         ):
-                            shown = {uid: peers[uid] for uid in visibility.visible(k)}
+                            shown = roster.players(roster.visible[k])
                             pending.set_result(
                                 encode(
                                     {
@@ -343,31 +393,43 @@ class Authority:
                                     }
                                 ).encode()
                             )
-                        return
-                    try:
-                        use_patch = bool(patch and user["delta"] and user["sync"])
-                        ids = visibility.visible(k)
-                        key = (ids if self.interest else None, use_patch, user["packed"], user["grid"])
+                        continue
+                    queue = user["outbox"]
+                    use_patch = bool(patch and user["delta"] and user["sync"])
+                    if queue.full():
+                        # Never stall simulation for a slow reader. A skipped delta invalidates the chain.
+                        while not queue.empty():
+                            queue.get_nowait()
+                        use_patch = False
+                        self.coalesced += 1
+                    ids = roster.visible[k]
+                    packet = patch if use_patch else data
+                    if user["grid"]:
+                        payload = roster.encode(packet, ids, use_patch)
+                    else:
+                        key = (ids, use_patch, user["packed"])
                         if key not in views:
-                            packet = patch if use_patch else data
-                            if user["grid"]:
-                                views[key] = grid.encode(packet, ids, use_patch)
-                            else:
-                                views[key] = encode({**packet, "players": {uid: peers[uid] for uid in ids}})
-                                if user["packed"]:
-                                    views[key] = zlib.compress(views[key].encode("utf8"), 1)
-                        async with asyncio.timeout(2.0):
-                            if user["packed"]:
-                                await ws.send_bytes(views[key])
-                            else:
-                                await ws.send_str(views[key])
-                        user["sync"] = True
-                    except (TimeoutError, ConnectionError, RuntimeError):
-                        if self.users.get(k) is user:
-                            self.users.pop(k, None)
-                        asyncio.create_task(ws.close())
-
-                await asyncio.gather(*(send(k) for k in participants))
+                            text = encode({**packet, "players": roster.players(ids)})
+                            views[key] = zlib.compress(text.encode("utf8"), 1) if user["packed"] else text
+                        payload = views[key]
+                    queue.put_nowait(payload)
+                    user["sync"] = True
+                done = clock()
+                self.last_frame = data["world"]["frame"]
+                if participants:
+                    if done - now > 1 / self.hz:
+                        self.overruns += 1
+                    self.history.append(
+                        (
+                            done,
+                            self.last_frame,
+                            submitted - now,
+                            received - submitted,
+                            prepared - received,
+                            done - prepared,
+                            done - now,
+                        )
+                    )
             self.count = len(participants)
             deadline = max(deadline + 1 / self.hz, clock() - 0.1)
             await asyncio.sleep(max(0, deadline - clock()))
@@ -413,6 +475,16 @@ async def run(job):
             await asyncio.to_thread(store.commit, records)
         for r in rooms:
             r.saving = {}
+
+    def publish():
+        tmp = job / "metrics.tmp"
+        tmp.write_text(
+            encode(dict(timestamp=time.time(), shards=[r.metrics() for r in rooms])), encoding="utf8"
+        )
+        try:
+            tmp.replace(job / "metrics.json")
+        except PermissionError:
+            pass  # A Windows reader can momentarily hold the prior snapshot open.
 
     async def content(req):
         name = req.match_info.get("file") or "index.html"
@@ -480,11 +552,13 @@ async def run(job):
             await asyncio.sleep(0.1)
             tick += 1
             if tick % 10 == 0:
+                publish()
                 await flush()
     finally:
         for r in rooms:
             r.stopping = True
         await asyncio.gather(*tasks, return_exceptions=True)
+        publish()
         try:
             await flush()
         finally:
@@ -546,12 +620,13 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
         @lru_cache(maxsize=128)
         def decoded(raw):
             block, players = replication.split(raw)
-            return common(block), {row[0].hex(): row[1] for row in replication.PLAYER.iter_unpack(players)}
+            return common(block), players
 
         heads = {}
         witnessed = set()
 
         async def target(ws, player, seq, expected):
+            ident = bytes.fromhex(player)
             for _ in range(250):
                 msg = await ws.receive_bytes(timeout=12)
                 obj, players = decoded(msg)
@@ -561,12 +636,18 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                 heads[player] = frame
                 if signal and obj["world"].get("state", {}).get(signal[1]) == signal[2]:
                     witnessed.add(player)
-                if players[player] >= seq:
+                # Read the local record directly. Unrelated client rows do not need parsing.
+                off = players.find(ident)
+                while off >= 0 and off % replication.PLAYER.size:
+                    off = players.find(ident, off + 1)
+                require(off >= 0, "Missing local player")
+                count = len(players) // replication.PLAYER.size
+                if int.from_bytes(players[off + 12 : off + 16], "little") >= seq:
                     require(
-                        0 < len(players) <= expected if interest else len(players) == expected,
+                        0 < count <= expected if interest else count == expected,
                         "Client disconnected",
                     )
-                    return frame, len(msg), len(players)
+                    return frame, len(msg), count
             raise ValueError("No acknowledgment")
 
         visible = []

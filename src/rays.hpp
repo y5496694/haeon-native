@@ -9,7 +9,11 @@ struct RayTri {
     F4 a, e, f, base;
     V middle() const { return a.xyz() + (e.xyz() + f.xyz()) / 3; }
 };
+struct SurfaceNormals {
+    F4 a, b, c;
+};
 struct Rays {
+    vector<SurfaceNormals> normals;
     vector<RayNode> nodes;
     vector<RayTri> tris;
     size_t rebuilds = 0, omitted = 0;
@@ -137,6 +141,8 @@ struct Rays {
         const int budget = world.settings().integer("rayBudget", 100000);
         const float span = world.settings().num("rayRange", 40);
         auto eye = world.camera().eye;
+        const bool smooth = world.settings().str("rayBackend", "d3d11") != "d3d11";
+        push(smooth);
         push(budget);
         push(span);
         struct Object {
@@ -158,11 +164,25 @@ struct Rays {
                 layout.insert(layout.end(), raw, raw + sizeof(m.version));
                 push(m.version);
                 push(d.material);
+                push(d.shadow);
+                auto& material = s.materials[d.material];
+                push(material.base);
+                push(material.emission);
+                push(material.metal);
+                push(material.roughness);
                 push(tx);
             }
         }
         if (total > size_t(budget)) push(eye);
-        if (s.deformed.empty() && signature == last) return false;
+        for (auto& [index, vertices] : s.deformed) {
+            push(index);
+            push(vertices.size());
+            if (!vertices.empty()) {
+                auto data = reinterpret_cast<const unsigned char*>(vertices.data());
+                signature.insert(signature.end(), data, data + vertices.size() * sizeof(Vertex));
+            }
+        }
+        if (signature == last) return false;
         last = std::move(signature);
         bool reuse = total <= size_t(budget) && total > 0 && layout == previousLayout &&
                      order.size() == total && sinceBuild < 90;
@@ -172,6 +192,7 @@ struct Rays {
             tris.clear();
             order.clear();
         }
+        normals.clear();
         size_t next = 0;
         omitted = 0;
         if (total > size_t(budget))
@@ -191,6 +212,10 @@ struct Rays {
                 V p = tx * v[indices[j]].p, u = tx * v[indices[j + 1]].p - p, f = tx * v[indices[j + 2]].p - p;
                 RayTri tri{
                     {p, d.shadow ? 1.f : 0.f}, {u, float(next)}, {f, mat.metal}, {mat.base, mat.emission}};
+                if (smooth)
+                    normals.push_back({{tx.normal(v[indices[j]].n), mat.roughness},
+                                       {tx.normal(v[indices[j + 1]].n), 0},
+                                       {tx.normal(v[indices[j + 2]].n), 0}});
                 if (reuse)
                     tris[order[next]] = tri;
                 else

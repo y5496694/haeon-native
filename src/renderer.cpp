@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "rays.hpp"
+#include "pathgpu.hpp"
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <cstring>
@@ -69,6 +70,8 @@ struct Renderer::Impl {
     Hud hud;
     J info = J::obj();
     Rays rays;
+    std::unique_ptr<GpuPath> transport;
+    string selected;
     ComPtr<ID3D11ShaderResourceView> rayBuffer[2];
     template <class T> void structured(const vector<T>& src, int index) {
         rayBuffer[index].Reset();
@@ -366,14 +369,28 @@ struct Renderer::Impl {
         calls++;
         triangles++;
     }
-    void render(const World& w, Scene& scene, bool show) {
+    void render(const World& w, Scene& scene, bool show, bool measure) {
         bool rt = w.settings().yes("raytrace");
         scene.collect(w, float(width) / height, rt, height);
-        if (rt && rays.update(w, scene)) {
+        string backend = rt ? w.settings().str("rayBackend", "d3d11") : "off";
+        bool fullPath = rt && backend != "d3d11";
+        bool changed = rt && rays.update(w, scene);
+        if (fullPath && rays.tris.empty()) {
+            backend = "empty";
+            fullPath = false;
+        }
+        if (selected != backend) {
+            transport.reset();
+            selected.clear();
+            if (fullPath) transport = std::make_unique<GpuPath>(device.Get(), ctx.Get(), rw, rh, backend);
+            selected = backend;
+            changed = true;
+        }
+        if (changed && rt && !fullPath) {
             structured(rays.nodes, 0);
             structured(rays.tris, 1);
         }
-        upload(w, scene);
+        if (!fullPath) upload(w, scene);
         auto f = globals(w, scene);
         if (rt)
             f.raySettings = {float(rays.nodes.size()), w.settings().num("rayRange", 40),
@@ -392,28 +409,36 @@ struct Renderer::Impl {
         ID3D11ShaderResourceView* none[8]{};
         ctx->PSSetShaderResources(0, 8, none);
         calls = triangles = 0;
-        if (f.shadowX.w > 0) {
-            ctx->OMSetRenderTargets(0, nullptr, shadow.depth.Get());
-            ctx->ClearDepthStencilView(shadow.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-            for (int i = 0; i < 2; i++) {
-                viewport(resolution, resolution, i * resolution);
-                ctx->VSSetConstantBuffers(2, 1, pass[i].GetAddressOf());
-                batches(scene, true);
+        if (fullPath) {
+            if (measure) transport->restartIfFull();
+            transport->draw(rays, &f, sizeof(f), changed, w.settings().integer("rayBounces", 1),
+                            w.settings().integer("rayAccumulate", 64), w.settings().integer("rayDenoise", 2),
+                            hdr.texture.Get());
+            ctx->ClearDepthStencilView(depth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+        } else {
+            if (f.shadowX.w > 0) {
+                ctx->OMSetRenderTargets(0, nullptr, shadow.depth.Get());
+                ctx->ClearDepthStencilView(shadow.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+                for (int i = 0; i < 2; i++) {
+                    viewport(resolution, resolution, i * resolution);
+                    ctx->VSSetConstantBuffers(2, 1, pass[i].GetAddressOf());
+                    batches(scene, true);
+                }
             }
+            viewport(rw, rh);
+            ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), nullptr);
+            ID3D11ShaderResourceView* env = maps[w.settings().str("environment")].Get();
+            ctx->PSSetShaderResources(8, 1, &env);
+            screen(skyPS.Get());
+            ctx->ClearDepthStencilView(depth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+            ctx->OMSetRenderTargets(0, nullptr, depth.depth.Get());
+            batches(scene, false, true);
+            ctx->OMSetDepthStencilState(depthEqual.Get(), 0);
+            ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), depth.depth.Get());
+            ctx->PSSetShaderResources(0, 1, shadow.srv.GetAddressOf());
+            batches(scene, false);
+            ctx->OMSetDepthStencilState(nullptr, 0);
         }
-        viewport(rw, rh);
-        ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), nullptr);
-        ID3D11ShaderResourceView* env = maps[w.settings().str("environment")].Get();
-        ctx->PSSetShaderResources(8, 1, &env);
-        screen(skyPS.Get());
-        ctx->ClearDepthStencilView(depth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-        ctx->OMSetRenderTargets(0, nullptr, depth.depth.Get());
-        batches(scene, false, true);
-        ctx->OMSetDepthStencilState(depthEqual.Get(), 0);
-        ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), depth.depth.Get());
-        ctx->PSSetShaderResources(0, 1, shadow.srv.GetAddressOf());
-        batches(scene, false);
-        ctx->OMSetDepthStencilState(nullptr, 0);
         ctx->OMSetRenderTargets(1, glow.color.GetAddressOf(), nullptr);
         ctx->PSSetShaderResources(4, 1, hdr.srv.GetAddressOf());
         if (quality) {
@@ -429,7 +454,8 @@ struct Renderer::Impl {
         screen(resolvePS.Get());
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
         if (show && swap) checkHr(swap->Present(1, 0), "Present");
-        info = J{{"renderer", "Haeon D3D11"},
+        info = J{{"renderer", fullPath ? "Haeon D3D12" : "Haeon D3D11"},
+                 {"path", fullPath ? transport->stats() : J{{"backend", backend}}},
                  {"gpu", adapter},
                  {"width", width},
                  {"height", height},
@@ -437,7 +463,7 @@ struct Renderer::Impl {
                  {"internal_height", rh},
                  {"draw_calls", calls},
                  {"triangles", triangles},
-                 {"instances", packed.size()},
+                 {"instances", fullPath ? scene.instanceCount : packed.size()},
                  {"culled", scene.culled},
                  {"batches", scene.draws.size()},
                  {"lights", int(f.display.z)},
@@ -456,14 +482,16 @@ Renderer::Renderer(int width, int height, const string& quality, const string& d
 Renderer::~Renderer() = default;
 void Renderer::releaseScene() {
     impl->rays = Rays{};
+    impl->transport.reset();
+    impl->selected.clear();
     for (auto& view : impl->rayBuffer)
         view.Reset();
     impl->meshes.clear();
     impl->maps.clear();
     impl->surfaces.clear();
 }
-void Renderer::draw(const World& w, Scene& scene, bool present) {
-    impl->render(w, scene, present);
+void Renderer::draw(const World& w, Scene& scene, bool present, bool measure) {
+    impl->render(w, scene, present, measure);
 }
 J Renderer::metrics() const {
     return impl->info;

@@ -19,6 +19,41 @@ static void near(float x, float y, float eps, string name) {
 int main() try {
     auto data = J::parse(R"({"id":"\ud83d\ude80","label":"\ud574\uc628","v":[1,-2,3.2e-3]})");
     require(data.str("label") == "해온" && data == J::parse(data.dump()), "UTF-8 JSON roundtrip");
+    Physics fast;
+    fast.gravity = 0;
+    fast.substeps = 1;
+    auto wall = box({}, {.005f, 1, 1});
+    wall.id = "panel";
+    wall.bounce = 1;
+    fast.add(wall);
+    auto incoming = ball({-3, 0, 0}, .1f);
+    incoming.ccd = true;
+    incoming.velocity = {360, 0, 0};
+    incoming.drag = 0;
+    fast.add(incoming);
+    fast.step(1.f / 60);
+    require(fast.ccdHits == 1 && !fast.ccdLimited && fast.contacts.size() == 1, "thin panel contact event");
+    near(fast.bodies[1].center.x, -3.21f, .001f, "remaining travel");
+    near(fast.bodies[1].velocity.x, -360, .01f, "elastic reflection");
+    fast.bodies[1].active = false;
+    require(!fast.sweep({-2, 1.08f, 1.08f}, {1, 0, 0}, 5, .1f), "rounded corner miss");
+    auto sweep = fast.sweep({-2, 1.06f, 0}, {1, 0, 0}, 5, .1f);
+    require(sweep && sweep->id == "panel", "rounded edge");
+    near(sweep->distance, 1.915f, .0001f, "edge distance");
+    fast.bodies[0].q = Q::axis(up, .785398f);
+    near(fast.sweep({-2, 0, 0}, {1, 0, 0}, 5, .1f).value().distance, 2 - .105f * sqrtf(2.f), .0001f,
+         "rotated box");
+    Physics crossing;
+    crossing.gravity = 0;
+    crossing.substeps = 1;
+    incoming.bounce = 1;
+    crossing.add(incoming);
+    incoming.center.x = 3;
+    incoming.velocity.x = -360;
+    crossing.add(incoming);
+    crossing.step(1.f / 60);
+    require(crossing.ccdHits == 1 && crossing.bodies[0].center.x < -3 && crossing.bodies[1].center.x > 3,
+            "moving pair");
     Physics scene;
     scene.add(box({0, -.5f, 0}, {18, .5f, 18}));
     scene.add(ball({-3, 4, 0}, .5f));

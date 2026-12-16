@@ -1,0 +1,529 @@
+{
+  "version": "0.6.0",
+  "os": "Windows x64",
+  "adapters": [
+    {
+      "compute": true,
+      "d3d12": true,
+      "dedicatedMiB": 128,
+      "index": 0,
+      "inlineDXR": false,
+      "name": "Intel(R) UHD Graphics 770",
+      "rayTier": "none",
+      "shaderModel": "6.7",
+      "software": false
+    },
+    {
+      "compute": true,
+      "d3d12": true,
+      "dedicatedMiB": 0,
+      "index": 1,
+      "inlineDXR": true,
+      "name": "Microsoft Basic Render Driver",
+      "rayTier": "1.1",
+      "shaderModel": "6.7",
+      "software": true
+    }
+  ],
+  "path": {
+    "scene": "Atrium",
+    "ops": [
+      {
+        "op": "rt",
+        "enabled": true,
+        "backend": "compute",
+        "bounces": 2,
+        "denoise": 2,
+        "accumulate": 64
+      }
+    ],
+    "quality": "low",
+    "warmup": 12,
+    "runs": [
+      {
+        "fps": 71.52158354507695,
+        "frames": 30,
+        "mean_ms": 13.981793333333334,
+        "method": "offscreen GPU completion per frame",
+        "metrics": {
+          "batches": 21,
+          "bvhBuilds": 1,
+          "bvhRefits": 0,
+          "culled": 0,
+          "draw_calls": 1,
+          "gpu": "Intel(R) UHD Graphics 770",
+          "height": 180,
+          "instances": 164,
+          "internal_height": 180,
+          "internal_width": 320,
+          "lights": 1,
+          "omittedTriangles": 0,
+          "path": {
+            "backend": "compute",
+            "bounces": 2,
+            "denoise": 2,
+            "dispatches": 42,
+            "dxrBuilds": 0,
+            "samples": 42
+          },
+          "rayNodes": 28937,
+          "rayTriangles": 45204,
+          "renderer": "Haeon D3D12",
+          "rt": true,
+          "shadow_resolution": 768,
+          "triangles": 1,
+          "width": 320
+        },
+        "p95_ms": 14.1028
+      },
+      {
+        "fps": 19.170903170004692,
+        "frames": 30,
+        "mean_ms": 52.16238333333334,
+        "method": "offscreen GPU completion per frame",
+        "metrics": {
+          "batches": 21,
+          "bvhBuilds": 1,
+          "bvhRefits": 0,
+          "culled": 0,
+          "draw_calls": 1,
+          "gpu": "Intel(R) UHD Graphics 770",
+          "height": 360,
+          "instances": 164,
+          "internal_height": 360,
+          "internal_width": 640,
+          "lights": 1,
+          "omittedTriangles": 0,
+          "path": {
+            "backend": "compute",
+            "bounces": 2,
+            "denoise": 2,
+            "dispatches": 42,
+            "dxrBuilds": 0,
+            "samples": 42
+          },
+          "rayNodes": 28937,
+          "rayTriangles": 45204,
+          "renderer": "Haeon D3D12",
+          "rt": true,
+          "shadow_resolution": 768,
+          "triangles": 1,
+          "width": 640
+        },
+        "p95_ms": 52.2552
+      }
+    ],
+    "warpCrossCheck": {
+      "size": [
+        320,
+        180
+      ],
+      "samples": 4,
+      "meanAbsoluteErrorRGB8": [
+        0.00953125,
+        0.006701388888888889,
+        0.004479166666666667
+      ],
+      "rootMeanSquareErrorRGB8": [
+        0.32347398143694134,
+        0.20741464107756072,
+        0.12513881181401004
+      ],
+      "maximumAbsoluteErrorRGB8": [
+        59,
+        28,
+        19
+      ]
+    }
+  },
+  "mesh": {
+    "scene": "Studio",
+    "assetBytes": 2060123,
+    "screen": [
+      1024,
+      768
+    ],
+    "initial": {
+      "geometry": {
+        "budget": 12,
+        "bytes": 108804,
+        "desired": 12,
+        "evicted": 0,
+        "io": 6,
+        "newPages": 0,
+        "pending": 0,
+        "readBytes": 108804,
+        "reads": 12,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2723
+      },
+      "meshTransfer": {
+        "requests": 13,
+        "bytes": 148195,
+        "whole": 0
+      },
+      "frame": 42,
+      "draws": 20,
+      "eye": [
+        0,
+        1.6100000143051147,
+        4.5
+      ],
+      "stream": {
+        "bodySlots": 2,
+        "evicted": 0,
+        "loaded": 0,
+        "loadedBytes": 0,
+        "pages": [],
+        "peakBytes": 0,
+        "read": 0,
+        "ready": true,
+        "requests": [],
+        "total": 0
+      },
+      "players": 0,
+      "glError": 0
+    },
+    "cameraRoute": [
+      {
+        "budget": 12,
+        "bytes": 108804,
+        "desired": 12,
+        "evicted": 0,
+        "io": 6,
+        "newPages": 0,
+        "pending": 0,
+        "readBytes": 108804,
+        "reads": 12,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2723
+      },
+      {
+        "budget": 12,
+        "bytes": 121596,
+        "desired": 1,
+        "evicted": 1,
+        "io": 6,
+        "newPages": 0,
+        "pending": 0,
+        "readBytes": 131420,
+        "reads": 13,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 1,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 514
+      },
+      {
+        "budget": 12,
+        "bytes": 91728,
+        "desired": 12,
+        "evicted": 13,
+        "io": 6,
+        "newPages": 0,
+        "pending": 0,
+        "readBytes": 223148,
+        "reads": 25,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2860
+      },
+      {
+        "distance": 1.5800000429153442,
+        "hit": true,
+        "id": "platform",
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "point": [
+          0,
+          0.21999995410442352,
+          0
+        ]
+      }
+    ],
+    "after": {
+      "geometry": {
+        "budget": 12,
+        "bytes": 91728,
+        "desired": 12,
+        "evicted": 13,
+        "io": 6,
+        "newPages": 0,
+        "pending": 0,
+        "readBytes": 223148,
+        "reads": 25,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2860
+      },
+      "meshTransfer": {
+        "requests": 26,
+        "bytes": 262539,
+        "whole": 0
+      },
+      "frame": 0,
+      "draws": 20,
+      "eye": [
+        -6,
+        1.6100000143051147,
+        -1
+      ],
+      "stream": {
+        "bodySlots": 2,
+        "evicted": 0,
+        "loaded": 0,
+        "loadedBytes": 0,
+        "pages": [],
+        "peakBytes": 0,
+        "read": 0,
+        "ready": true,
+        "requests": [],
+        "total": 0
+      },
+      "players": 0,
+      "glError": 0
+    }
+  },
+  "server": {
+    "scene": "Foundry",
+    "patch": "examples/arena.patch.json",
+    "loopback": true,
+    "signal": [
+      "F",
+      "released",
+      true
+    ],
+    "notes": "0.6 clients parse only the local acknowledgement in each binary roster. The 0.5 client parsed every record. Server samples cover active simulation updates, not client render time.",
+    "prior_050": {
+      "ok": true,
+      "clients": 512,
+      "mean_visible": 32.43,
+      "interest": 3.0,
+      "state_witnesses": 512,
+      "shards": 1,
+      "decoded_snapshots": 48792,
+      "rounds": 40,
+      "elapsed": 10.813742100028321,
+      "ack_hz": 3.699,
+      "p95_round_ms": 303.876,
+      "mean_snapshot_bytes": 9497,
+      "acknowledgments": 20480,
+      "hz": 10,
+      "recovery": {
+        "profiles": 512,
+        "worlds": 1,
+        "within_cm": 512,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      }
+    },
+    "runs": [
+      {
+        "ok": true,
+        "clients": 512,
+        "mean_visible": 32.39,
+        "interest": 3.0,
+        "state_witnesses": 512,
+        "shards": 1,
+        "decoded_snapshots": 48393,
+        "rounds": 40,
+        "elapsed": 7.936465899983887,
+        "ack_hz": 5.04,
+        "p95_round_ms": 220.418,
+        "mean_snapshot_bytes": 9448,
+        "acknowledgments": 20480,
+        "hz": 10,
+        "server": [
+          {
+            "shard": 0,
+            "players": 0,
+            "updates": 107,
+            "frame": 636,
+            "target_hz": 10,
+            "overruns": 0,
+            "coalesced": 0,
+            "window": 106,
+            "tick_hz": 9.992,
+            "simulation_hz": 59.952,
+            "input_p95_ms": 2.355,
+            "host_p95_ms": 29.311,
+            "unpack_p95_ms": 3.044,
+            "enqueue_p95_ms": 7.327,
+            "total_p95_ms": 39.964
+          }
+        ],
+        "recovery": {
+          "profiles": 512,
+          "worlds": 1,
+          "within_cm": 512,
+          "max_displacement": 0.0,
+          "shared_state_checked": true
+        }
+      },
+      {
+        "ok": true,
+        "clients": 512,
+        "mean_visible": 35.18,
+        "interest": 3.0,
+        "state_witnesses": 512,
+        "shards": 1,
+        "decoded_snapshots": 71236,
+        "rounds": 40,
+        "elapsed": 8.832875500025693,
+        "ack_hz": 4.529,
+        "p95_round_ms": 266.542,
+        "mean_snapshot_bytes": 9929,
+        "acknowledgments": 20480,
+        "hz": 20,
+        "server": [
+          {
+            "shard": 0,
+            "players": 0,
+            "updates": 173,
+            "frame": 516,
+            "target_hz": 20,
+            "overruns": 3,
+            "coalesced": 0,
+            "window": 172,
+            "tick_hz": 13.727,
+            "simulation_hz": 41.18,
+            "input_p95_ms": 2.068,
+            "host_p95_ms": 19.266,
+            "unpack_p95_ms": 3.344,
+            "enqueue_p95_ms": 6.826,
+            "total_p95_ms": 29.676
+          }
+        ],
+        "recovery": {
+          "profiles": 512,
+          "worlds": 1,
+          "within_cm": 512,
+          "max_displacement": 0.0,
+          "shared_state_checked": true
+        }
+      }
+    ]
+  },
+  "mobile": {
+    "api": 35,
+    "abi": "x86_64",
+    "emulator": true,
+    "display": [
+      1136,
+      640
+    ],
+    "scene": "Studio",
+    "results": [
+      {
+        "budget": 12,
+        "bytes": 0,
+        "desired": 12,
+        "evicted": 0,
+        "io": 3,
+        "newPages": 0,
+        "pending": 12,
+        "readBytes": 27144,
+        "reads": 0,
+        "ready": false,
+        "requests": [],
+        "resident": 0,
+        "selected": 0,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 0
+      },
+      {
+        "budget": 12,
+        "bytes": 108804,
+        "desired": 12,
+        "evicted": 0,
+        "io": 3,
+        "newPages": 12,
+        "pending": 0,
+        "readBytes": 108804,
+        "reads": 12,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2723
+      },
+      {
+        "distance": 1.5800000429153442,
+        "hit": true,
+        "id": "platform",
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "point": [
+          0,
+          0.21999995410442352,
+          0
+        ]
+      },
+      {
+        "budget": 12,
+        "bytes": 121596,
+        "desired": 1,
+        "evicted": 1,
+        "io": 3,
+        "newPages": 1,
+        "pending": 0,
+        "readBytes": 131420,
+        "reads": 13,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 1,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 514
+      },
+      {
+        "budget": 12,
+        "bytes": 87560,
+        "desired": 12,
+        "evicted": 13,
+        "io": 3,
+        "newPages": 12,
+        "pending": 0,
+        "readBytes": 218980,
+        "reads": 25,
+        "ready": true,
+        "requests": [],
+        "resident": 12,
+        "selected": 12,
+        "sourceTriangles": 32768,
+        "stagedBytes": 0,
+        "triangles": 2638
+      }
+    ]
+  }
+}

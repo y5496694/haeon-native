@@ -37,6 +37,12 @@ jobs:
           $env:EM_CONFIG = "$sdk\.emscripten"
           $env:HAEON_EMXX = "$sdk\upstream\emscripten\em++.bat"
           .\haeon.cmd rebuild-web
+      - name: Exercise virtual mesh reads and sphere sweeps in WebAssembly
+        shell: pwsh
+        run: |
+          .\haeon.cmd web examples/Studio --out build/StudioWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/web_geometry.mjs build/StudioWeb
       - name: Validate browser export and cooperative simulation
         shell: pwsh
         run: |

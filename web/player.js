@@ -8,19 +8,36 @@ function fail(e){
 }
 window.addEventListener("unhandledrejection",e=>fail(e.reason));
 window.addEventListener("error",e=>fail(e.error||e.message));
+const wholeFiles=new Map();
+const transfer={requests:0,bytes:0,whole:0};
 async function bytes(path,start,len){
+    if(wholeFiles.has(path)){
+        const source=wholeFiles.get(path);
+        return len?source.subarray(start,start+len):source;
+    }
     if(window.localGame){
         const data=atob(window.localGame[path]);const bytes=new Uint8Array(data.length);
         for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
-        return bytes;
+        if(len)wholeFiles.set(path,bytes);
+        return len?bytes.subarray(start,start+len):bytes;
     }
     const opts=start===undefined?{}:{headers:{Range:"bytes="+start+"-"+(start+len-1)}};
     const resp=await fetch(path,opts);
     if(!resp.ok)throw Error(path+" "+resp.status);
-    return new Uint8Array(await resp.arrayBuffer());
+    const raw=new Uint8Array(await resp.arrayBuffer());
+    if(len&&path.toLowerCase().endsWith(".hvg")){
+        transfer.requests++;transfer.bytes+=raw.length;
+        if(resp.status===200){
+            // Static hosts without byte ranges must download this file only once.
+            wholeFiles.set(path,raw);transfer.whole++;
+            return raw.subarray(start,start+len);
+        }
+        if(resp.status!==206 || raw.length!==len)throw Error("Wrong geometry range");
+    }
+    return raw;
 }
 const mod=await window.Haeon(window.localGame?{wasmBinary:await bytes("haeon.wasm")}:{});
-const {run,fill,game,files,init}=await prepare(mod,bytes);
+const {run,fill,game,files,init,geometry,settle}=await prepare(mod,bytes);
 const gpu=await graphics(canvas,mod,game,init,files);
 const online=JSON.parse(new TextDecoder().decode(await bytes("room.json"))).players;
 const preset=game.world.look||[0,0], hud=game.hud||{};
@@ -60,18 +77,24 @@ function resize(){
     canvas.width=Math.floor(innerWidth*resolution);canvas.height=Math.floor(innerHeight*resolution);
 }
 resize();
-window.addEventListener("resize",()=>{resize();if(!playing)render()});
+const view=()=>({aspect:canvas.width/canvas.height,height:canvas.height});
+async function readyView(){
+    if(Object.keys(game.virtualFiles||{}).length)await settle(view());
+    render();
+}
+window.addEventListener("resize",()=>{resize();if(!playing)readyView().catch(fail)});
 let stats;
 function render(){
-    const s=run({op:"draw",aspect:canvas.width/canvas.height});
+    const s=run({op:"draw",...view()});
     gpu.render(s);mix(s.sounds);
     if(s.stream.requests.length)fill(s.stream);
+    if(s.geometry.ready===false)geometry(s.geometry).catch(fail);
     $("goal").textContent=s.won?(hud.ending||"완료"):s.objective;
     $("count").textContent=hud.counter?(s.state[hud.counter]||0)+"  /  "+hud.count:"";
     $("toast").textContent=s.message;
     $("hint").textContent=s.prompt;
     $("aim").hidden=hud.reticle===false;
-    stats={frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0};
+    stats={geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0};
 }
 function resetInput(){keys.clear();pressed.clear();drag=null;axis=[0,0];$("stick").firstElementChild.style.transform=""}
 function turn(x,y){
@@ -136,7 +159,7 @@ async function restart(snapshot){
     loops.clear();gpu.clear();resetInput();
     run(snapshot?{op:"restore",snapshot}:{op:"reset"});look=[...(snapshot?.look||preset)];
     if(paused)toggle();
-    await fill();render();
+    await fill();await readyView();
 }
 $("load").onclick=()=>{const state=localStorage.getItem(saveKey);if(state)restart(JSON.parse(state))};
 $("reset").onclick=()=>restart();
@@ -251,7 +274,7 @@ $("play").onclick=()=>{
     if(online)connect();
     last=performance.now();requestAnimationFrame(loop);
 };
-render();
+await readyView();
 $("play").disabled=false;$("play").textContent=online?"함께 플레이":"플레이";
 window.haeon={
     stats:()=>({...stats,glError:gpu.error()}),
@@ -260,8 +283,10 @@ window.haeon={
         const results=[];
         for(const op of ops){
             if(op.op==="reset"||op.op==="restore"){await restart(op.snapshot);continue}
-            results.push(run(op));await fill();
+            if(op.op==="geometry"&&op.wait!==false)results.push(await settle(view()));
+            else results.push(run(op));
+            await fill();
         }
-        render();return results;
+        await readyView();return results;
     }
 };

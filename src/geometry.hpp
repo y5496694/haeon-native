@@ -120,7 +120,15 @@ struct Scene {
     };
     std::map<string, Tree> hierarchies;
     std::map<PageKey, Cached> resident;
-    size_t pageClock = 0, pageReads = 0, pageEvictions = 0;
+    size_t pageClock = 0, pageReads = 0, pageEvictions = 0, pageBytes = 0;
+    bool blockGeometry = false;
+    std::map<PageKey, Mesh> staging;
+    std::set<PageKey> wantedGeometry;
+    std::map<std::pair<string, size_t>, vector<int>> lastCut;
+#ifndef __EMSCRIPTEN__
+    std::map<PageKey, std::future<Mesh>> geometryJobs;
+#endif
+    void acceptGeometry(const PageKey& key, const fs::path& file);
     J virtualStats = J::obj();
     void openGeometry(const string& id, const fs::path& path);
     void virtualDraw(const World& w, float aspect, bool full, int height);

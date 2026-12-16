@@ -288,7 +288,8 @@ def commands(a, game, base):
         check(action, "op")
         ops.append(action)
     if a.cmd == "capture":
-        ops.append({"op": "capture", "path": a.out})
+        require(0 <= a.warmup <= 4095, "Use 0..4095 warmup frames")
+        ops.append({"op": "capture", "path": a.out, **({"warmup": a.warmup} if a.warmup else {})})
     elif a.cmd == "benchmark":
         check(a.frames, "ticks")
         ops.append({"op": "benchmark", "frames": a.frames})
@@ -317,13 +318,23 @@ def commands(a, game, base):
 
 def wait_file(path, timeout, proc=None):
     end = time.monotonic() + timeout
-    while not path.exists():
-        if proc and proc.poll() is not None and not path.exists():
-            raise Invalid("Runtime exited " + str(proc.returncode))
-        if time.monotonic() > end:
-            raise Invalid("Timeout waiting for " + path.name)
+    busy_until = None
+    while True:
+        try:
+            return read(path)
+        except FileNotFoundError:
+            if proc and proc.poll() is not None and not path.exists():
+                raise Invalid("Runtime exited " + str(proc.returncode))
+            if time.monotonic() >= end:
+                raise Invalid("Timeout waiting for " + path.name)
+        except PermissionError:
+            # Windows may expose the new name before the rename handle closes.
+            # Retry only this read, without submitting the operation twice.
+            if busy_until is None:
+                busy_until = min(end, time.monotonic() + 1.0)
+            if time.monotonic() >= busy_until:
+                raise
         time.sleep(0.03)
-    return read(path)
 
 
 def run(a, root, game):
@@ -544,6 +555,15 @@ def dispatch(a):
             timeout=600,
         )
         return dict(ok=process.returncode == 0, report=process.stdout + process.stderr)
+    if cmd == "gpu":
+        require(EXE.is_file(), "Use haeon rebuild on Windows")
+        with tempfile.TemporaryDirectory() as folder:
+            req = Path(folder) / "query.json"
+            out = Path(folder) / "report.json"
+            write(req, dict(probe=True, out=str(out)))
+            subprocess.run([str(EXE), "--job", str(req)], timeout=40, check=False)
+            require(out.is_file(), "GPU probe failed")
+            return read(out)
     if cmd == "doctor":
         import importlib.util
 
@@ -640,7 +660,8 @@ def dispatch(a):
             )
             result["hz"] = a.hz
         finally:
-            dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+            ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+        result["server"] = ended["metrics"]["shards"]
         if tokens:
             server = dispatch(config)
             try:
@@ -678,7 +699,12 @@ def dispatch(a):
             while time.monotonic() < end and not (job / "closed").exists():
                 time.sleep(0.05)
             require((job / "closed").exists(), "Shutdown not acknowledged")
-        return dict(**info_file, closed=(job / "closed").exists())
+        metrics = job / "metrics.json"
+        return dict(
+            **info_file,
+            closed=(job / "closed").exists(),
+            metrics=read(metrics) if metrics.exists() else None,
+        )
     if cmd in ("serve", "verify"):
         root = Path(a.project).resolve()
         report = read(root / "manifest.json")
@@ -861,6 +887,7 @@ def dispatch(a):
 
 
 HELP = {
+    "gpu": "List adapters, D3D12 features, shader model and DXR inline support.",
     "android": "Build a native Android GLES APK with the NDK.",
     "ios": "Create a native iOS app, or build with Xcode on macOS.",
     "virtualize": "Cook indexed OBJ triangles into a paged geometry hierarchy.",
@@ -920,7 +947,7 @@ def parser():
                 action="store_true",
                 help="Build the portable C++ server and core tests without Direct3D",
             )
-        if name in ("doctor", "schema", "rpc", "rebuild", "test", "rebuild-web"):
+        if name in ("gpu", "doctor", "schema", "rpc", "rebuild", "test", "rebuild-web"):
             continue
         if name == "virtualize":
             add("file")
@@ -1084,6 +1111,8 @@ def parser():
         if name in ("benchmark", "capture", "trace", "record", "simulate", "send"):
             add("--ops", default="[]", help="Operation array, @file or - for stdin")
             add("--save", help="Write final snapshot JSON")
+        if name == "capture":
+            add("--warmup", type=int, default=0, help="Additional draws before the captured frame")
         if name == "benchmark":
             add("--frames", type=int, default=120)
     return p, table

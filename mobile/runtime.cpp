@@ -70,7 +70,9 @@ struct Player {
                     }
                 } else if (k == "geometry") {
                     w->pump(true);
+                    scene->blockGeometry = op.yes("wait", true);
                     scene->collect(*w, 16.f / 9, false, 720);
+                    scene->blockGeometry = false;
                     output.push(scene->virtualStats);
                 } else if (k == "pose")
                     output.push(scene->skeleton(*w, op.str("id")));
@@ -81,7 +83,8 @@ struct Player {
                     output.push(scene->audit(*w));
                 else if (k == "assert")
                     verify(op.at("check"), w->status());
-                else if (k == "state" || k == "inspect" || k == "contacts" || k == "ray" || k == "path")
+                else if (k == "state" || k == "inspect" || k == "contacts" || k == "ray" || k == "sweep" ||
+                         k == "path")
                     output.push(w->query(op));
                 else
                     w->action(op);

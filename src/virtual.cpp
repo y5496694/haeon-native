@@ -1,5 +1,6 @@
 #include "geometry.hpp"
 #include <queue>
+#include <chrono>
 namespace hn {
 void Scene::openGeometry(const string& id, const fs::path& path) {
     if (hierarchies.contains(id)) return;
@@ -14,6 +15,10 @@ void Scene::openGeometry(const string& id, const fs::path& path) {
     require(bool(in), "Missing geometry header");
     auto meta = J::parse(raw);
     auto length = fs::file_size(path);
+#ifdef __EMSCRIPTEN__
+    if (building->data.at("virtualFiles").has(id))
+        length = uint64_t(building->data.at("virtualFiles").at(id).at("size").real());
+#endif
     Tree tree{path, {}, meta.integer("triangles")};
     auto& array = meta.at("nodes");
     require(array.array() && array.size() > 0, "Empty tree");
@@ -42,6 +47,33 @@ void Scene::openGeometry(const string& id, const fs::path& path) {
     }
     hierarchies.emplace(id, std::move(tree));
 }
+namespace {
+size_t byteLength(const Scene::Page& p) {
+    return size_t(p.vertices) * sizeof(Vertex) + size_t(p.indices) * 4;
+}
+Mesh readCluster(const fs::path& file, const Scene::Page& page, bool single = false) {
+    std::ifstream stream(file, std::ios::binary);
+    if (!single)
+        stream.seekg(page.offset);
+    else
+        require(fs::file_size(file) == byteLength(page), "Invalid geometry range");
+    Mesh m;
+    m.vertices.resize(page.vertices);
+    m.indices.resize(page.indices);
+    stream.read(reinterpret_cast<char*>(m.vertices.data()), m.vertices.size() * sizeof(Vertex));
+    stream.read(reinterpret_cast<char*>(m.indices.data()), m.indices.size() * 4);
+    require(bool(stream), "Geometry short read");
+    for (auto index : m.indices)
+        require(index < m.vertices.size(), "Bad mesh index");
+    return m;
+}
+} // namespace
+void Scene::acceptGeometry(const PageKey& key, const fs::path& file) {
+    if (!wantedGeometry.contains(key) || staging.contains(key) || resident.contains(key)) return;
+    auto& page = hierarchies.at(key.first).nodes.at(key.second);
+    staging.emplace(key, readCluster(file, page, true));
+    pageBytes += byteLength(page);
+}
 void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
     auto view = w.camera();
     float sy = tanf(view.fov * rad * .5f), sx = sy * aspect;
@@ -50,13 +82,16 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
     size_t input = 0, submitted = 0, bytes = 0, loads = 0;
     struct Work {
         const DrawPart* part;
+        std::pair<string, size_t> instance;
         M tx;
         int node;
         float error;
         bool operator<(const Work& b) const { return error < b.error; }
     };
     std::priority_queue<Work> heap;
-    auto propose = [&](const DrawPart& part, M tx, int idx) {
+    using PartId = std::pair<string, size_t>;
+    vector<Work> previous;
+    auto propose = [&](const DrawPart& part, const PartId& instance, M tx, int idx) {
         auto& pg = hierarchies.at(part.hvg).nodes[idx];
         V rel = tx * pg.center - view.eye;
         float scale = sqrtf(std::max({tx.x.sq(), tx.y.sq(), tx.z.sq()}));
@@ -67,7 +102,7 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
               fabsf(dot(view.vertical, rel)) > z * sy + radius * sqrtf(1 + sy * sy))))
             return;
         float projected = pg.error * scale * height / (2 * sy * std::max(.03f, z - radius));
-        heap.push({&part, tx, idx, projected});
+        heap.push({&part, instance, tx, idx, projected});
     };
     for (auto& [id, list] : parts)
         for (auto& part : list)
@@ -78,7 +113,12 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
                 float d = (view.eye - tx.p).len();
                 if (d < part.nearRange || (part.farRange > 0 && d > part.farRange)) continue;
                 input += hierarchies.at(part.hvg).original;
-                propose(part, tx, 0);
+                PartId instance{id, size_t(&part - list.data())};
+                if (auto it = lastCut.find(instance); it != lastCut.end())
+                    for (int old : it->second)
+                        if (resident.contains({part.hvg, old}))
+                            previous.push_back({&part, instance, tx, old, 0});
+                propose(part, instance, tx, 0);
             }
     require(int(heap.size()) <= budget, "Increase world.geometryPages to cover visible mesh roots");
     vector<Work> selected;
@@ -89,13 +129,72 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
         if (item.error > tolerance && node.children[0] >= 0 &&
             int(heap.size() + selected.size() + 2) <= budget) {
             for (int child : node.children)
-                propose(*item.part, item.tx, child);
+                propose(*item.part, item.instance, item.tx, child);
         } else
             selected.push_back(item);
     }
     std::set<PageKey> pinned;
+    size_t targetCount = selected.size(), pending = 0;
+    J requests = J::list();
     for (auto& item : selected)
         pinned.emplace(item.part->hvg, item.node);
+    wantedGeometry = pinned;
+    std::erase_if(staging, [&](auto& entry) { return !pinned.contains(entry.first); });
+    int workers = std::clamp(w.settings().integer("geometryIO", 0), 0, 8);
+#ifndef __EMSCRIPTEN__
+    // A captured page descriptor owns no pointers to live scene objects.
+    for (auto it = geometryJobs.begin(); it != geometryJobs.end();) {
+        if (!blockGeometry && it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        auto mesh = it->second.get();
+        if (pinned.contains(it->first)) staging.emplace(it->first, std::move(mesh));
+        it = geometryJobs.erase(it);
+    }
+#else
+    workers = workers ? workers : 6;
+#endif
+    for (auto& key : pinned) {
+        if (resident.contains(key) || staging.contains(key)) continue;
+        auto& tree = hierarchies.at(key.first);
+        const auto& page = tree.nodes.at(key.second);
+#ifdef __EMSCRIPTEN__
+        if (w.data.at("virtualFiles").has(key.first)) {
+            ++pending;
+            if (requests.size() < size_t(workers))
+                requests.push(J{{"asset", key.first},
+                                {"node", key.second},
+                                {"offset", size_t(page.offset)},
+                                {"bytes", byteLength(page)}});
+            continue;
+        }
+#else
+        if (workers && !blockGeometry) {
+            ++pending;
+            if (geometryJobs.size() < size_t(workers) && !geometryJobs.contains(key)) {
+                geometryJobs.emplace(key, std::async(std::launch::async, [file = tree.file, page]() {
+                                         return readCluster(file, page);
+                                     }));
+                pageBytes += byteLength(page);
+            }
+            continue;
+        }
+#endif
+        staging.emplace(key, readCluster(tree.file, page));
+        pageBytes += byteLength(page);
+    }
+    if (pending) {
+        // Commit a full cut atomically. Do not evict a currently displayed ancestor on a partial read.
+        selected = std::move(previous);
+        pinned.clear();
+        for (auto& item : selected)
+            pinned.emplace(item.part->hvg, item.node);
+    } else {
+        lastCut.clear();
+        for (auto& item : selected)
+            lastCut[item.instance].push_back(item.node);
+    }
     while (int(resident.size()) > budget ||
            int(resident.size()) + int(std::count_if(pinned.begin(), pinned.end(),
                                                     [&](auto& k) { return !resident.contains(k); })) >
@@ -118,17 +217,9 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
         auto& page = tree.nodes[item.node];
         PageKey key{part.hvg, item.node};
         if (!resident.contains(key)) {
-            std::ifstream stream(tree.file, std::ios::binary);
-            stream.seekg(page.offset);
-            Mesh m;
-            m.vertices.resize(page.vertices);
-            m.indices.resize(page.indices);
-            stream.read(reinterpret_cast<char*>(m.vertices.data()), m.vertices.size() * sizeof(Vertex));
-            stream.read(reinterpret_cast<char*>(m.indices.data()), m.indices.size() * 4);
-            require(bool(stream), "Geometry short read");
-            for (auto i : m.indices)
-                require(i < m.vertices.size(), "Bad mesh index");
-            resident[key] = {addMesh(std::move(m)), 0};
+            require(staging.contains(key), "Geometry not staged");
+            resident[key] = {addMesh(std::move(staging.at(key))), 0};
+            staging.erase(key);
             loads++;
             pageReads++;
         }
@@ -140,8 +231,24 @@ void Scene::virtualDraw(const World& w, float aspect, bool full, int height) {
     }
     for (auto& [key, r] : resident)
         bytes += meshes[r.mesh].vertices.size() * sizeof(Vertex) + meshes[r.mesh].indices.size() * 4;
-    virtualStats = J{{"budget", budget},         {"resident", resident.size()}, {"selected", selected.size()},
-                     {"sourceTriangles", input}, {"triangles", submitted},      {"bytes", bytes},
-                     {"reads", pageReads},       {"evicted", pageEvictions},    {"newPages", loads}};
+    size_t stagedBytes = 0;
+    for (auto& [key, m] : staging)
+        stagedBytes += m.vertices.size() * sizeof(Vertex) + m.indices.size() * 4;
+    virtualStats = J{{"ready", pending == 0},
+                     {"desired", targetCount},
+                     {"pending", pending},
+                     {"io", workers},
+                     {"readBytes", pageBytes},
+                     {"requests", requests},
+                     {"stagedBytes", stagedBytes},
+                     {"budget", budget},
+                     {"resident", resident.size()},
+                     {"selected", selected.size()},
+                     {"sourceTriangles", input},
+                     {"triangles", submitted},
+                     {"bytes", bytes},
+                     {"reads", pageReads},
+                     {"evicted", pageEvictions},
+                     {"newPages", loads}};
 }
 } // namespace hn

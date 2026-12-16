@@ -1,0 +1,3 @@
+[
+  {"op":"rt","enabled":true,"backend":"compute","bounces":2,"denoise":2,"accumulate":64}
+]

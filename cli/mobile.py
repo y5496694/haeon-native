@@ -52,6 +52,7 @@ def scene(folder, root, game, refs, ops):
         "pose",
         "path",
         "ray",
+        "sweep",
         "assert",
         "state",
     }
@@ -406,7 +407,14 @@ def ios(a, root, game, refs):
             + [HOME / "src" / (n + ".cpp") for n in CORE]
             + [HOME / "mobile/runtime.cpp", HOME / "mobile/runtime.hpp"]
         ):
-            if path.name in ("renderer.hpp", "platform.hpp", "rays.hpp", "winclient.hpp"):
+            if path.name in (
+                "renderer.hpp",
+                "platform.hpp",
+                "rays.hpp",
+                "winclient.hpp",
+                "roster.hpp",
+                "pathgpu.hpp",
+            ):
                 continue
             shutil.copyfile(path, base / path.name)
         for name in ("CMakeLists.txt", "Info.plist"):

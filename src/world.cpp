@@ -110,6 +110,7 @@ void World::addColliders(Entity& e, const J& d, V p, Q q) {
             b.terrain = std::make_shared<HeightField>(d);
         }
         if (type == "rigid") b.invMass = 1.f / d.num("mass", 1);
+        b.ccd = d.yes("ccd");
         b.friction = d.num("friction", .58f);
         b.bounce = d.num("restitution", .08f);
         b.drag = d.num("drag", .025f);
@@ -613,10 +614,12 @@ J World::query(const J& op) {
                                 {"impulse", c.normalImpulse}});
         return rows;
     }
-    if (name == "ray") {
+    if (name == "ray" || name == "sweep") {
         auto view = camera();
-        auto hit = physics.cast(vec(op.at("origin"), view.eye), vec(op.at("direction"), view.forward),
-                                op.num("distance", 500));
+        auto from = vec(op.at("origin"), view.eye), dir = vec(op.at("direction"), view.forward);
+        auto range = op.num("distance", 500);
+        auto hit = name == "sweep" ? physics.sweep(from, dir, range, op.num("radius"))
+                                   : physics.cast(from, dir, range);
         if (!hit) return J{{"hit", false}};
         return J{{"hit", true},
                  {"id", hit->id},

@@ -37,9 +37,14 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 
 웹 샘플 5종을 갤러리로 묶으려면 저장소 루트에서 `python examples/collection.py --out Games.zip`을 실행한다. 저장된 키와 테스트 DB는 포함하지 않는다. ZIP 안의 PLAY.md를 참고한다.
 
-## 0.5 고급 기능
+## 0.6 고급 기능
 
-[설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 34개 명령, `schema ops`에는 게임 동작과 자동화 연산 45개가 있다.
+[설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 35개 명령, `schema ops`에는 게임 동작과 자동화 연산 46개가 있다.
+
+- Windows에서 `gpu`로 `software`, `compute`, `inlineDXR`를 읽는다. `capture examples/Atrium --ops "@examples/path.json" --driver hardware --quality low --size 1280x720 --warmup 63 --no-hud --out image.png --timeout 400` 후 `metrics.path.samples`를 확인한다. `dxr`는 선택한 어댑터가 지원할 때만 사용한다.
+- `world.geometryIO`를 1~8로 설정하고 `{"op":"geometry","wait":false}`로 요청한다. `geometry`로 완료를 기다리고 `ready`와 `selected`를 검사한다. 웹에서는 `stats.meshTransfer.whole`이 0이어야 부분 전송을 확인할 수 있다.
+- `{"op":"sweep","origin":[0,2,0],"direction":[0,-1,0],"radius":0.2,"distance":5}`로 발판을 찾는다. 빠른 구형 강체는 `ccd:true`로 지정하고 `step` 후 `state`의 `physics.ccdHits`와 `physics.ccdLimited`를 점검한다.
+- `server SESSION`의 `metrics.shards` 또는 `loadtest`의 `server`에서 `tick_hz`, `simulation_hz`, `total_p95_ms`와 `coalesced`를 기록한다. `ack_hz`는 가장 늦은 접속자까지 기다린 부하 생성기의 회전 속도다.
 
 - `virtualize SRC.obj --out MODEL.hvg --leaf 256` 후 `asset DIR ID MODEL.hvg`로 등록한다. `kind:virtual` 엔티티에 asset과 mat을 지정한다. `warp`와 `geometry`를 번갈아 원거리와 근거리 화면에서 페이지 교체와 삼각형 수를 확인한다. 루트 수보다 작은 예산은 허용하지 않는다.
 - 캐릭터는 `init DIR --template studio`로 먼저 검증한다. `pose`의 노드 인덱스와 부모를 확인한 뒤 `clip`, `layer`, `ik`를 적용한다. 모델 공간 목표와 `joints[tip].localToModel`을 비교한다. 그래프의 when 조건, fade 틱, 마스크 root와 weight를 명시한다.

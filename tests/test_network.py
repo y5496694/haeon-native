@@ -201,6 +201,12 @@ class Multiplayer(unittest.TestCase):
                 10,
             )
             self.assertEqual(result["state_witnesses"], 32)
+            stats = result["server"][0]
+            self.assertEqual(stats["target_hz"], 10)
+            self.assertGreater(stats["tick_hz"], 0)
+            self.assertAlmostEqual(stats["simulation_hz"], 6 * stats["tick_hz"], delta=0.01)
+            self.assertGreaterEqual(stats["total_p95_ms"], stats["host_p95_ms"])
+            self.assertIn("coalesced", stats)
             self.assertEqual(result["recovery"]["profiles"], 32)
             self.assertEqual(result["recovery"]["within_cm"], 32)
             self.assertTrue(result["recovery"]["shared_state_checked"])

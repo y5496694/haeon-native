@@ -32,11 +32,11 @@ J start(const J& save) {
         embedded[key] = A{address(bytes.data()), bytes.size()};
     return {{"materials", mats}, {"embedded", embedded}, {"stream", world->streamInfo()}};
 }
-J collect(float aspect) {
+J collect(float aspect, int height) {
     auto& w = *world;
     auto& s = *scene;
     w.pump();
-    s.collect(w, aspect);
+    s.collect(w, aspect, false, height);
     auto cam = w.camera();
     A meshes, draws, lights, sounds;
     static_assert(sizeof(M) == 48 && sizeof(Vertex) == 32);
@@ -63,6 +63,7 @@ J collect(float aspect) {
             {"eye", cam.eye.json()},
             {"fov", cam.fov},
             {"far", cam.farPlane},
+            {"geometry", s.virtualStats},
             {"draw", draws},
             {"meshes", meshes},
             {"lights", lights},
@@ -90,7 +91,11 @@ J execute(const J& op) {
         w.replicate(op.at("packet"), local);
         return true;
     }
-    if (name == "draw") return collect(op.num("aspect", 1.6f));
+    if (name == "draw") return collect(op.num("aspect", 1.6f), op.integer("height", 720));
+    if (name == "geometryPage") {
+        scene->acceptGeometry({op.str("asset"), op.integer("node")}, path("/cluster.bin"));
+        return true;
+    }
     if (name == "stream") {
         w.pump();
         return w.streamInfo();
@@ -114,11 +119,12 @@ J execute(const J& op) {
     }
     if (name == "pose") return scene->skeleton(w, op.str("id"));
     if (name == "geometry") {
-        scene->collect(w, 1.6f);
+        scene->collect(w, op.num("aspect", 1.6f), false, op.integer("height", 720));
         return scene->virtualStats;
     }
     if (name == "audit") return scene->audit(w);
-    if (name == "state" || name == "ray" || name == "inspect" || name == "contacts" || name == "path")
+    if (name == "state" || name == "ray" || name == "sweep" || name == "inspect" || name == "contacts" ||
+        name == "path")
         return w.query(op);
     w.action(op);
     return true;

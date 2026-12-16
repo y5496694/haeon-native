@@ -139,6 +139,24 @@ class Engine(unittest.TestCase):
         self.assertGreater(rows[4]["evicted"], rows[3]["evicted"])
         self.assertTrue(all(s["resident"] <= 12 for s in rows))
 
+    def test_async_geometry(self):
+        self.studio()
+        self.add({"world/geometryIO": 2})
+        cold = dict(op="geometry", wait=False)
+        settle = dict(op="geometry")
+        a, b, c, d = self.sim(cold, settle, dict(op="warp", at=[0, 0, 1100], look=[0, 0]), cold, settle)[
+            "results"
+        ]
+        self.assertFalse(a["ready"])
+        self.assertTrue(b["ready"])
+        self.assertGreater(b["selected"], 1)
+        self.assertFalse(c["ready"])
+        self.assertEqual(c["selected"], b["selected"])
+        self.assertEqual(c["desired"], 1)
+        self.assertTrue(d["ready"])
+        self.assertEqual(d["selected"], 1)
+        self.assertGreater(d["readBytes"], 0)
+
     def test_animation_graph_and_ik(self):
         self.studio()
         pose = dict(op="pose", id="bot")
@@ -201,6 +219,46 @@ class Engine(unittest.TestCase):
         self.assertTrue(m["rt"])
         self.assertGreater(m["rayNodes"], 0)
         self.assertEqual(m["rayTriangles"], 12)
+
+    def test_gpu_paths(self):
+        caps = json.loads(subprocess.check_output([*CLI, "gpu"], encoding="utf8"))["adapters"]
+        self.assertTrue(caps)
+        self.sim(dict(op="rt", enabled=True, backend="missing"), fail=True)
+        self.sim(dict(op="capture", path=str(self.base / "limit.png"), warmup=4096), fail=True)
+        sw = next((d for d in caps if d["software"] and d["compute"]), None)
+        if not sw:
+            self.skipTest("D3D12 WARP is unavailable")
+        for backend in ["compute", "dxr"] if sw["inlineDXR"] else ["compute"]:
+            rt = dict(op="rt", enabled=True, backend=backend, accumulate=2, bounces=1, denoise=2)
+            r = self.cli(
+                "capture",
+                "--driver",
+                "warp",
+                "--no-hud",
+                "--size",
+                "320x180",
+                "--quality",
+                "low",
+                "--out",
+                self.base / (backend + ".png"),
+                "--warmup",
+                2,
+                "--ops",
+                "-",
+                doc=[rt],
+            )
+            p = r["metrics"]["path"]
+            self.assertEqual(p["backend"], backend)
+            self.assertEqual(p["dispatches"], 2)
+            self.assertEqual(p["samples"], 2)
+            self.assertEqual(p["dxrBuilds"], int(backend == "dxr"))
+        rt.update(backend="compute", accumulate=1)
+        r = self.sim(
+            rt,
+            dict(op="benchmark", frames=2),
+            flags=("--driver", "warp", "--size", "320x180", "--quality", "low"),
+        )
+        self.assertEqual(r["results"][0]["metrics"]["path"]["dispatches"], 14)
 
     def test_ios_project(self):
         import plistlib
@@ -323,6 +381,32 @@ class Engine(unittest.TestCase):
             "patch", "-", doc=[dict(op="add", path="/assets/x", value="assets/../project.json")], fail=True
         )
 
+    def test_continuous_contact(self):
+        self.add(
+            {
+                "entities/panel": dict(kind="box", at=[0, 2, 0], size=[0.01, 2, 2], body="static"),
+                "entities/fast": dict(
+                    kind="ball",
+                    at=[-3, 2, 0],
+                    size=[0.2, 0.2, 0.2],
+                    body="rigid",
+                    ccd=True,
+                    velocity=[360, 0, 0],
+                    restitution=1,
+                    drag=0,
+                ),
+            }
+        )
+        q = dict(op="sweep", origin=[-2, 2, 0], direction=[1, 0, 0], radius=0.1, distance=4)
+        hit, state, body = self.sim(
+            q, dict(op="step", frames=1), dict(op="state"), dict(op="inspect", id="fast")
+        )["results"]
+        self.assertEqual(hit["id"], "panel")
+        self.assertAlmostEqual(hit["distance"], 1.895, places=4)
+        self.assertEqual(state["physics"]["ccdHits"], 1)
+        self.assertLess(body["at"][0], -3)
+        self.cli("patch", "-", doc=[dict(op="add", path="/entities/panel/ccd", value=True)], fail=True)
+
     def test_contact_and_ray(self):
         self.add(
             {
@@ -426,6 +510,26 @@ class Engine(unittest.TestCase):
             dict(op="step", frames=180),
             dict(op="contacts"),
         )
+
+    def test_reply_rename_race(self):
+        from unittest.mock import patch
+
+        with patch.object(sys, "path", [str(HOME / "cli"), *sys.path]):
+            import haeon
+
+        reply = self.base / "reply.json"
+        with patch.object(
+            haeon, "read", side_effect=[FileNotFoundError(), PermissionError(), {"ok": True}]
+        ) as reader:
+            self.assertEqual(haeon.wait_file(reply, 2), {"ok": True})
+            self.assertEqual(reader.call_count, 3)
+        with patch.object(haeon, "read", side_effect=PermissionError()):
+            with self.assertRaises(PermissionError):
+                haeon.wait_file(reply, 0)
+        with patch.object(haeon, "read", side_effect=ValueError("bad reply")) as reader:
+            with self.assertRaises(ValueError):
+                haeon.wait_file(reply, 2)
+            reader.assert_called_once()
 
     def test_live(self):
         sid = self.cli("live", "--headless")["session"]

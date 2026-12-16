@@ -20,8 +20,10 @@ export async function prepare(mod,load){
     const fs=mod.FS;fs.mkdir("/game");fs.writeFile("/game/game.json",raw);
     const files=new Map();
     await Promise.all(Object.entries(game.assets).map(async ([key,path])=>{
-        const bytes=await load(path);
-        files.set(key,bytes);
+        const info=game.virtualFiles?.[key];
+        const bytes=info?await load(path,0,info.header):await load(path);
+        if(info && bytes.length!==info.header)throw Error("Truncated geometry index");
+        if(!info)files.set(key,bytes);
         fs.mkdirTree("/game/"+path.slice(0,path.lastIndexOf("/")));
         fs.writeFile("/game/"+path,bytes);
     }));
@@ -45,5 +47,41 @@ export async function prepare(mod,load){
         await Promise.all(requests.map(page));
     };
     await fill(init.stream);
-    return {game,run,files,fill,init};
+    // Stage only the selected page ranges. A completion from a prior view
+    // is ignored by the native cache unless the new view needs the same page.
+    const reading=new Map();
+    async function geometry(info){
+        const requests=info?.requests||[];
+        const work=[];
+        for(const item of requests){
+            const {asset,node,offset,bytes}=item;
+            const id=asset+"/"+node;
+            if(!reading.has(id)){
+                if(reading.size>=info.io)break;
+                const file=game.virtualFiles[asset];
+                if(!file || offset<file.header || bytes<1 || offset+bytes>file.size)
+                    throw Error("Invalid geometry range: "+id);
+                const job=load(game.assets[asset],offset,bytes).then(data=>{
+                    if(data.length!==bytes)throw Error("Truncated geometry page: "+id);
+                    fs.writeFile("/cluster.bin",data);
+                    try{run({op:"geometryPage",asset,node});}
+                    finally{fs.unlink("/cluster.bin");}
+                }).finally(()=>reading.delete(id));
+                reading.set(id,job);
+            }
+            work.push(reading.get(id));
+        }
+        if(work.length)await Promise.all(work);
+        else if(reading.size)await Promise.race(reading.values());
+    }
+    async function settle(view){
+        if(!Object.keys(game.virtualFiles||{}).length)return run({op:"geometry",...view});
+        for(let pass=0;pass<4100;pass++){
+            const status=run({op:"geometry",...view});
+            if(status.ready!==false)return status;
+            await geometry(status);
+        }
+        throw Error("Virtual mesh selection did not converge");
+    }
+    return {game,run,files,fill,init,geometry,settle};
 }

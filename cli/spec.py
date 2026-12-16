@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
@@ -44,8 +44,8 @@ OPS = {
     "step": "buttons?:ids frames?:ticks move?:v2 look?:v2 jump?:bool use?:bool sprint?:bool",
     "audit": "",
     "pose": "id:id",
-    "geometry": "",
-    "rt": "enabled:bool",
+    "geometry": "wait?:bool",
+    "rt": "enabled:bool backend?:raymode denoise?:filterpasses bounces?:raydepth accumulate?:samples",
     "trace": "path:str panorama?:bool denoise?:bool samples?:samples bounces?:bounces focus?:pos aperture?:nonneg seed?:int",
     "stream": "wait?:bool",
     "path": "at:v3 to:id",
@@ -53,6 +53,7 @@ OPS = {
     "event": "event:id target?:id",
     "assert": "check:checks",
     "state": "",
+    "sweep": "radius:pos distance?:pos origin?:v3 direction?:v3",
     "ray": "distance?:pos origin?:v3 direction?:v3",
     "contacts": "",
     "inspect": "id:id",
@@ -60,15 +61,15 @@ OPS = {
     "pause": "value:bool",
     "reset": "",
     "reload": "",
-    "capture": "path:str warmup?:ticks",
+    "capture": "path:str warmup?:warmup",
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """geometryIO:ioworkers rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
 ENTITY = """motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
-near:nonneg far:pos body:body mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
+near:nonneg far:pos body:body ccd:bool mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
 area:v3 count:count seed:int instances:instances mesh:shape scales:v2 resolution:res frequency:pos island:bool
 lifetime:pos drift:v3 color:color range:pos angle:fov energy:nonneg asset:id db:num play:bool loop:bool clip:str"""
 MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scale:pos texture:id normal:id orm:id
@@ -126,6 +127,10 @@ LIMITS = {
     "joint": (0, 65535),
     "pagecount": (1, 4096),
     "raybudget": (1, 1000000),
+    "raydepth": (0, 6),
+    "warmup": (0, 4095),
+    "ioworkers": (0, 8),
+    "filterpasses": (0, 2),
     "samples": (1, 4096),
     "bounces": (1, 16),
     "rings": (1, 4),
@@ -141,6 +146,7 @@ LIMITS = {
     "int": (-(2**31), 2**31 - 1),
 }
 ENUM = {
+    "raymode": ["d3d11", "compute", "dxr", "auto"],
     "kind": KINDS,
     "geo": GEO,
     "body": ["none", "static", "rigid"],
@@ -440,6 +446,11 @@ def compile_project(root, raw):
         body = d.get("body", "none")
         if "mat" in d:
             require(d["mat"] in game["materials"], label + " unknown material " + d["mat"])
+        if d.get("ccd"):
+            require(
+                body == "rigid" and kind == "ball" and "hitbox" not in d,
+                label + " ccd requires a rigid sphere",
+            )
         if body != "none":
             require(
                 kind in ["box", "ball", "column", "terrain", "ring", "model", "marker", "virtual"],

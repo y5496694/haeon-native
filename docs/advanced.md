@@ -1,4 +1,4 @@
-# 0.5 제작과 운영 가이드
+# 0.6 제작과 운영 가이드
 
 저장소 루트에서 실행합니다. PowerShell 예시의 `.\haeon.cmd`는 다른 운영체제에서 `python3 cli/haeon.py`로 바꿀 수 있습니다. Windows 전용 명령은 아래에 별도로 표시합니다. 입력에는 `@파일`, 표준 입력 `-` 또는 JSON 문자열을 사용합니다. 빌드 산출물은 새 경로를 지정합니다.
 
@@ -23,7 +23,27 @@ Windows D3D11의 기본값은 광선 추적 끄기입니다. `{"op":"rt","enable
 | rayRoughness | 0.44 | 광선을 발사할 표면의 최대 거칠기 |
 | rayShadows | true | 태양 방향 가림 판정 추가 |
 
-`metrics.rayTriangles`, `rayNodes`, `omittedTriangles`, `bvhBuilds`, `bvhRefits`를 확인하세요. 반사 예제 패치는 거칠기 한도를 0.2로 낮추고 태양 광선 검사를 끕니다. 거리와 예산 때문에 제외된 물체는 반사에 나타나지 않습니다. CPU가 표면적 비용으로 BVH를 구성하고 스킨이나 변환이 바뀌면 경계를 갱신합니다. HLSL이 화면 밖 물체를 포함해 월드 공간에서 가장 가까운 삼각형을 찾습니다. 반사 지점의 색은 기본 재질과 직접광에 기반합니다. 단일 반사, 불투명 삼각형 중심이며 DXR, 다중 반사, 텍스처를 전부 재평가하는 간접 조명은 지원하지 않습니다. 고품질 정지 화면의 간접광은 [오프라인 경로](production.md)를 사용합니다.
+`metrics.rayTriangles`, `rayNodes`, `omittedTriangles`, `bvhBuilds`, `bvhRefits`를 확인하세요. 반사 예제 패치는 거칠기 한도를 0.2로 낮추고 태양 광선 검사를 끕니다. 거리와 예산 때문에 제외된 물체는 반사에 나타나지 않습니다. CPU가 표면적 비용으로 BVH를 구성하고 스킨이나 변환이 바뀌면 경계를 갱신합니다. HLSL이 화면 밖 물체를 포함해 월드 공간에서 가장 가까운 삼각형을 찾습니다. 반사 지점의 색은 기본 재질과 직접광에 기반합니다. 이 D3D11 경로는 불투명 삼각형에 한 번의 반사를 처리합니다. CPU에서 긴 시간 적분하려면 [오프라인 경로](production.md)를 사용합니다.
+
+### D3D12 패스 트레이싱
+
+```powershell
+.\haeon.cmd gpu
+.\haeon.cmd capture examples/Atrium --ops "@examples/path.json" --driver hardware --quality low --no-hud --size 1280x720 --warmup 63 --out .\path.png --timeout 400
+.\haeon.cmd benchmark examples/Atrium --ops "@examples/path.json" --driver hardware --quality low --size 640x360 --no-hud --frames 30 --timeout 300
+```
+
+| world에 저장하는 필드 | `rt` 런타임 필드 | 값 |
+|---|---|---|
+| `raytrace` | `enabled` | 기본 false. true일 때 아래 경로를 사용 |
+| `rayBackend` | `backend` | `d3d11` 기본값, `compute` 자체 BVH 순회, `dxr` 인라인 광선 쿼리, `auto` DXR 지원 시 우선 사용 |
+| `rayBounces` | `bounces` | 0~6, 기본 1 |
+| `rayAccumulate` | `accumulate` | 동일한 장면에 누적할 표본 1~4096, 기본 64 |
+| `rayDenoise` | `denoise` | 깊이와 법선에 따른 필터 횟수 0~2, 기본 2 |
+
+`gpu` 응답에서 `software`와 `inlineDXR`를 함께 확인하세요. 명시한 `dxr`가 불가능하면 오류가 납니다. `--driver warp`는 소프트웨어 드라이버를 선택합니다. `compute`와 `dxr`는 카메라에서 광선을 생성하고 금속도·거칠기·방출색·기본색, 평활 법선, 광원을 사용합니다. UV 텍스처, 환경맵, 투명 표면, 움직임 재투영은 이 경로에서 지원하지 않습니다. 거리와 삼각형 예산 밖의 표면은 카메라 광선에서도 빠집니다. `rayRoughness`와 `rayShadows` 스위치는 D3D11용입니다.
+
+`capture --warmup N`은 최종 출력 전에 N회 추가로 렌더링합니다. `metrics.path`에서 `backend`, `dispatches`, `samples`, `bounces`, `denoise`, `dxrBuilds`를 읽으세요. 장면이나 카메라가 바뀌면 누적을 재시작합니다. 광선용 삼각형이 하나도 없으면 기본 렌더링으로 돌아가며 `backend`는 `empty`입니다. `benchmark`는 표본 한도에 도달해도 다음 측정마다 광선을 계산합니다. Windows의 12프레임 예열과 측정 프레임을 합산한 `dispatches`로 확인하세요.
 
 ## 가상화 지오메트리
 
@@ -38,7 +58,9 @@ Windows D3D11의 기본값은 광선 추적 끄기입니다. `{"op":"rt","enable
 
 `world.geometryPages`는 동시 페이지 상한(기본 64, 1~4096)입니다. 화면에 보이는 루트 수 이상이어야 합니다. `world.pixelError`가 작을수록 높은 해상도를 선택합니다. 각 단계의 오차는 근사값입니다. `geometry`는 가시성을 다시 계산해 `sourceTriangles`, `triangles`, `selected`, `resident`, `bytes`, `newPages`, `reads`, `evicted`를 반환합니다. `bytes`는 상주 정점과 인덱스의 CPU 바이트 합계입니다. 페이지 수는 전체 GPU 메모리 상한을 뜻하지 않습니다.
 
-Windows와 모바일은 파일의 필요한 구간을 동기식으로 읽고 오래 사용하지 않은 페이지를 교체합니다. 웹은 먼저 HVG 전체를 가상 파일 시스템에 적재합니다. 대규모 지형은 별도의 비동기 [월드 타일](production.md)을 사용합니다. 이 버전은 임의 삼각형의 물리 충돌을 생성하지 않으므로 콜라이더는 따로 작성하세요.
+Windows와 모바일은 `world.geometryIO`가 0이면 동기식으로 구간을 읽습니다. 1~8이면 지정한 수까지 비동기 작업을 실행합니다. `{"op":"geometry","wait":false}`로 요청하고 `ready`와 `pending`을 확인하세요. 새 페이지가 준비될 때까지 같은 인스턴스의 이전 페이지를 사용합니다. 처음 진입할 때는 이전 페이지가 없으므로 잠시 표시되지 않을 수 있습니다. `selected`는 표시 중인 수, `desired`는 목표 수입니다. `stagedBytes`는 교체 전 임시 버퍼, `readBytes`는 인덱스를 제외한 누적 페이지 요청량입니다. `geometry`의 기본 대기와 Windows `capture`는 읽기를 마치고 결과를 반환합니다.
+
+웹은 기본 6개까지 병렬 요청합니다. 웹 빌드의 `game.virtualFiles`에 헤더 길이와 전체 크기를 보관합니다. 서버가 바이트 범위 요청을 허용하면 헤더와 필요한 페이지만 받습니다. 전체 파일 응답은 한 번 캐시하며 단일 HTML에는 원본 데이터를 포함합니다. `browser` 결과의 `stats.meshTransfer`에서 `requests`, `bytes`, `whole`을 확인하세요. 대규모 지형은 별도의 비동기 [월드 타일](production.md)을 사용합니다. 이 버전은 임의 삼각형의 물리 충돌을 생성하지 않으므로 콜라이더는 따로 작성하세요.
 
 ## 캐릭터와 상태 전환
 

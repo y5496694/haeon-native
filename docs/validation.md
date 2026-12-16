@@ -1,3 +1,60 @@
+# 0.6.0 검증 기록
+
+Windows x64에서 직접 실행한 [측정값 JSON](measurements-0.6.json)입니다. [빌드와 CLI](../README.md), [자동 검사](../.github/workflows/ci.yml)를 함께 제공합니다.
+
+| 검사 | 결과 |
+|---|---|
+| C++ | CTest 2건 통과. 초속 360m 구와 두께 1cm 판 충돌, 충돌 후 남은 거리, 회전 상자, 모서리 비접촉, 이동 중인 구 두 개 포함 |
+| [CLI](../tests/test_engine.py) | 28건 통과. 새 항목은 D3D12 두 경로, 비동기 지오메트리, 구체 연속 충돌, 명령 응답 파일 잠금 처리 |
+| [네트워크](../tests/test_network.py) | 6건 통과. 갱신과 시뮬레이션 속도 관계, Windows 프로필 재접속, 이진·JSON 클라이언트 가시 범위, 샤드 저장 포함 |
+| [WASM](../tests/web_geometry.mjs) | Studio에서 중복 요청 통합, 최대 동시 읽기 6건, 카메라 이동 후 페이지 교체, 발판까지의 구체 이동 거리 1.58m 확인 |
+| Android | Vesper와 Stride의 ARM64·x86_64 네이티브 라이브러리와 APK v3 디버그 서명 확인. 같은 Vesper 리비전의 검사용 앱을 Android 15 x86_64 가상 기기에 설치해 1136×640에서 549틱 만에 승리. Studio에서 `geometryIO=3`으로 표시 페이지 12 → 1 → 12, 발판까지 거리 1.58m, 관절 애니메이션 Idle 확인 |
+| iOS | 오프라인과 서버 연결 프로젝트 각각 소스·게임 설정·Info.plist 확인. Mac 빌드 및 기기 실행은 미검증 |
+
+## 광선 추적
+
+[설정 파일](../examples/path.json)로 Atrium의 삼각형 45,204개를 추적했습니다. Intel UHD Graphics 770의 D3D12 컴퓨트에서 프레임당 표본 1개, 반사 한도 2, 필터 2회, low 품질, HUD 제거, 예열 12프레임 뒤 30프레임을 측정했습니다. 42회 모두 광선을 새로 계산했습니다. 매 프레임 GPU 완료를 기다린 값입니다. 시뮬레이션, 디스플레이 출력, 64회 누적한 [정지 이미지](pathgpu.png)의 전체 처리 시간은 포함하지 않습니다.
+
+| 해상도 | 평균 | 95백분위 | 초당 프레임 |
+|---|---:|---:|---:|
+| 320×180 | 13.982 ms | 14.103 ms | 71.52 |
+| 640×360 | 52.162 ms | 52.255 ms | 19.17 |
+
+이 Intel 장치에서 인라인 DXR은 지원되지 않았습니다. Microsoft Basic Render Driver에서 DXR 1.1 가속 구조를 생성하고 인라인 쿼리 셰이더를 실행했습니다. 같은 WARP 장치에서 320×180으로 4회 누적한 컴퓨트 결과와 비교했습니다. RGB 8비트 채널별 평균 절대 차이는 0.0095, 0.0067, 0.0045였으며 최대 차이는 59, 28, 19였습니다. 하드웨어 DXR의 성능은 별도 검증이 필요합니다.
+
+Intel 장치에서 Studio의 정지한 스킨 메시를 네 번 그려 `dispatches=4`, `samples=4`를 확인했습니다. 세 번째 출력 후 애니메이션을 12틱 진행하면 네 번째 결과에서 `samples=1`이 됩니다. 카메라 방향 변경, 렌더러 끄기와 다시 켜기, D3D11에서 자동 선택 모드로 전환할 때도 이전 샘플이 남지 않았습니다.
+
+## 메시 전송
+
+Chrome 1024×768 태블릿 뷰포트에서 Studio의 `wave.hvg` 파일 크기는 2,060,123바이트입니다. 최초 경로에서 헤더와 12개 페이지 합계 148,195바이트를 받았습니다. 별도 세션에서 처음 위치 → z=1100 → (-6, 0, -1) 순으로 이동했습니다. 표시 페이지는 12 → 1 → 12개, 삼각형 수는 2,723 → 514 → 2,860개였고 누적 전송량은 26건에 262,539바이트입니다. 전체 파일 응답과 WebGL 오류는 모두 0건입니다. 전송량에는 게임의 다른 자산과 HTTP 헤더가 포함되지 않습니다. 오프라인 Studio 단일 HTML에서도 근거리 12개와 원거리 1개를 확인했고 WebGL 오류는 0건이었습니다.
+
+```powershell
+.\haeon.cmd web examples/Studio --out .\StudioWeb
+node tests/web_geometry.mjs .\StudioWeb
+.\haeon.cmd browser .\StudioWeb --device tablet --ops "@examples/Studio/route.json" --out .\tablet.png
+```
+
+## 단일 영속 월드의 512개 연결
+
+```powershell
+.\haeon.cmd init .\Arena --template foundry
+.\haeon.cmd patch .\Arena "@examples/arena.patch.json"
+.\haeon.cmd web .\Arena --out .\ArenaWeb
+.\haeon.cmd loadtest .\ArenaWeb --clients 512 --shards 1 --rounds 40 --hz 10 --interest 3 --signal F released true --store .\arena10.db --reconnect
+.\haeon.cmd loadtest .\ArenaWeb --clients 512 --shards 1 --rounds 40 --hz 20 --interest 3 --signal F released true --store .\arena20.db --reconnect
+```
+
+| 목표 갱신/s | 관측 갱신/s | 시뮬레이션 틱/s | 입력~큐 등록 95백분위 | 전원 응답 95백분위 | 전원 응답 회차/s |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 9.992 | 59.952 | 39.964 ms | 220.418 ms | 5.040 |
+| 20 | 13.727 | 41.180 | 29.676 ms | 266.542 ms | 4.529 |
+
+두 번 모두 공유 상태 변화를 512개 연결 전부가 관찰했고 40회에 걸쳐 입력 확인 20,480건을 받았습니다. 서버 재시작 후 512개 프로필 모두 저장한 위치에서 1cm 이내로 복원했고 공유 상태를 재확인했습니다. 서버 측 `players`는 마지막 접속자가 종료한 뒤 0으로 기록됩니다. 서버 갱신은 접속 초기부터 활성 기록을 집계하고 전원 응답은 준비 이후 40회에 한해 측정합니다.
+
+같은 조건의 0.5.0 재측정에서는 10Hz 설정에서 전원 응답이 초당 3.699회, 95백분위 303.876ms였습니다. 0.6.0 부하 클라이언트도 명단 전체 해석 대신 자기 입력 순번만 찾아 읽도록 변경했으므로 개선분을 전부 서버 최적화로 볼 수 없습니다. 서버와 부하 생성기를 한 PC에서 실행했고 10Hz의 평균 가시 인원은 32.39명입니다. 20Hz 목표를 유지하지 못했습니다. 인터넷 지연과 실제 512인 렌더링, 장시간 운영 및 장애 복구에 대한 검증이 남아 있습니다.
+
+---
+
 # 0.5.0 검증 기록
 
 Windows x64에서 직접 빌드한 C++ 플레이어와 호스트, WebAssembly, Chrome, Android 15 가상 기기를 사용했습니다. 이 버전은 Android와 Windows의 온라인 접속, 공유 월드의 전송량, GLB 모션 검색과 표정을 중심으로 검증했습니다.

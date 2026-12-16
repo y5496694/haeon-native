@@ -2,7 +2,7 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 34개
+## 명령 35개
 
 [광선 추적·지오메트리·캐릭터·서버·앱 빌드](advanced.md)와 [월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
@@ -33,7 +33,8 @@
 | `patch DIR CHANGES` · `undo DIR` | 변경 적용 · 최신 편집 되돌리기 |
 | `simulate DIR` | 고정 틱 플레이, 상태 수집, 조건 검사 |
 | `run DIR` | 창에서 플레이. `--wait`는 종료까지 대기 |
-| `capture DIR --out FILE.png` | 연산 수행 후 GPU 또는 WARP에서 PNG 생성 |
+| `gpu` | Windows 어댑터별 D3D12, 컴퓨트, 인라인 DXR, 소프트웨어 여부 조회 |
+| `capture DIR --out FILE.png [--warmup N]` | 연산 수행 후 GPU 또는 WARP에서 PNG 생성 |
 | `record DIR --out NEW_DIR --ops OPS` | 15·20·30·60 FPS로 PNG 시퀀스 생성. 기본 30 |
 | `benchmark DIR --frames N` | 지정한 시점에서 예열 12프레임 후 완료 시간 측정 |
 | `live DIR` · `send DIR SESSION` | 지속 세션 시작 · 연산 제출 |
@@ -50,6 +51,8 @@
 
 `loadtest`에 `--store NEW.db --reconnect`를 지정하면 임시 비밀 키를 메모리에서 생성하고 첫 부하 시험을 마친 다음 서버를 새로 시작합니다. 키는 출력하거나 파일로 저장하지 않습니다. `recovery.profiles`와 `recovery.within_cm`은 각각 복구에 성공한 프로필 수와 첫 응답의 캐릭터 위치가 DB에서 1cm 이내인 수입니다. `recovery.max_displacement`는 최대 차이(m)입니다. 이동 중이거나 추락하는 캐릭터는 재접속 직후에도 물리가 적용됩니다. [검증용 넓은 경기장](validation.md)을 사용하면 재생성으로 인한 측정 오차를 줄일 수 있습니다.
 
+`server SESSION` 응답의 `metrics.shards`와 `loadtest`의 `server`에는 샤드별 `tick_hz`, `simulation_hz`, `overruns`, `coalesced`와 처리 단계별 `*_p95_ms`가 있습니다. 최근 최대 300회 활성 갱신을 집계합니다. `total_p95_ms`는 입력부터 전송 대기열 등록까지의 값입니다. 각 클라이언트의 소켓 전송과 응답 대기는 `p95_round_ms`에 반영됩니다.
+
 ### JSON과 경로
 
 `CHANGES`와 `--ops`에는 배열을 직접 쓰거나 `"@파일"`을 지정하거나 `-`로 표준 입력을 전달합니다. 상대 경로는 호출한 작업 폴더를 기준으로 합니다. `--save FILE`로 성공 시 최종 스냅샷을 쓰고 `--load FILE`로 같은 리비전의 저장을 먼저 복원합니다. `--size 1280x720`, `--quality medium`, `--driver auto`가 기본입니다. `--no-hud`는 UI를 숨깁니다. `--mute`는 창 실행의 오디오를 끕니다. 자동화 실행은 기본 무음입니다. `--timeout`의 단위는 초입니다.
@@ -65,6 +68,8 @@
 녹화는 step에서 진행한 게임 시간에 맞춰 `frame_000000.png`부터 기록합니다. 별도의 동영상 도구로 인코딩할 수 있습니다. PNG 시퀀스에는 음향이 없습니다. 장시간 녹화에는 충분한 디스크 공간과 시간 제한을 지정하세요.
 
 ### 실행 중 조작
+
+Windows에서 응답 파일이 교체되는 순간 다른 프로세스가 파일을 잠그면 `send`는 남은 제한 시간 안에서 최대 1초간 응답 읽기만 재시도합니다. 이미 보낸 입력은 다시 제출하지 않습니다. 시간 초과 뒤에 상태를 바꾸는 명령을 재시도할 때는 `state`로 적용 여부를 먼저 확인하세요.
 
 ```powershell
 $s = .\haeon.cmd live .\Lab --headless | ConvertFrom-Json
@@ -139,10 +144,11 @@ finally:
 | `step` | `frames?, move?, look?, jump?, sprint?, use?, buttons?`. 기본 1틱입니다. move는 [오른쪽, 전진]이고 길이는 1로 제한됩니다. buttons는 첫 틱만, 다른 입력은 전체 틱 동안 유지합니다. |
 | `look` · `event` | `look:[피치,요]` 지정 · `event, target?`으로 이벤트 직접 호출 |
 | `pose` | `id` 모델의 관절별 모델·월드 위치와 혼합 상태 반환 |
-| `geometry` | 페이지 선택, 상주 바이트, 읽기, 퇴거 통계 반환 |
-| `rt` | `enabled`로 D3D11 광선 추적 전환 |
+| `geometry` | `wait?` 기본 true. 페이지 선택, 상주 바이트, 읽기, 퇴거 통계 반환 |
+| `rt` | `enabled, backend?, bounces?, accumulate?, denoise?`로 [광선 추적](advanced.md) 전환 |
 | `state` · `inspect` | 전체 상태 · `id`로 활성 엔티티 위치, 회전, 표시와 애니메이션 조회 |
-| `ray` · `contacts` | `origin?, direction?, distance?`에 따른 가장 가까운 충돌 · 마지막 소단계의 강체 접촉점과 법선 충격량 |
+| `sweep` | `radius, origin?, direction?, distance?`로 상자·구체에 대한 구 이동 검사. 명중 시 표면 `point`, 바깥쪽 `normal`, 중심 이동 거리 `distance`를 반환 |
+| `ray` · `contacts` | `origin?, direction?, distance?`에 따른 가장 가까운 충돌 · 마지막 소단계와 해당 틱의 연속 충돌 접촉점과 법선 충격량 |
 | `path` | `at, to`로 A* 경유지 좌표열 반환 |
 | `audit` | 에셋·메시·재질과 비활성 물체 수를 확인하고 외부 이미지를 디코딩합니다. |
 | `assert` | `check`에 점으로 구분한 경로와 기댓값을 넣습니다. 실패하면 뒤 연산을 중단합니다. 앞서 적용된 런타임 동작은 유지됩니다. |
@@ -150,7 +156,7 @@ finally:
 | `reset` · `reload` · `quit` | 초기화 · 최신 제작 데이터 반영 · 세션 종료 |
 | `stream` | `wait?`로 적재 대기를 선택합니다. 타일 목록, 교체 횟수, 데이터 크기와 충돌체 슬롯을 반환합니다. |
 | `trace` | `path, samples?, bounces?, focus?, aperture?, seed?, panorama?, denoise?`로 오프라인 렌더링을 제어합니다. |
-| `capture` · `benchmark` | `path, warmup?`으로 현재 상태의 PNG 저장 · `frames?` 동안 렌더링 측정 |
+| `capture` · `benchmark` | `path, warmup?`으로 현재 상태의 PNG 저장. `warmup`은 저장 전 추가 렌더링 횟수 0~4095 · `frames?` 동안 렌더링 측정 |
 
 조회 연산은 순서대로 `results`에 추가됩니다. `snapshot`에는 frame, at, velocity, look, spawn, state, fired, hidden, bodies, travel, cells, timers, clips, won 등이 담깁니다. `events`는 최근 128개 규칙의 실행 이력입니다. `physics`에는 강체·접촉·후보 수와 소단계 수가 있고 `metrics`에는 렌더러와 장치, 패스 합산 드로 콜, 삼각형, 인스턴스 수가 들어갑니다.
 

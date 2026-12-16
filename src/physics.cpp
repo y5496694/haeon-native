@@ -252,8 +252,127 @@ void solve(Body& a, Body& b, Contact& c) {
     apply(jt - c.tangentImpulse);
     c.tangentImpulse = jt;
 }
+// For linear motion, distance squared to the closest point on an OBB is
+// quadratic between face-plane crossings. This keeps corners round and
+// avoids the false hits produced by intersecting an expanded AABB.
+bool sphereTOI(const Body& target, V start, V velocity, float r, float limit, float& time, V& normal) {
+    if (target.shape == Shape::terrain) return false;
+    V p = target.local(start), v = target.q.inverse() * velocity, h = target.half;
+    float depth;
+    if (sphereTest(target, start, r, normal, depth)) {
+        time = 0;
+        return true;
+    }
+    if (target.shape == Shape::sphere) {
+        r += h.x;
+        h = V{};
+    }
+    double cuts[8] = {0, limit};
+    int count = 2;
+    for (int k = 0; k < 3; k++) {
+        double end = p[k] + double(v[k]) * limit;
+        if (std::min(double(p[k]), end) > double(h[k]) + r || std::max(double(p[k]), end) < -double(h[k]) - r)
+            return false;
+        if (v[k] == 0 || h[k] == 0) continue;
+        for (int sign : {-1, 1}) {
+            double t = (sign * double(h[k]) - p[k]) / v[k];
+            if (t > 0 && t < limit) cuts[count++] = t;
+        }
+    }
+    std::sort(cuts, cuts + count);
+    for (int j = 1; j < count; j++) {
+        double lo = cuts[j - 1], hi = cuts[j], mid = (lo + hi) * .5;
+        if (lo == hi) continue;
+        double a = 0, b = 0, c = -double(r) * r;
+        for (int k = 0; k < 3; k++) {
+            double x = p[k] + v[k] * mid;
+            if (std::abs(x) <= h[k]) continue;
+            double w = v[k], d = p[k] + w * lo - std::copysign(double(h[k]), x);
+            a += w * w;
+            b += d * w;
+            c += d * d;
+        }
+        double disc = b * b - a * c;
+        if (a <= 0 || disc < 0 || b > 0) continue;
+        double t = lo + (-b - std::sqrt(disc)) / a;
+        if (t < lo - 1e-10 || t > hi + 1e-10) continue;
+        t = std::clamp(t, lo, hi);
+        V n;
+        for (int k = 0; k < 3; k++) {
+            double x = p[k] + v[k] * t;
+            n[k] = float(x - std::clamp(x, -double(h[k]), double(h[k])));
+        }
+        normal = target.q * n.unit();
+        time = float(t);
+        return normal.sq() > .9f;
+    }
+    return false;
+}
+void advance(vector<Body>& bodies, float dt) {
+    for (auto& b : bodies)
+        if (b.active && b.invMass > 0) b.center += b.velocity * dt;
+}
+// Solve in impact order, re-sweeping with the new velocities. Orientations
+// stay fixed until the end of this substep. Fail closed on an impact storm.
+bool drift(vector<Body>& bodies, float dt, vector<Contact>& impacts) {
+    for (int iteration = 0; dt > 0; iteration++) {
+        float earliest = dt;
+        Contact hit{};
+        hit.a = -1;
+        for (int j = 0; j < int(bodies.size()); j++) {
+            auto& b = bodies[j];
+            if (!b.active || !b.ccd || b.invMass <= 0 || b.shape != Shape::sphere) continue;
+            for (int i = 0; i < int(bodies.size()); i++) {
+                auto& a = bodies[i];
+                if (i == j || !a.active || (a.ccd && i < j)) continue;
+                V u = b.velocity - (a.invMass > 0 ? a.velocity : V{}), n;
+                float t;
+                if (u.sq() < 1e-10f || !sphereTOI(a, b.center, u, b.half.x, earliest, t, n) ||
+                    dot(n, u) >= -1.e-5f)
+                    continue;
+                earliest = t;
+                hit = {i, j, n, {}, 0};
+            }
+        }
+        if (hit.a < 0) {
+            advance(bodies, dt);
+            break;
+        }
+        if (iteration == 32) return false;
+        advance(bodies, earliest);
+        dt -= earliest;
+        auto& a = bodies[hit.a];
+        auto& b = bodies[hit.b];
+        hit.point = b.center - hit.n * b.half.x;
+        float speed = dot(b.velocityAt(hit.point) - a.velocityAt(hit.point), hit.n);
+        if (speed < -.7f) hit.target = -speed * std::max(a.bounce, b.bounce);
+        solve(a, b, hit);
+        V bias = hit.n * (.00001f / (a.invMass + b.invMass));
+        b.center += bias * b.invMass;
+        a.center -= bias * a.invMass;
+        impacts.push_back(hit);
+    }
+    return true;
+}
 } // namespace
+std::optional<Hit> Physics::sweep(V origin, V direction, float range, float radius) const {
+    require(radius > 0 && range > 0, "Sphere sweep needs positive radius and distance");
+    V d = direction.unit();
+    require(d.sq() > .99f, "Sphere sweep needs a direction");
+    std::optional<Hit> nearest;
+    for (auto& b : bodies) {
+        V n;
+        float t;
+        if (!b.active || !sphereTOI(b, origin, d, radius, range, t, n)) continue;
+        range = t;
+        nearest = Hit{b.id, origin + d * t - n * radius, n, t};
+        if (t == 0) break;
+    }
+    return nearest;
+}
 void Physics::step(float seconds) {
+    ccdLimited = 0;
+    vector<Contact> impacts;
     float dt = seconds / substeps;
     for (int sub = 0; sub < substeps; sub++) {
         for (auto& b : bodies)
@@ -261,7 +380,10 @@ void Physics::step(float seconds) {
                 b.velocity.y -= gravity * dt;
                 b.velocity *= 1 / (1 + b.drag * dt);
                 b.spin *= 1 / (1 + b.drag * dt);
-                b.center += b.velocity * dt;
+            }
+        if (!drift(bodies, dt, impacts)) ccdLimited++;
+        for (auto& b : bodies)
+            if (b.active && b.invMass > 0) {
                 float s = b.spin.len();
                 if (s > 1e-7f) b.q = (Q::axis(b.spin / s, s * dt) * b.q).unit();
             }
@@ -295,6 +417,8 @@ void Physics::step(float seconds) {
             i = j;
         }
     }
+    ccdHits = int(impacts.size());
+    contacts.insert(contacts.end(), impacts.begin(), impacts.end());
 }
 void Physics::move(Character& c, V desired, bool jump, float jumpSpeed, float seconds) {
     c.velocity.x = desired.x;
@@ -419,6 +543,7 @@ J Physics::stats() const {
         }
     return {{"bodies", active},      {"dynamic", dynamic},
             {"pairs", pairs.size()}, {"contacts", contacts.size()},
+            {"ccdHits", ccdHits},    {"ccdLimited", ccdLimited},
             {"substeps", substeps},  {"iterations", iterations}};
 }
 } // namespace hn

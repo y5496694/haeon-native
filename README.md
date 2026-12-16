@@ -1,14 +1,14 @@
 # Haeon Native
 
-**C++20 · Direct3D 11 · WebAssembly · WebGL 2 · OpenGL ES 3 · Authoritative co-op**
+**C++20 · Direct3D 11/12 · WebAssembly · WebGL 2 · OpenGL ES 3 · Authoritative co-op**
 
 A 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
 
 ![Vesper rendered by Haeon Native](docs/vesper.png)
 
-해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
+해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.5.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.6.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
@@ -26,7 +26,23 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
-## 0.5에서 실행할 수 있는 기능
+## 0.6에서 실행할 수 있는 기능
+
+![자체 D3D12 패스 트레이서로 그린 Atrium](docs/pathgpu.png)
+
+위 이미지는 Intel UHD 770에서 1280×720으로 64회 누적한 결과입니다. Windows에서 `gpu`로 어댑터를 조회한 뒤 다음 명령으로 재현할 수 있습니다.
+
+```powershell
+.\haeon.cmd gpu
+.\haeon.cmd capture examples/Atrium --ops "@examples/path.json" --driver hardware --quality low --size 1280x720 --warmup 63 --no-hud --out .\atrium.png --timeout 400
+```
+
+- `rt`의 `backend`로 D3D11 반사와 그림자, D3D12 컴퓨트, DXR 1.1을 선택합니다. DXR 경로는 WARP에서 검증했습니다. 실제 GPU의 DXR 성능과 동적 장면의 화질은 추가 검증이 필요합니다.
+- `geometry`로 비동기 메시 교체를 관찰하고 웹의 `meshTransfer`로 부분 요청 횟수와 바이트를 확인합니다.
+- `ccd`를 켠 구형 강체는 이동 중에 충돌 시점을 계산합니다. `sweep`은 구의 이동 경로에서 처음 만나는 물체와 접촉점을 반환합니다.
+- `server`와 `loadtest`에서 샤드별 시뮬레이션 속도, 지연, 송신 대기열의 갱신 병합 횟수를 읽을 수 있습니다. [실측값](docs/measurements-0.6.json)과 [측정 방법](docs/validation.md)을 함께 확인하세요.
+
+## 기존 예제
 
 ![D3D11에서 광선으로 계산한 실시간 반사](docs/rt.png)
 
@@ -50,7 +66,7 @@ Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examp
 
 ## 1. 소스에서 빌드하기
 
-Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Windows SDK의 `fxc.exe`, CMake 3.24 이상, Python 3.11 이상을 준비합니다. 로컬 프로젝트 편집과 네이티브 실행에는 Python 표준 라이브러리만 사용합니다. PowerShell에서 이 저장소의 루트로 이동해 실행합니다.
+Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Windows SDK의 `fxc.exe`와 `dxc.exe`, CMake 3.24 이상, Python 3.11 이상을 준비합니다. 로컬 프로젝트 편집과 네이티브 실행에는 Python 표준 라이브러리만 사용합니다. PowerShell에서 이 저장소의 루트로 이동해 실행합니다.
 
 ```powershell
 .\haeon.cmd rebuild
@@ -132,14 +148,14 @@ $room.url
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 34개와 런타임 연산 45개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 35개와 런타임 연산 46개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
 | 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |
 | 협동 | [전용 서버](src/host.cpp) · [전송 계층](cli/room.py) |
 | 브라우저 | [C++ 브리지](src/web.cpp) · [WebGL 2](web/gl.js) · [터치 UI](web/player.js) |
 | 오프라인 렌더링 | [경로 추적](src/trace.cpp) |
-| 렌더링 소스 | [Direct3D 11 구현](src/renderer.cpp) · [HLSL](shaders/scene.hlsl) |
+| 렌더링 소스 | [Direct3D 11](src/renderer.cpp) · [Direct3D 12](src/pathgpu.cpp) · [래스터화](shaders/scene.hlsl) · [패스 트레이싱](shaders/path.hlsl) |
 | 물리 소스 | [솔버](src/physics.cpp) · [수치 테스트](tests/physics_tests.cpp) |
 | 예제 생성 코드 | [Vesper](examples/create_vesper.py) · [Foundry](examples/create_foundry.py) |
 

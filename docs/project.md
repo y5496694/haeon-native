@@ -64,6 +64,8 @@ $rev = (.\haeon.cmd validate .\Level | ConvertFrom-Json).revision
 
 `body`는 `none`, `static`, `rigid` 중 하나입니다. `mass`는 kg, `velocity`는 m/s, `angular`는 rad/s입니다. `drag`는 속도 감쇠, `friction`은 마찰 계수, `restitution`은 0~1의 반발 계수입니다. 기본 상자와 구체는 size를 사용합니다. 구체의 반지름은 X 지름의 절반입니다. `hitbox`를 넣으면 `offset`만큼 중심을 옮긴 상자 충돌을 사용합니다. 모델, 기둥, 고리, 마커의 충돌에는 명시적인 hitbox가 필요합니다. 지형은 축과 정렬한 정적 높이 지형을 지원합니다.
 
+`kind: ball`과 `body: rigid`를 지정하고 `hitbox`를 생략한 엔티티에 `"ccd":true`를 넣으면 구체와 회전 상자를 대상으로 연속 충돌을 계산합니다. 다른 물체의 선속도도 반영합니다. 소단계 안에서는 상자의 회전 방향을 고정하고 충돌 후 남은 시간을 새 속도로 진행합니다. 한 소단계에 32회 처리한 뒤 추가 충돌이 있으면 남은 병진 이동을 중지합니다. 마지막 틱의 `physics.ccdHits`와 `physics.ccdLimited`로 충돌 수와 중지된 소단계 수를 확인합니다. 바닥 지형은 이산 충돌을 사용합니다. `sweep`에 처음부터 겹치는 물체가 있으면 거리는 0이며 접촉점은 질의 구체 쪽 점입니다.
+
 `cells`에는 구역별 `center`, `radius`, `margin`, `entities`를 둡니다. 플레이어가 반경에 들어오면 구역을 활성화하고, 반경과 여유 거리의 합을 넘어가면 비활성화합니다. 좌표는 월드 기준이고 ID는 구역과 관계없이 고유합니다. 강체는 비활성 상태에서 멈춥니다.
 
 `navigation`은 방향이 있는 그래프입니다. 예를 들어 `{"dock":{"at":[0,0,0],"links":["hill"]},"hill":{"at":[5,1,0],"links":[]}}`에서 dock부터 hill까지 이동할 수 있습니다. 가장 가까운 경유지에서 A*로 검색합니다. 장애물 회피와 내비게이션 메시 베이킹은 포함되지 않습니다.

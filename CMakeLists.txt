@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(HaeonNative VERSION 0.5.0 LANGUAGES CXX)
+project(HaeonNative VERSION 0.6.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -30,6 +30,26 @@ if(HAEON_PLAYER)
   file(GLOB kits "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
   list(SORT kits COMPARE NATURAL ORDER DESCENDING)
   find_program(FXC fxc HINTS "$ENV{WindowsSdkVerBinPath}/x64" ${kits} REQUIRED)
+  find_program(DXC dxc HINTS "$ENV{WindowsSdkVerBinPath}/x64" ${kits} REQUIRED)
+  foreach(mode IN ITEMS Software Hardware)
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/Path${mode}.h")
+    if(mode STREQUAL "Hardware")
+      set(path_flags -T cs_6_5 -D DXR=1)
+    else()
+      set(path_flags -T cs_6_0)
+    endif()
+    add_custom_command(OUTPUT "${header}"
+      COMMAND "${DXC}" -nologo -O3 -Ges ${path_flags} -E Integrate -Vn code_Path${mode}
+              -Fh "${header}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/path.hlsl"
+      DEPENDS shaders/path.hlsl VERBATIM)
+    list(APPEND shader_headers "${header}")
+  endforeach()
+  set(filter_header "${CMAKE_CURRENT_BINARY_DIR}/PathFilter.h")
+  add_custom_command(OUTPUT "${filter_header}"
+    COMMAND "${DXC}" -nologo -O3 -Ges -T cs_6_0 -E Filter -Vn code_PathFilter
+            -Fh "${filter_header}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/path.hlsl"
+    DEPENDS shaders/path.hlsl VERBATIM)
+  list(APPEND shader_headers "${filter_header}")
   function(shader entry profile)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/${entry}.h")
     add_custom_command(OUTPUT "${header}"
@@ -44,10 +64,10 @@ if(HAEON_PLAYER)
   foreach(name IN ITEMS MainPS SkyPS BloomPS ResolvePS)
     shader(${name} ps)
   endforeach()
-  add_executable(Haeon WIN32 src/main.cpp src/trace.cpp src/renderer.cpp
+  add_executable(Haeon WIN32 src/main.cpp src/trace.cpp src/renderer.cpp src/pathgpu.cpp
                  src/platform.cpp ${shader_headers})
   target_include_directories(Haeon PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-  target_link_libraries(Haeon PRIVATE haeon_core d3d11 dxgi windowscodecs ole32 shell32 winmm gdi32 user32 winhttp)
+  target_link_libraries(Haeon PRIVATE haeon_core d3d11 d3d12 dxgi windowscodecs ole32 shell32 winmm gdi32 user32 winhttp)
   set_target_properties(Haeon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin/$<0:unused>")
 endif()
 option(HAEON_GLES_CHECK "Build EGL pbuffer smoke test for the mobile renderer" OFF)

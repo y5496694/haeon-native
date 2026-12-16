@@ -24,6 +24,7 @@ struct Body {
     Q q;
     float invMass = 0, friction = .58f, bounce = .08f, drag = .025f;
     std::shared_ptr<HeightField> terrain;
+    bool ccd = false;
     V local(V p) const { return q.inverse() * (p - center); }
     V invInertia(V v) const;
     V velocityAt(V p) const { return velocity + cross(spin, p - center); }
@@ -59,6 +60,8 @@ struct Physics {
     void step(float seconds);
     void move(Character& c, V desired, bool jump, float jumpSpeed, float seconds);
     std::optional<Hit> cast(V origin, V direction, float distance) const;
+    int ccdHits = 0, ccdLimited = 0;
+    std::optional<Hit> sweep(V origin, V direction, float range, float radius) const;
     J stats() const;
 };
 } // namespace hn

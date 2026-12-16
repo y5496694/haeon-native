@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -71,14 +72,23 @@ def export(root, game, dest, quality, refs, write):
         for file in (HOME / "web").iterdir():
             if file.is_file():
                 shutil.copyfile(file, tmp / file.name)
+        mesh_ranges = {}
         for key, rel in game["assets"].items():
             target = tmp / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / rel, target)
             require(file_hash(target) == refs[key]["sha256"], "Asset changed during export")
+            if target.suffix.lower() == ".hvg":
+                with target.open("rb") as mesh:
+                    magic, length = struct.unpack("<4sI", mesh.read(8))
+                require(
+                    magic == b"HVG1" and 0 < length <= 32 * 1024**2 and length + 8 <= target.stat().st_size,
+                    "Bad mesh index",
+                )
+                mesh_ranges[key] = dict(size=target.stat().st_size, header=8 + length)
         write(tmp / "room.json", {"players": 0})
         compiled = bake(game, tmp)
-        write(tmp / "game.json", {**compiled, "quality": quality})
+        write(tmp / "game.json", {**compiled, "quality": quality, "virtualFiles": mesh_ranges})
         files = {f.relative_to(tmp).as_posix(): file_hash(f) for f in tmp.rglob("*") if f.is_file()}
         write(
             tmp / "manifest.json",
