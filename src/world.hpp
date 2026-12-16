@@ -12,12 +12,13 @@ struct Entity {
     V pos;
     Q rot;
     bool loaded = false, visible = true;
+    float effectScale = 1.f;
     vector<int> colliders;
     int dynamic = -1;
     string clip;
     J anim = J::obj();
     int clipStart = 0;
-    M transform() const { return M::pose(pos, rot, vec(spec->at("scale"), one)); }
+    M transform() const { return M::pose(pos, rot, vec(spec->at("scale"), one) * effectScale); }
 };
 struct Camera {
     V eye, forward = front, horizontal = right, vertical = up;
@@ -100,12 +101,31 @@ class World {
     J streamInfo() const;
     bool ready(V pos) const;
     string address(V pos, int x = 0, int z = 0) const;
+    void galleryStep(const Input& input, bool advance);
+    struct Sprite2 {
+        int width = 0, height = 0, ticks = 0;
+        vector<vector<uint32_t>> frames;
+    };
+    std::map<string, Sprite2> sprites2;
+    vector<string> tiles2;
+    J layer2 = J::obj();
+    void start2();
+    void move2(const Input&);
+    void edit2(const J&);
+    vector<uint32_t> draw2(int width, int height, bool bgra = false) const;
     void moveAvatar(const Input& input);
     void guest(const Input& input);
     void replicate(const J& state, const string& id);
     void look(const J& angles);
     void tick(Input input);
     Camera camera() const;
+    const J& sequence() const;
+    int playhead() const;
+    string caption() const;
+    void stopSequence();
+    void playSequence(const J&, int);
+    void sequenceStep(bool cues, int depth = 0);
+    void cinemaCamera(Camera&) const;
     void trigger(const string& name, const string& target = "", int depth = 0);
     void action(const J& a, int depth = 0);
     J snapshot() const;

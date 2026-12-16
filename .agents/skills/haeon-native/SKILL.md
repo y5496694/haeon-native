@@ -1,11 +1,19 @@
 ---
 name: haeon-native
-description: Haeon Native 자체 C++ 엔진에서 CLI로 3D 게임을 제작·검증하고 렌더링, 물리, 캐릭터 애니메이션, 월드 스트리밍과 멀티플레이 복구를 제어하거나 Windows, 웹, Android, iOS용 빌드를 만들 때 사용한다.
+description: Haeon Native 자체 C++ 엔진에서 CLI로 Blender 모델, 컷신, 카툰 렌더링과 2D·3D 게임을 제작·검증하고 렌더링, 물리, 캐릭터 애니메이션, 월드 스트리밍과 멀티플레이 복구를 제어하거나 Windows, 웹, Android, iOS용 빌드를 만들 때 사용한다.
 ---
 
 # Haeon Native
 
 이 스킬 디렉터리에서 세 단계 위가 저장소 루트다. 해당 위치의 `.\haeon.cmd`를 PowerShell에서 호출한다. 제작용 Python은 3.11 이상이다. 소스만 받은 경우 `rebuild`로 C++와 HLSL을 컴파일한다. 기존 SDK라면 `doctor`에서 플레이어 유무를 확인한다. `test`는 CLI 통합 테스트다.
+
+## 기본 제작 흐름
+
+- 3D 리소스는 Blender 원본을 `DIR/art`에 관리한다. 모델, 리깅과 클립을 Blender에서 제작하고 월드, 카메라, 입력, 규칙, 조명, 배포는 해온에서 다룬다. `init DIR --template pulse`로 편집 가능한 원본과 일괄 변환 목록을 복제한다.
+- `blender DIR --rev REV`로 `art/blender.json`의 컬렉션을 일괄 갱신한다. 선택 갱신은 `blender DIR ID FILE.blend --collection NAME`을 사용한다. `HAEON_BLENDER`로 실행 파일을 지정할 수 있다. `validate DIR`와 `simulate DIR --ops "@DIR/route.json"`으로 결과를 확인한다.
+- [제작 가이드](../../../docs/authoring.md)에서 `sequence` 키프레임과 자막, `record`, `world.toon` 프리셋을 확인한다. `patch DIR "@examples/toon-dusk.patch.json"` 적용 뒤 `capture`로 윤곽선과 명암을 검사한다.
+- 2D 횡스크롤은 `--template glade`, 탑다운은 `--template harbor`에서 시작한다. `plane`, `actor2d`, `tile2d`를 사용한다. PNG 스프라이트 시트는 Pillow로 읽는다.
+- 미러 저장의 기본은 `--profile-format pages`이다. `storage DB --player ID`로 플레이어를 확인하고 `--expand-profiles`는 새 백업과 함께 쓴다. `--idle-hz`는 `--hz`의 양의 약수로 설정한다.
 
 ## 도구 선택
 

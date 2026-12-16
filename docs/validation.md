@@ -1,4 +1,36 @@
-# 0.10.0 검증 기록
+# 0.11.0 검증 기록
+
+## 제작과 플레이
+
+- Blender 4.3에서 [원본](../examples/Pulse/art/Pulse.blend)을 생성했습니다. `init --template pulse`로 복제한 프로젝트의 일곱 컬렉션을 `blender DIR`로 다시 내보내고 같은 플레이 경로를 실행해 500점을 확인했습니다. 한 컬렉션만 새 프로젝트에 가져오는 경로도 검사했습니다.
+- [PULSE](pulse.png)를 Intel UHD Graphics 770에서 Direct3D 11로 캡처했습니다. 출력 1600×900, 내부 3200×1800, 2048 그림자 맵입니다. [카툰 변형](toon.png)에서 `toonOutline=true`를 확인했습니다. 두 캡처 모두 래스터화 경로입니다.
+- 60Hz 시뮬레이션 444틱을 30fps로 222프레임 녹화했습니다. 231틱과 391틱에 중앙 스캔이 등록되고, 267틱에 전원 교체가 시작되며, 336틱에 장비 전환이 시작됩니다. 배포용 MP4는 1280×720 H.264와 게임 이벤트 시각에 맞춘 AAC입니다.
+- Chrome 터치 에뮬레이션에서 오프라인 HTML로 Glade와 Harbor를 클리어했습니다. PULSE와 카툰 버전은 500점, WebGL 오류 0, 터치 화면의 장비 변경을 확인했습니다. 기본 버전은 60초 타임아웃까지 검사했습니다.
+- Android 15 x86_64 가상 기기에서 디버그 검사용 빌드를 실행했습니다. [PULSE](pulse-android.png)는 444틱 500점, [Harbor](harbor-android.png)는 281틱에 성공했습니다. 출력은 1136×640입니다. 일반 APK는 자동 플레이를 포함하지 않습니다. ARM64·x86_64 라이브러리와 APK 서명을 검사했습니다. 실물 기기와 iOS의 Xcode 빌드는 검증하지 않았습니다.
+
+## 미러 저장과 부하
+
+[원자료](measurements-0.11.json)는 Windows PC 한 대에서 서버, 미러, 부하 생성기를 실행한 결과입니다. Foundry에 [경기장 패치](../examples/arena.patch.json)를 적용하고 로컬 WebSocket 연결 2,048개를 512개씩 4개 월드에 분산했습니다. 각 월드의 목표는 10Hz이고 가시 반경은 3m입니다. 첫 저장 직후 조정 프로세스를 중단했습니다. 두 실행 모두 2,048명이 복구되었고 저장 좌표와의 최대 차이는 0m이며 두 DB의 논리 해시가 일치했습니다.
+
+| 측정 | 24라운드 | 120라운드, 8회마다 방향 변경 |
+|---|---:|---:|
+| 확인 응답 수 | 49,152 | 245,760 |
+| 실제 월드 갱신 | 9.92–10.00Hz | 8.57–8.79Hz |
+| 라운드 p95 | 349.055 ms | 662.113 ms |
+| 인계 시간 | 564.112 ms | 533.315 ms |
+| 플레이어 상태 스냅샷 | 115,799 | 169,558 |
+| 개별 프로필 행 쓰기 | 2,048 | 2,048 |
+
+장시간 부하와 실제 인터넷 회선에서의 성능은 별도 검증이 필요합니다. 위 120라운드는 약 55초이며 목표 틱 속도에 못 미쳤습니다. 이 측정은 동일 PC의 저장·전송 최적화 시험이며 PULSE는 1인용입니다.
+
+```powershell
+.\haeon.cmd init out/Arena --template foundry
+.\haeon.cmd patch out/Arena "@examples/arena.patch.json"
+.\haeon.cmd web out/Arena --out out/ArenaWeb
+.\haeon.cmd loadtest out/ArenaWeb --clients 2048 --profile-format pages --shards 4 --workers 6 --hz 10 --turn-every 8 --idle-hz 5 --interest 3 --body-precision 3 --parallel-shards --rounds 120 --failover-round 60 --failover-stage between --roaming --signal F released true --store out/test-p.db --mirror out/test-s.db --reconnect
+```
+
+## 0.10.0 검증 기록
 
 [측정 결과 JSON](measurements-0.10.json) · [복구 절차](standby.md) · [인계 시험 코드](../tests/test_standby.py)
 

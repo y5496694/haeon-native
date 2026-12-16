@@ -77,7 +77,10 @@ def merge(old, event):
 class Publisher:
     """Track delta bases independently for the connections served here."""
 
-    def __init__(self):
+    def __init__(self, stride=1):
+        self.stride = stride
+        self.idle_skipped = 0
+        self.members = None
         self.users = {}
         self.previous = None
         self.sent = 0
@@ -86,21 +89,47 @@ class Publisher:
         self.volume = 0
 
     def publish(self, data, roster):
-        patch = None
-        if (
-            self.previous is not None
-            and self.sent % 40
-            and any(u["delta"] and u["sync"] for u in self.users.values())
-        ):
-            patch = {**data, **difference(self.previous, data["world"])}
+        world = data["world"]
+        keyframe = self.sent % 40 == 0
+        urgent = keyframe or self.previous is None
+        if self.stride > 1:
+            members = frozenset(roster.ids)
+            urgent = (
+                urgent
+                or members != self.members
+                or any(
+                    self.previous.get(key) != world.get(key)
+                    for key in ("state", "won", "hidden", "objective", "travel", "cells")
+                )
+            )
+            self.members = members
         self.sent += 1
-        self.previous = data["world"]
+        self.previous = world
         views = {}
+        patches = {}
         for k, user in list(self.users.items()):
             if not user["joined"] or k not in roster.visible:
                 continue
             queue = user["outbox"]
-            use_patch = bool(patch and user["delta"] and user["sync"])
+            if self.stride > 1:
+                block = roster.blocks[roster.index[k]]
+                ack = struct.unpack_from("<I", block, 12)[0]
+                prompt = roster.labels[struct.unpack_from("<H", block, len(block) - 2)[0]]
+                if (
+                    not urgent
+                    and user["sync"]
+                    and user.get("ack") == ack
+                    and user.get("prompt") == prompt
+                    and self.sent - user["last_send"] < self.stride
+                ):
+                    self.idle_skipped += 1
+                    continue
+                user.update(ack=ack, prompt=prompt, last_send=self.sent)
+            # Connections may skip different frames. Diff against the last
+            # snapshot enqueued for this connection, retaining one shared
+            # reference per base instead of copying the world per recipient.
+            previous = user.get("basis")
+            use_patch = not keyframe and user["delta"] and user["sync"] and previous is not None
             if queue.full():
                 # Never stall simulation for a slow reader. A skipped delta invalidates the chain.
                 while not queue.empty():
@@ -108,21 +137,29 @@ class Publisher:
                 use_patch = False
                 self.coalesced += 1
             ids = roster.visible[k]
-            packet = patch if use_patch else data
+            basis = previous["frame"] if use_patch else None
+            if use_patch and basis not in patches:
+                patches[basis] = {**data, **difference(previous, world)}
+            packet = patches[basis] if use_patch else data
             if user["grid"]:
                 payload = roster.encode(packet, ids, use_patch)
             else:
-                key = (ids, use_patch, user["packed"])
+                key = (ids, basis, user["packed"])
                 if key not in views:
                     text = encode({**packet, "players": roster.players(ids)})
                     views[key] = zlib.compress(text.encode("utf8"), 1) if user["packed"] else text
                 payload = views[key]
             queue.put_nowait(payload)
             user["sync"] = True
+            user["basis"] = world if user["delta"] else None
 
     def stats(self):
         return dict(
-            clients=len(self.users), coalesced=self.coalesced, packets=self.packets, bytes=self.volume
+            clients=len(self.users),
+            coalesced=self.coalesced,
+            packets=self.packets,
+            bytes=self.volume,
+            idle_skipped=self.idle_skipped,
         )
 
     async def write_socket(self, user):
@@ -145,7 +182,8 @@ class Front:
         self.limit = cfg["players"]
         self.hub = hub
         self.shards = cfg["shards"]
-        self.views = [Publisher() for _ in range(self.shards)]
+        stride = cfg.get("hz", 20) // cfg["idle_hz"] if cfg.get("idle_hz") else 1
+        self.views = [Publisher(stride) for _ in range(self.shards)]
         self.allowed = set(json.loads((self.root / "manifest.json").read_text(encoding="utf8"))["sha256"])
         self.bindings = json.loads((self.root / "game.json").read_text(encoding="utf8")).get("bindings", {})
 
@@ -247,6 +285,7 @@ class Front:
         if u:
             u["shard"] = target
             u["sync"] = False
+            u.pop("basis", None)
             # The first destination snapshot is always complete. A delta in
             # the old world cannot serve as its base even at the same frame.
             while not u["outbox"].empty():
@@ -260,7 +299,10 @@ class Front:
 
     def forward(self, index, doc, raw, count, filtered):
         view = self.views[index]
-        view.publish(doc, replication.Roster(doc, raw, count, False, filtered))
+        if view.users:
+            view.publish(doc, replication.Roster(doc, raw, count, False, filtered, view.users))
+        else:
+            view.previous = None
         return view.stats()
 
     async def native(self, req):

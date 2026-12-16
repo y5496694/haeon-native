@@ -1,0 +1,580 @@
+{
+  "format": 1,
+  "title": "HARBOR / 물길 마을",
+  "world": {
+    "spawn": [
+      2,
+      8.5,
+      0
+    ],
+    "gravity": 23,
+    "jump": 10,
+    "speed": 6
+  },
+  "hud": {
+    "chapter": "H A R B O R     /     02",
+    "objective": "빛 조각 3개를 모아 동쪽 문에서 E",
+    "reticle": false,
+    "compass": false,
+    "help": "WASD   이동     E   문 열기",
+    "counter": "gems",
+    "count": 3,
+    "ending": "HOME   /   03"
+  },
+  "entities": {},
+  "state": {
+    "gems": 0
+  },
+  "rules": {
+    "gem": {
+      "on": "collect",
+      "actions": [
+        {
+          "op": "add",
+          "key": "gems",
+          "value": 1
+        }
+      ]
+    },
+    "home": {
+      "on": "finish",
+      "when": {
+        "gems": 3
+      },
+      "actions": [
+        {
+          "op": "win"
+        }
+      ]
+    },
+    "safe": {
+      "on": "respawn",
+      "actions": [
+        {
+          "op": "message",
+          "text": "다시 도전",
+          "seconds": 1
+        }
+      ]
+    }
+  },
+  "plane": {
+    "mode": "topdown",
+    "size": [
+      32,
+      18
+    ],
+    "ppu": 16,
+    "hero": "fox",
+    "walk": "walk",
+    "air": "air",
+    "body": [
+      1,
+      1.1
+    ],
+    "palette": {
+      "A": "#172139",
+      "B": "#2B3862",
+      "C": "#44598B",
+      "D": "#6C8ABC",
+      "E": "#98C4D6",
+      "F": "#C6F0ED",
+      "G": "#FFF5CD",
+      "H": "#FFD663",
+      "I": "#FF8B4C",
+      "J": "#D44F4F",
+      "K": "#7D3B60",
+      "L": "#432E50",
+      "M": "#245765",
+      "N": "#338081",
+      "O": "#49B59B",
+      "P": "#8DDB83",
+      "Q": "#E3FA95",
+      "R": "#FFFCF3",
+      "S": "#734254",
+      "T": "#B65D5D",
+      "U": "#F39572",
+      "V": "#624B7B",
+      "W": "#EBBD99",
+      "X": "#F8B58C",
+      "Y": "#C48694",
+      "Z": "#AA7296"
+    },
+    "sky": "#634F9C",
+    "horizon": "#FFB884",
+    "map": [
+      "BBBBBBBBBBWWBBBBBBBBWWBBBBBBBBBB",
+      "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BRRRRRRRRRDDRRRRRRRRDDRRRRRRRRRB",
+      "BRRRRRRRRRDDRRRRRRRRDDRRRRRRRRRB",
+      "BRRRRRRRRRDDRRRRRRRRDDRRRRRRRRRB",
+      "BRRRRRRRRRDDRRRRRRRRDDRRRRRRRRRB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "BCCCRRCCCCWWCCRRCCCCWWCCRRCCCCCB",
+      "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+      "BBBBBBBBBBWWBBBBBBBBWWBBBBBBBBBB"
+    ],
+    "tiles": {
+      "W": {
+        "sprite": "canal",
+        "kind": "solid"
+      },
+      "B": {
+        "sprite": "mason",
+        "kind": "solid"
+      },
+      "C": {
+        "sprite": "grass",
+        "kind": "decor"
+      },
+      "D": {
+        "sprite": "dock",
+        "kind": "decor"
+      },
+      "R": {
+        "sprite": "path",
+        "kind": "decor"
+      }
+    },
+    "actors": {
+      "house0": {
+        "sprite": "roof",
+        "at": [
+          4,
+          11.2
+        ],
+        "size": [
+          5,
+          4.6
+        ],
+        "solid": true
+      },
+      "spark0": {
+        "sprite": "coin",
+        "at": [
+          7,
+          8.5
+        ],
+        "size": [
+          0.9,
+          1
+        ],
+        "shift": [
+          0,
+          0.18
+        ],
+        "period": 80,
+        "event": "collect",
+        "once": true
+      },
+      "tree00": {
+        "sprite": "tree",
+        "at": [
+          4,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "tree01": {
+        "sprite": "tree",
+        "at": [
+          7,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "house1": {
+        "sprite": "roof",
+        "at": [
+          15,
+          11.2
+        ],
+        "size": [
+          5,
+          4.6
+        ],
+        "solid": true
+      },
+      "spark1": {
+        "sprite": "coin",
+        "at": [
+          18,
+          8.5
+        ],
+        "size": [
+          0.9,
+          1
+        ],
+        "shift": [
+          0,
+          0.18
+        ],
+        "period": 80,
+        "event": "collect",
+        "once": true
+      },
+      "tree10": {
+        "sprite": "tree",
+        "at": [
+          15,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "tree11": {
+        "sprite": "tree",
+        "at": [
+          18,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "house2": {
+        "sprite": "roof",
+        "at": [
+          26,
+          11.2
+        ],
+        "size": [
+          5,
+          4.6
+        ],
+        "solid": true
+      },
+      "spark2": {
+        "sprite": "coin",
+        "at": [
+          29,
+          8.5
+        ],
+        "size": [
+          0.9,
+          1
+        ],
+        "shift": [
+          0,
+          0.18
+        ],
+        "period": 80,
+        "event": "collect",
+        "once": true
+      },
+      "tree20": {
+        "sprite": "tree",
+        "at": [
+          26,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "tree21": {
+        "sprite": "tree",
+        "at": [
+          29,
+          3
+        ],
+        "size": [
+          3.6,
+          4.4
+        ],
+        "solid": true
+      },
+      "gate": {
+        "sprite": "gate",
+        "at": [
+          30.3,
+          8
+        ],
+        "size": [
+          1.26,
+          2.4
+        ],
+        "event": "finish",
+        "use": true
+      }
+    },
+    "sprites": {
+      "fox": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "A.AJJJJJA...",
+            "RIIBBBBBIA..",
+            ".IIIIBBBA...",
+            "..AA..AA....",
+            "..II..II...."
+          ],
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "..AJJJJJA...",
+            "A.ABBBBBIA..",
+            "RIIIBBBBA...",
+            ".IAA..AA....",
+            "..II..II...."
+          ]
+        ],
+        "ticks": 20
+      },
+      "walk": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            ".JJJJJJJA...",
+            "RRIBBBBBII..",
+            ".IIIBBBAA...",
+            "..AA..A.I...",
+            ".II...I....."
+          ],
+          [
+            "............",
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "..JJJJJJA...",
+            "RIIIBBBIA...",
+            ".IIAA..A....",
+            "...II..II..."
+          ]
+        ],
+        "ticks": 6
+      },
+      "air": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "JJJJJJJJIA..",
+            "...BBBBBII..",
+            "RIIBBBBAA...",
+            ".IIIA...II..",
+            "...II......."
+          ]
+        ],
+        "ticks": 8
+      },
+      "coin": {
+        "frames": [
+          [
+            "...G....",
+            "..GRH...",
+            ".GRRHH..",
+            "GRRRRHI.",
+            ".GHHII..",
+            "..HII...",
+            "...I....",
+            "........"
+          ],
+          [
+            "........",
+            "...G....",
+            "..GRH...",
+            ".GRRHI..",
+            "..GHI...",
+            "...I....",
+            "........",
+            "........"
+          ]
+        ],
+        "ticks": 8
+      },
+      "gate": {
+        "frames": [
+          [
+            "....H....",
+            "...HHH...",
+            "..JJJJJ..",
+            ".KIIIIIJ.",
+            "SSJJJJJJS",
+            ".SAQQQAS.",
+            ".SAOOOAS.",
+            ".SANNNAS.",
+            ".SAAMMAS.",
+            ".SAAAMAS.",
+            ".SAAAAAS.",
+            "SSSSSSSSS"
+          ]
+        ],
+        "ticks": 8
+      },
+      "tree": {
+        "frames": [
+          [
+            ".....OOO.....",
+            "...PPOOOP....",
+            "..PPPOOOON...",
+            ".OPOOOOONNN..",
+            ".POONNNNNNM..",
+            "OOOOONNMNMNM.",
+            ".OOONONMMNMM.",
+            "..NNMMSSMNM..",
+            "....SLSL.S...",
+            ".....SLSL....",
+            ".....SLL.....",
+            ".....SLS.....",
+            "....SSLLS....",
+            "...SSLLLSS..."
+          ]
+        ],
+        "ticks": 8
+      },
+      "canal": {
+        "frames": [
+          [
+            "CCCDCCCC",
+            "CDCCCCCC",
+            "CCCCCCCC",
+            "CCCCCCDD",
+            "DCCCCCCC",
+            "CCCCCCBC",
+            "CCBCCCCC",
+            "CCCCCCCC"
+          ],
+          [
+            "CCCCCCCC",
+            "CCCCDDCC",
+            "CCDCCCCC",
+            "CCCCCCCC",
+            "DDDCCCCC",
+            "CCCCCCCC",
+            "CCBBCBCC",
+            "BCCCCCCC"
+          ]
+        ],
+        "ticks": 30
+      },
+      "mason": {
+        "frames": [
+          [
+            "EFFFFFFD",
+            "CDEEEEDB",
+            "CDDDDDCB",
+            "CDDDDDCB",
+            "CDDDDDCB",
+            "CCCCCCCB",
+            "BBBBBBBB",
+            "AAAAAAAA"
+          ]
+        ],
+        "ticks": 8
+      },
+      "path": {
+        "frames": [
+          [
+            "WWWWWWWW",
+            "WWWWWWWW",
+            "WUWWWWWW",
+            "WWWWWWWW",
+            "WWWWWWWW",
+            "WWWWWUWW",
+            "WWWWWWWW",
+            "WWWWWWWW"
+          ]
+        ],
+        "ticks": 8
+      },
+      "grass": {
+        "frames": [
+          [
+            "POPOPPPO",
+            "POPOOPOP",
+            "OPOOOOOP",
+            "OOOOPOPO",
+            "POPPOOOO",
+            "POPOOOPO",
+            "OOOOOOPO",
+            "OOPOPOOO"
+          ]
+        ],
+        "ticks": 8
+      },
+      "dock": {
+        "frames": [
+          [
+            "SLLSLLSL",
+            "UUUUUUUU",
+            "SSSSSSSS",
+            "LLLLLLLL",
+            "UUUUUUUU",
+            "SSSSSSSS",
+            "SSSSSSSS",
+            "LLLLLLLL"
+          ]
+        ],
+        "ticks": 8
+      },
+      "roof": {
+        "frames": [
+          [
+            ".....H.....",
+            "....JJJ....",
+            "...JIIIJ...",
+            "..JIIIIIJ..",
+            ".JJJJJJJJJ.",
+            "JKKKKKKKKKJ",
+            ".SGGSGGGGS.",
+            ".SDDSGHHGS.",
+            ".SGGSGBBGS.",
+            ".SUUSGBBGS.",
+            ".SSSSSBBSS."
+          ]
+        ],
+        "ticks": 8
+      }
+    }
+  }
+}

@@ -62,6 +62,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_roaming.py build/FoundryWeb --workers 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_playerpage.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_standby.py build/FoundryWeb --workers 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/party.py build/FoundryWeb --clients 16 --workers 2 --mirror

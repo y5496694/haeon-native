@@ -98,6 +98,10 @@ class Replicas(unittest.TestCase):
             2,
             "--clients",
             12,
+            "--idle-hz",
+            5,
+            "--body-precision",
+            3,
             "--rounds",
             12,
             "--roaming",
@@ -109,6 +113,7 @@ class Replicas(unittest.TestCase):
             1,
             "--reconnect",
         )
+        self.assertEqual(check["storage"]["profile_format"], "pages")
         self.assertEqual(check["coordinator"]["resumed"], 12)
         self.assertEqual(check["coordinator"]["exit_code"], 87)
         self.assertGreater(check["coordinator"]["deduplicated"], 0)
@@ -232,6 +237,7 @@ class Replicas(unittest.TestCase):
         try:
             self.assertTrue(srv["mirrored"])
             self.assertEqual(srv["durability"], "wal")
+            self.assertEqual(srv["profile_format"], "pages")
 
             async def run():
                 url = srv["url"]
@@ -327,6 +333,8 @@ class Replicas(unittest.TestCase):
     def test_reject_unsafe_config(self):
         args = ("serve", self.game, "--players", 2)
         self.assertIn("requires", reject(*args, "--mirror", self.b))
+        self.assertIn("divisor", reject(*args, "--idle-hz", 7))
+        self.assertIn("mirror", reject(*args, "--store", self.a, "--profile-format", "pages"))
         self.assertIn("independent", reject(*args, "--store", self.a, "--mirror", self.a))
         self.assertIn("outside", reject(*args, "--store", self.a, "--mirror", self.game / "internal.db"))
         self.assertIn("failover", reject("loadtest", self.game, "--failover-round", 1))

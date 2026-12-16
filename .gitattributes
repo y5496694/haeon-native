@@ -3,4 +3,5 @@
 *.wav binary
 *.png binary
 *.glb binary
+*.blend binary
 *.hvg binary

@@ -74,6 +74,86 @@ class Engine(unittest.TestCase):
         self.assertEqual(res.returncode, 2 if fail else 0, out)
         return out
 
+    def template(self, name):
+        self.root = self.base / name
+        self.cli("init", "--template", name)
+
+    def media(self, *ops, fail=False, extra=()):
+        return self.cli("simulate", *extra, "--ops", "-", doc=ops, fail=fail)
+
+    def test_sprite_quests(self):
+        for template in ("glade", "harbor"):
+            self.template(template)
+            report = self.cli("simulate", "--ops", "@" + str(self.root / "route.json"))
+            self.assertTrue(report["snapshot"]["won"])
+            self.assertEqual(report["snapshot"]["state"]["gems"], 3)
+
+    def test_tile_edits_persist(self):
+        self.template("glade")
+        dst = self.base / "save.json"
+        grid = self.media(
+            dict(op="actor2d", actor="spark0", visible=False, at=[8, 2]),
+            dict(op="tile2d", col=11, row=16, tile="."),
+            extra=("--save", dst),
+        )
+        report = self.media(dict(op="step", frames=108, move=[1, 0]), extra=("--load", dst))
+        for field in ("actors", "tiles"):
+            self.assertEqual(grid["snapshot"]["plane"][field], report["snapshot"]["plane"][field])
+        self.assertFalse(report["snapshot"]["plane"]["flip"])
+        self.assertGreater(report["snapshot"]["at"][0], 12)
+        self.assertEqual(report["snapshot"]["state"]["gems"], 0)
+        self.media(dict(op="tile2d", col=999, row=0, tile="."), fail=True)
+        self.media(dict(op="actor2d", actor="spark0", sprite="missing"), fail=True)
+
+    def test_sprite_surface(self):
+        self.template("harbor")
+        dest = self.base / "pixel.png"
+        out = self.cli("capture", "--driver", "warp", "--size", "480x270", "--out", dest)
+        self.assertEqual(out["metrics"]["renderer"], "Haeon sprites")
+        self.assertGreater(dest.stat().st_size, 2000)
+        self.cli("patch", "-", doc=[dict(op="replace", path="/plane/map/0", value="X")], fail=True)
+
+    def test_cinematic_cut_restore_and_seek(self):
+        self.template("pulse")
+        dst = self.base / "camera.json"
+        s = self.media(dict(op="step", frames=55), extra=("--save", dst))
+        self.assertEqual(s["view"]["time"], 55)
+        self.assertLess(s["view"]["eye"][0], 0)
+        resumed = self.media(dict(op="step"), extra=("--load", dst))
+        self.assertGreater(resumed["view"]["eye"][0], 6)
+        self.assertEqual(resumed["view"], self.media(dict(op="step", frames=56))["view"])
+        jumped = self.media(dict(op="sequence", name="opening", time=127, silent=True))
+        self.assertFalse(any(e["rule"] == "signal" for e in jumped["events"]))
+        self.assertEqual(self.media(dict(op="step", frames=217))["view"]["sequence"], "")
+        self.assertEqual(self.media(dict(op="step", use=True))["view"]["sequence"], "")
+        self.media(dict(op="sequence", name="opening", time=9999), fail=True)
+        self.cli(
+            "patch",
+            "-",
+            doc=[dict(op="replace", path="/sequences/opening/keys/0/time", value=31)],
+            fail=True,
+        )
+
+    def test_optical_score_and_timeout(self):
+        self.template("pulse")
+        route = json.loads((self.root / "route.json").read_text(encoding="utf8"))
+        result = self.media(*route, dict(op="step", frames=3700))
+        self.assertEqual(result["snapshot"]["state"]["score"], 500)
+        self.assertTrue(result["snapshot"]["won"])
+        self.assertEqual(result["snapshot"]["state"]["seconds"], 0)
+
+    def test_blender_manifest_and_toon(self):
+        self.template("pulse")
+        manifest = self.root / "art/blender.json"
+        self.assertTrue((manifest.parent / "Pulse.blend").is_file())
+        manifest.write_text(json.dumps(dict(item=dict(source="../scene.blend"))))
+        self.cli("blender", fail=True)
+        self.cli("patch", "@" + str(HOME / "examples/toon-dusk.patch.json"))
+        report = self.cli(
+            "capture", "--size", "384x216", "--driver", "warp", "--out", self.base / "ink.png"
+        )
+        self.assertTrue(report["metrics"]["toonOutline"])
+
     def add(self, fields):
         return self.cli(
             "patch", "-", doc=[dict(op="add", path="/" + k, value=v) for k, v in fields.items()]

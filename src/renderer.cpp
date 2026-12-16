@@ -37,12 +37,13 @@ struct Frame {
     F4 raySettings;
 };
 struct Surface {
-    F4 baseRough, params, shallowAccent, flags;
+    F4 baseRough, params, shallowAccent, flags, toon, shade, ink, rim;
 };
 struct Instance {
     F4 x, y, z;
 };
-static_assert(sizeof(Frame) == 1040 && sizeof(Surface) == 64 && sizeof(Instance) == 48 && sizeof(Vertex) == 32);
+static_assert(sizeof(Frame) == 1040 && sizeof(Surface) == 128 && sizeof(Instance) == 48 &&
+              sizeof(Vertex) == 32);
 } // namespace
 struct Renderer::Impl {
     ComPtr<ID3D11Device> device;
@@ -50,7 +51,8 @@ struct Renderer::Impl {
     ComPtr<IDXGISwapChain> swap;
     ComPtr<ID3D11VertexShader> mainVS, shadowVS, screenVS;
     ComPtr<ID3D11PixelShader> mainPS, skyPS, bloomPS, resolvePS;
-    ComPtr<ID3D11Buffer> frame, instances, pass[2];
+    ComPtr<ID3D11Buffer> frame, instances, pass[3];
+    bool hasInk = false;
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11SamplerState> linear, repeat, compare;
@@ -68,6 +70,7 @@ struct Renderer::Impl {
     ComPtr<ID3D11DepthStencilState> depthEqual;
     string adapter;
     Hud hud;
+    vector<uint32_t> flatHud;
     J info = J::obj();
     Rays rays;
     std::unique_ptr<GpuPath> transport;
@@ -185,7 +188,7 @@ struct Renderer::Impl {
         sd.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
         checkHr(device->CreateSamplerState(&sd, &compare), "PCF sampling");
         frame = buffer(sizeof(Frame), D3D11_BIND_CONSTANT_BUFFER);
-        for (UINT i = 0; i < 2; i++) {
+        for (UINT i = 0; i < 3; i++) {
             UINT cb[] = {i, 0, 0, 0};
             pass[i] = buffer(16, D3D11_BIND_CONSTANT_BUFFER, cb);
         }
@@ -264,7 +267,10 @@ struct Renderer::Impl {
         }
         if (surfaces.empty()) {
             loadMap(w, scene, w.settings().str("environment"));
+            hasInk = false;
+            auto& t = w.settings().at("toon");
             for (auto& m : scene.materials) {
+                if (m.style == 5 && t.num("outline", 1.3f) > 0) hasInk = true;
                 loadMap(w, scene, m.albedo);
                 loadMap(w, scene, m.normal);
                 loadMap(w, scene, m.orm);
@@ -272,7 +278,12 @@ struct Renderer::Impl {
                     {m.base, m.roughness},
                     {m.metal, m.emission, float(m.style), m.scale},
                     {m.shallow, m.accent},
-                    {float(!m.albedo.empty()), float(!m.normal.empty()), float(!m.orm.empty()), m.opacity}};
+                    {float(!m.albedo.empty()), float(!m.normal.empty()), float(!m.orm.empty()), m.opacity},
+                    {t.num("edge", .12f), t.num("softness", .055f), t.num("highlight", .23f),
+                     t.num("mix", .94f)},
+                    {color(t.str("shade", "#938bc4")), t.num("bounce", .14f)},
+                    {color(t.str("ink", "#251d37")), t.num("outline", 1.3f)},
+                    {color(t.str("rimColor", "#ffe0b0")), t.num("rim", .42f)}};
                 surfaces.push_back(buffer(sizeof(mat), D3D11_BIND_CONSTANT_BUFFER, &mat));
             }
         }
@@ -335,7 +346,11 @@ struct Renderer::Impl {
         D3D11_VIEWPORT vp{float(x), 0, float(w), float(h), 0, 1};
         ctx->RSSetViewports(1, &vp);
     }
-    void batches(const Scene& scene, bool cast, bool prepass = false) {
+    void batches(const Scene& scene, bool cast, bool prepass = false, bool outline = false) {
+        if (!cast) {
+            ctx->VSSetConstantBuffers(2, 1, pass[outline ? 2 : 0].GetAddressOf());
+            ctx->PSSetConstantBuffers(2, 1, pass[outline ? 2 : 0].GetAddressOf());
+        }
         ctx->IASetInputLayout(layout.Get());
         ctx->VSSetShader(cast ? shadowVS.Get() : mainVS.Get(), nullptr, 0);
         ctx->PSSetShader(cast || prepass ? nullptr : mainPS.Get(), nullptr, 0);
@@ -344,6 +359,7 @@ struct Renderer::Impl {
             if (cast && !d.shadow) continue;
             auto& mesh = meshes.at(d.mesh);
             auto& mat = scene.materials.at(d.material);
+            if (outline && mat.style != 5) continue;
             if (prepass && (!mat.albedo.empty() || mat.opacity < 1)) continue;
             ID3D11Buffer* streams[] = {mesh.vertices.Get(), instances.Get()};
             UINT sizes[] = {sizeof(Vertex), sizeof(Instance)}, offs[] = {0, 0};
@@ -370,6 +386,28 @@ struct Renderer::Impl {
         triangles++;
     }
     void render(const World& w, Scene& scene, bool show, bool measure) {
+        if (w.data.has("plane")) {
+            auto pixels = w.draw2(width, height, true);
+            if (auto fresh = hud.draw(w)) {
+                flatHud.resize(pixels.size());
+                std::memcpy(flatHud.data(), fresh, pixels.size() * 4);
+            }
+            if (w.hud && flatHud.size() == pixels.size())
+                for (size_t i = 0; i < pixels.size(); ++i) {
+                    auto cover = flatHud[i];
+                    auto inv = 255u - (cover >> 24);
+                    auto blend = [&](int b) {
+                        return std::min(255u, ((pixels[i] >> b) & 255u) * inv / 255 + ((cover >> b) & 255u))
+                               << b;
+                    };
+                    pixels[i] = 0xff000000u | blend(0) | blend(8) | blend(16);
+                }
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ctx->UpdateSubresource(output.texture.Get(), 0, nullptr, pixels.data(), width * 4, 0);
+            if (show && swap) checkHr(swap->Present(1, 0), "Present");
+            info = J{{"renderer", "Haeon sprites"}, {"sprites", w.sprites2.size()}};
+            return;
+        }
         bool rt = w.settings().yes("raytrace");
         scene.collect(w, float(width) / height, rt, height);
         string backend = rt ? w.settings().str("rayBackend", "d3d11") : "off";
@@ -437,6 +475,7 @@ struct Renderer::Impl {
             ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), depth.depth.Get());
             ctx->PSSetShaderResources(0, 1, shadow.srv.GetAddressOf());
             batches(scene, false);
+            if (hasInk) batches(scene, false, false, true);
             ctx->OMSetDepthStencilState(nullptr, 0);
         }
         ctx->OMSetRenderTargets(1, glow.color.GetAddressOf(), nullptr);
@@ -461,6 +500,7 @@ struct Renderer::Impl {
                  {"height", height},
                  {"internal_width", rw},
                  {"internal_height", rh},
+                 {"toonOutline", hasInk && !fullPath},
                  {"draw_calls", calls},
                  {"triangles", triangles},
                  {"instances", fullPath ? scene.instanceCount : packed.size()},

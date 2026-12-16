@@ -1,0 +1,19 @@
+[
+  {
+    "op": "add",
+    "path": "/world/toon",
+    "value": {
+      "scope": "models",
+      "shade": "#8875ba",
+      "rimColor": "#ffd5a0",
+      "ink": "#2d1837",
+      "rim": 0.63,
+      "softness": 0.045,
+      "edge": 0.08,
+      "bounce": 0.22,
+      "outline": 1.9,
+      "mix": 0.96,
+      "highlight": 0.26
+    }
+  }
+]

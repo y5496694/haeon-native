@@ -1,0 +1,1062 @@
+{
+  "format": 1,
+  "title": "GLADE / 노을 숲",
+  "world": {
+    "spawn": [
+      2,
+      1,
+      0
+    ],
+    "gravity": 23,
+    "jump": 12.8,
+    "speed": 6
+  },
+  "hud": {
+    "chapter": "G L A D E     /     01",
+    "objective": "가시를 뛰어넘고 빛 조각 3개 모으기",
+    "reticle": false,
+    "compass": false,
+    "help": "A D   이동     SPACE   점프",
+    "counter": "gems",
+    "count": 3,
+    "ending": "HOME   /   03"
+  },
+  "entities": {},
+  "state": {
+    "gems": 0
+  },
+  "rules": {
+    "gem": {
+      "on": "collect",
+      "actions": [
+        {
+          "op": "add",
+          "key": "gems",
+          "value": 1
+        }
+      ]
+    },
+    "home": {
+      "on": "finish",
+      "when": {
+        "gems": 3
+      },
+      "actions": [
+        {
+          "op": "win"
+        }
+      ]
+    },
+    "safe": {
+      "on": "respawn",
+      "actions": [
+        {
+          "op": "message",
+          "text": "다시 도전",
+          "seconds": 1
+        }
+      ]
+    }
+  },
+  "plane": {
+    "mode": "platform",
+    "size": [
+      32,
+      18
+    ],
+    "ppu": 16,
+    "hero": "fox",
+    "walk": "walk",
+    "air": "air",
+    "body": [
+      1,
+      1.1
+    ],
+    "palette": {
+      "A": "#172139",
+      "B": "#2B3862",
+      "C": "#44598B",
+      "D": "#6C8ABC",
+      "E": "#98C4D6",
+      "F": "#C6F0ED",
+      "G": "#FFF5CD",
+      "H": "#FFD663",
+      "I": "#FF8B4C",
+      "J": "#D44F4F",
+      "K": "#7D3B60",
+      "L": "#432E50",
+      "M": "#245765",
+      "N": "#338081",
+      "O": "#49B59B",
+      "P": "#8DDB83",
+      "Q": "#E3FA95",
+      "R": "#FFFCF3",
+      "S": "#734254",
+      "T": "#B65D5D",
+      "U": "#F39572",
+      "V": "#624B7B",
+      "W": "#EBBD99",
+      "X": "#F8B58C",
+      "Y": "#C48694",
+      "Z": "#AA7296"
+    },
+    "sky": "#634F9C",
+    "horizon": "#FFB884",
+    "map": [
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "....BBBBB.......BBBBB.......BBBBB.......BBBBB...",
+      "................................................",
+      "................................................",
+      "...........H.............H.........H............",
+      "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"
+    ],
+    "tiles": {
+      "S": {
+        "sprite": "soil",
+        "kind": "solid"
+      },
+      "B": {
+        "sprite": "ledge",
+        "kind": "platform"
+      },
+      "H": {
+        "sprite": "spikes",
+        "kind": "hazard"
+      }
+    },
+    "actors": {
+      "grove4": {
+        "sprite": "tree",
+        "at": [
+          6,
+          4
+        ],
+        "size": [
+          4,
+          5
+        ],
+        "layer": -1
+      },
+      "grove16": {
+        "sprite": "tree",
+        "at": [
+          18,
+          4
+        ],
+        "size": [
+          4,
+          5
+        ],
+        "layer": -1
+      },
+      "grove28": {
+        "sprite": "tree",
+        "at": [
+          30,
+          4
+        ],
+        "size": [
+          4,
+          5
+        ],
+        "layer": -1
+      },
+      "grove40": {
+        "sprite": "tree",
+        "at": [
+          42,
+          4
+        ],
+        "size": [
+          4,
+          5
+        ],
+        "layer": -1
+      },
+      "sol": {
+        "sprite": "sun",
+        "at": [
+          22,
+          7.5
+        ],
+        "size": [
+          6.3,
+          6.3
+        ],
+        "layer": -8,
+        "parallax": 0.05
+      },
+      "cloud0": {
+        "sprite": "cloud",
+        "at": [
+          0,
+          10.0
+        ],
+        "size": [
+          7,
+          1.35
+        ],
+        "layer": -7,
+        "parallax": 0.12,
+        "shift": [
+          0.7,
+          0
+        ],
+        "period": 450
+      },
+      "cloud1": {
+        "sprite": "cloud",
+        "at": [
+          9,
+          11.9
+        ],
+        "size": [
+          7,
+          1.35
+        ],
+        "layer": -7,
+        "parallax": 0.12,
+        "shift": [
+          0.7,
+          0
+        ],
+        "period": 450
+      },
+      "cloud2": {
+        "sprite": "cloud",
+        "at": [
+          18,
+          13.8
+        ],
+        "size": [
+          7,
+          1.35
+        ],
+        "layer": -7,
+        "parallax": 0.12,
+        "shift": [
+          0.7,
+          0
+        ],
+        "period": 450
+      },
+      "cloud3": {
+        "sprite": "cloud",
+        "at": [
+          27,
+          10.0
+        ],
+        "size": [
+          7,
+          1.35
+        ],
+        "layer": -7,
+        "parallax": 0.12,
+        "shift": [
+          0.7,
+          0
+        ],
+        "period": 450
+      },
+      "cloud4": {
+        "sprite": "cloud",
+        "at": [
+          36,
+          11.9
+        ],
+        "size": [
+          7,
+          1.35
+        ],
+        "layer": -7,
+        "parallax": 0.12,
+        "shift": [
+          0.7,
+          0
+        ],
+        "period": 450
+      },
+      "peaks": {
+        "sprite": "peaks",
+        "at": [
+          13,
+          0
+        ],
+        "size": [
+          26,
+          12
+        ],
+        "layer": -6,
+        "parallax": 0.14,
+        "repeat": true
+      },
+      "hills": {
+        "sprite": "hills",
+        "at": [
+          13,
+          0
+        ],
+        "size": [
+          26,
+          10
+        ],
+        "layer": -5,
+        "parallax": 0.37,
+        "repeat": true
+      },
+      "pines": {
+        "sprite": "pines",
+        "at": [
+          13,
+          0
+        ],
+        "size": [
+          26,
+          8
+        ],
+        "layer": -4,
+        "parallax": 0.6000000000000001,
+        "repeat": true
+      },
+      "grass0": {
+        "sprite": "flora",
+        "at": [
+          0,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass1": {
+        "sprite": "flora",
+        "at": [
+          2,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass2": {
+        "sprite": "flora",
+        "at": [
+          4,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass3": {
+        "sprite": "flora",
+        "at": [
+          6,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass4": {
+        "sprite": "flora",
+        "at": [
+          8,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass5": {
+        "sprite": "flora",
+        "at": [
+          10,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass6": {
+        "sprite": "flora",
+        "at": [
+          12,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass7": {
+        "sprite": "flora",
+        "at": [
+          14,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass8": {
+        "sprite": "flora",
+        "at": [
+          16,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass9": {
+        "sprite": "flora",
+        "at": [
+          18,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass10": {
+        "sprite": "flora",
+        "at": [
+          20,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass11": {
+        "sprite": "flora",
+        "at": [
+          22,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass12": {
+        "sprite": "flora",
+        "at": [
+          24,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass13": {
+        "sprite": "flora",
+        "at": [
+          26,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass14": {
+        "sprite": "flora",
+        "at": [
+          28,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass15": {
+        "sprite": "flora",
+        "at": [
+          30,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass16": {
+        "sprite": "flora",
+        "at": [
+          32,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass17": {
+        "sprite": "flora",
+        "at": [
+          34,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass18": {
+        "sprite": "flora",
+        "at": [
+          36,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass19": {
+        "sprite": "flora",
+        "at": [
+          38,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass20": {
+        "sprite": "flora",
+        "at": [
+          40,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass21": {
+        "sprite": "flora",
+        "at": [
+          42,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass22": {
+        "sprite": "flora",
+        "at": [
+          44,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "grass23": {
+        "sprite": "flora",
+        "at": [
+          46,
+          1
+        ],
+        "size": [
+          1.8,
+          1.3
+        ],
+        "layer": -1
+      },
+      "spark0": {
+        "sprite": "coin",
+        "at": [
+          9,
+          1.3
+        ],
+        "size": [
+          0.94,
+          1
+        ],
+        "shift": [
+          0,
+          0.16
+        ],
+        "period": 74,
+        "once": true,
+        "event": "collect"
+      },
+      "spark1": {
+        "sprite": "coin",
+        "at": [
+          21,
+          1.3
+        ],
+        "size": [
+          0.94,
+          1
+        ],
+        "shift": [
+          0,
+          0.16
+        ],
+        "period": 74,
+        "once": true,
+        "event": "collect"
+      },
+      "spark2": {
+        "sprite": "coin",
+        "at": [
+          32,
+          1.3
+        ],
+        "size": [
+          0.94,
+          1
+        ],
+        "shift": [
+          0,
+          0.16
+        ],
+        "period": 74,
+        "once": true,
+        "event": "collect"
+      },
+      "door": {
+        "sprite": "gate",
+        "at": [
+          45,
+          1
+        ],
+        "size": [
+          2.75,
+          3.7
+        ],
+        "event": "finish"
+      }
+    },
+    "sprites": {
+      "fox": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "A.AJJJJJA...",
+            "RIIBBBBBIA..",
+            ".IIIIBBBA...",
+            "..AA..AA....",
+            "..II..II...."
+          ],
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "..AJJJJJA...",
+            "A.ABBBBBIA..",
+            "RIIIBBBBA...",
+            ".IAA..AA....",
+            "..II..II...."
+          ]
+        ],
+        "ticks": 20
+      },
+      "walk": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            ".JJJJJJJA...",
+            "RRIBBBBBII..",
+            ".IIIBBBAA...",
+            "..AA..A.I...",
+            ".II...I....."
+          ],
+          [
+            "............",
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "..JJJJJJA...",
+            "RIIIBBBIA...",
+            ".IIAA..A....",
+            "...II..II..."
+          ]
+        ],
+        "ticks": 6
+      },
+      "air": {
+        "frames": [
+          [
+            "..A.....A...",
+            "..IA...IA...",
+            "..GIA.AGI...",
+            "..IIIIIII...",
+            ".AIIIIRAI...",
+            ".AIIIIRRRA..",
+            "..AJJRRRJ...",
+            "JJJJJJJJIA..",
+            "...BBBBBII..",
+            "RIIBBBBAA...",
+            ".IIIA...II..",
+            "...II......."
+          ]
+        ],
+        "ticks": 8
+      },
+      "soil": {
+        "frames": [
+          [
+            "QPQQPPQP",
+            "POPPPOPO",
+            "NOOPONON",
+            "MNNMNMNM",
+            "SSMMSLSS",
+            "LSSLSSLL",
+            "LLSSLLLS",
+            "LLLLLLLL"
+          ]
+        ],
+        "ticks": 8
+      },
+      "ledge": {
+        "frames": [
+          [
+            "QQQPPPQP",
+            "OPOOOPPO",
+            "NMNNMMMN",
+            ".LLLMLL.",
+            "..S..S..",
+            "..L.....",
+            "........",
+            "........"
+          ]
+        ],
+        "ticks": 8
+      },
+      "coin": {
+        "frames": [
+          [
+            "...G....",
+            "..GRH...",
+            ".GRRHH..",
+            "GRRRRHI.",
+            ".GHHII..",
+            "..HII...",
+            "...I....",
+            "........"
+          ],
+          [
+            "........",
+            "...G....",
+            "..GRH...",
+            ".GRRHI..",
+            "..GHI...",
+            "...I....",
+            "........",
+            "........"
+          ]
+        ],
+        "ticks": 8
+      },
+      "spikes": {
+        "frames": [
+          [
+            "........",
+            "..J...J.",
+            "..U..UJ.",
+            ".UJ..UJ.",
+            ".JJ..JJ.",
+            "JJJ.JJJJ",
+            "KKKKKKKK",
+            "LLLLLLLL"
+          ]
+        ],
+        "ticks": 8
+      },
+      "gate": {
+        "frames": [
+          [
+            "....H....",
+            "...HHH...",
+            "..JJJJJ..",
+            ".KIIIIIJ.",
+            "SSJJJJJJS",
+            ".SAQQQAS.",
+            ".SAOOOAS.",
+            ".SANNNAS.",
+            ".SAAMMAS.",
+            ".SAAAMAS.",
+            ".SAAAAAS.",
+            "SSSSSSSSS"
+          ]
+        ],
+        "ticks": 8
+      },
+      "cloud": {
+        "frames": [
+          [
+            "......GGGG........",
+            "....GGGGGGG.......",
+            "...GGGGGGGGGGGG...",
+            ".GGGGGGGGGGGGGGG..",
+            "WWWWWWWWWWWWWWWWWW",
+            "...XXXXXXXXXX....."
+          ]
+        ],
+        "ticks": 8
+      },
+      "sun": {
+        "frames": [
+          [
+            ".........GGGGGG.........",
+            "......GGGGGGGGGGGG......",
+            ".....GGGGGGGGGGGGGG.....",
+            "....GGGGGGGGGGGGGGGG....",
+            "...GGGGGGGGGGGGGGGGGG...",
+            "..GGGGGGGGGGGGGGGGGGGG..",
+            ".GGGGGGGGGGGGGGGGGGGGGG.",
+            ".GGGGGGGGGGGGGGGGGGGGGG.",
+            ".GGGGGGGGGGGGGGGGGGGGGG.",
+            "GGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGG",
+            "GGGGGGGGGGGGGGGGGGGGGGGG",
+            "HHHHHHHHHHHHHHHHHHHHHHHH",
+            "HHHHHHHHHHHHHHHHHHHHHHHH",
+            ".HHHHHHHHHHHHHHHHHHHHHH.",
+            ".HHHHHHHHHHHHHHHHHHHHHH.",
+            ".HHHHHHHHHHHHHHHHHHHHHH.",
+            "..HHHHHHHHHHHHHHHHHHHH..",
+            "...HHHHHHHHHHHHHHHHHH...",
+            "....HHHHHHHHHHHHHHHH....",
+            ".....HHHHHHHHHHHHHH.....",
+            "......HHHHHHHHHHHH......",
+            ".........HHHHHH........."
+          ]
+        ],
+        "ticks": 8
+      },
+      "peaks": {
+        "frames": [
+          [
+            "........................................................................................................................................",
+            "........................................................................................................................................",
+            ".......................................................................................................................X................",
+            ".....................................................................................X................................XXXX..............",
+            "...................................................................................XXXX.............................XXXYXXXXX...........",
+            ".................X..............................................................XXXXXYXXX..........................XXXZYYYXXXXXX........",
+            "............XXXXXXXXXXX......................................................XXXXXXZZYYXXXX......................XXXZZZYYYYYYXXXXXX.....",
+            "......XXXXXXXXXXXYXXXXXXXXXXX.............................................XXXXXXZZZZZYYYYXXX....................XXXZZZZYYYYYYYYYXXXXXX..",
+            "XXXXXXXXXXXXZZZZZYYYYYYXXXXXXXXXXXX....................................XXXXXXYZZZZZZZYYYYYYXXX................XXXZZZZZZYYYYYYYYYYZZXXXXX",
+            "XXXXXXYYYYZZZZZZZYYYYYYYYYYZZXXXXXXXXXX.............................XXXXXXYYYYZZZZZZZYYYYYYYXXXX.............XXXZZZZZZZYYYYYYYYYYZZZZZXX",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYXXXXXXXX....................XXXXXXXXYYYYYYYZZZZZZZYYYYYYYYYXXX..........XXXYYZZZZZZZYYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYXXXXXXXX..........XXXXXXXXXXXYYYYYYYYYYZZZZZZZYYYYYYYYYYZXXX.......XXXYYYZZZZZZZYYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYXXXXXXXXXXXXXXXXXXXXZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZXXXX...XXXYYYYYZZZZZZZYYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZXXXXXXXXXXYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZXXXXXXXYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZXXXYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZYYYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZYYYYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZYYYYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZZYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZZZZYZZZZZZZ",
+            "YYYYYYYYYYZZZZZZZZZZZZZYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYZZZZZZZZZZZZZZYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "YYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYYYYZZZZZZZZZZZZZZZZZZYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYYYYYZZZZZZZYYYYYYYYYYZZZZZZZYYYZZZZZZZZZZZZZZZZZZZZZZZYZZZZZZZYYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYZZZZZZZYYYYYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZYYZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+          ]
+        ],
+        "ticks": 8
+      },
+      "hills": {
+        "frames": [
+          [
+            "........................................................................................",
+            "........................................................................................",
+            "........................................................................................",
+            "........................................................................................",
+            "........................................................................................",
+            "...........ZZZZZZZZZZZZ.................................................................",
+            "..........ZZZZZZZZZZZZZ.................................................................",
+            "........ZZZVVVVVVVCCCCVZ....................Z...........................................",
+            "......ZZZZCVVVVVVVCCCCVZZ...................ZZZ.........................................",
+            "....ZZZZCCCVVVVVVVCCCCVVZ..................ZVZZZZZ......................................",
+            "..ZZZZVCCCCVVVVVVVCCCCVVVZ................ZZVVVZZZZZZ...................................",
+            "ZZZZVVVCCCCVVVVVVVCCCCVVVZZ..............ZZCVVVVVVZZZZZZ................................",
+            "ZZVVVVVCCCCVVVVVVVCCCCVVVVZ..............ZCCVVVVVVVCCZZZZ..............................Z",
+            "VVVVVVVCCCCVVVVVVVCCCCVVVVVZ............ZCCCVVVVVVVCCCCVZZ...........................ZZZ",
+            "VVVVVVVCCCCVVVVVVVCCCCVVVVVZZ..........ZZCCCVVVVVVVCCCCVVZZ........................ZZZZC",
+            "VVVVVVVCCCCVVVVVVVCCCCVVVVVVZ.........ZZCCCCVVVVVVVCCCCVVVZZ.....................ZZZZCCC",
+            "VVVVVVVCCCCVVVVVVVCCCCVVVVVVVZ.......ZZVCCCCVVVVVVVCCCCVVVVZZ..................ZZZZVCCCC",
+            "VVVVVVVCCCCVVVVVVVCCCCVVVVVVVZZ......ZVVCCCCVVVVVVVCCCCVVVVVZZ...............ZZZZVVVCCCC",
+            "VVVVVVVCCCCCCCCCCCCCCCCVVVVVVCZ.....ZVVVCCCCVVVVVVVCCCCVVVVVVZZ............ZZZZVVVVVCCCC",
+            "VVVVVVVCCCCCCCCCCCCCCCCVVVVVVCCZ...ZZVVVCCCCVVVVVVVCCCCVVVVVVVZZ........ZZZZZVVVVVVVCCCC",
+            "VVVVVVVCCCCCCCCCCCCCCCCCVVVVVCCZZ.ZZVVVVCCCCCVVVVVVCCCCVVVVVVVCZZ....ZZZZZZCCVVVVVVVCCCC",
+            "VVVVVVCCCCCCCCCCCCCCCCCCCVVVVCCCZZZVVVVVCCCCCCCVVVVCCCCVVVVVVVCCZZZZZZZZVCCCCVVVVVVVCCCC",
+            "VVVVCCCCCCCCCCCCCCCCCCCCCVVVVCCCCZVVVVVVCCCCCCCCCCVCCCCVVVVVVVCCCZZZZVVVVCCCCVVVVVVVCCCC",
+            "VVCCCCCCCCCCCCCCCCCCCCCCCCVVVCCCCVVVVVVVCCCCCCCCCCCCCCCVVVVVVVCCCCVVVVVVVCCCCVVVVVVVCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCVVCCCCVVVVVVVCCCCCCCCCCCCCCCCVVVVVVCCCCVVVVVVVCCCCVVVVVVVCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCVVCCCCVVVVVVVCCCCCCCCCCCCCCCCCVVVVVCCCCVVVVVVVCCCCVVVVVVVCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCVCCCCVVVVVVVCCCCCCCCCCCCCCCCCCVVVVCCCCVVVVVVVCCCCVVVVVVVCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVVVCCCCCCCCCCCCCCCCCCCCVVVCCCCVVVVVVVCCCCVVVVVVCCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVVCCCCCCCCCCCCCCCCCCCCCCVVCCCCVVVVVVVCCCCVVVVCCCCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVCCCCCCCCCCCCCCCCCCCCCCCCVCCCCVVVVVVVCCCCVVCCCCCCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVVVVCCCCCCCCCCCCCCC",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCVVVVVVVCCCCCCCCCCCCCCC"
+          ]
+        ],
+        "ticks": 8
+      },
+      "pines": {
+        "frames": [
+          [
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "........................................",
+            "................................M.......",
+            "................................M.......",
+            "..M.........M....M....M.........M.......",
+            "..M.........M....M....M.........M....M..",
+            "..M.........M....M....M.........M....M..",
+            "..M....M....M....M....M.........M....M..",
+            "..M....M....M....M....M....M...MMB...M..",
+            "..M....M....M....M....M....M...MMB...M..",
+            ".MMB...M...MMB..MMB..MMB...M...MMB...M..",
+            ".MMB...M...MMB..MMB..MMB...M...MMB..MMB.",
+            ".MMB...M...MMB..MMB..MMB...M...MMB..MMB.",
+            ".MMB..MMB..MMB..MMB..MMB...M...MMB..MMB.",
+            ".MMB..MMB..MMB..MMB..MMB..MMB.MMMBB.MMB.",
+            ".MMB..MMB..MMB..MMB..MMB..MMB.MMBBB.MMB.",
+            "MMMBB.MMB.MMMBBMMMBBMMMBB.MMB.MMBBB.MMB.",
+            "MMBBB.MMB.MMBBBMMBBBMMBBB.MMB.MMBBBMMMBB",
+            "MMBBB.MMB.MMBBBMMBBBMMBBB.MMB.MMBBBMMBBB",
+            "MMBBBMMMBBMMBBBMMBBBMMBBB.MMB.MMBBBMMBBB",
+            "MMBBBMMBBBMMBBBMMBBBMMBBBMMMBBMMBBBMMBBB",
+            "MMBBBMMBBBMMBBBMMBBBMMBBBMMBBBMBBBBMMBBB",
+            "MMBBBMMBBBMMBBBMMBBBMMBBBMMBBBMBBBBMMBBB",
+            "MBBBBMMBBBMBBBBMBBBBMBBBBMMBBBMBBBBMMBBB",
+            "MBBBBMMBBBMBBBBMBBBBMBBBBMMBBBMBBBBMBBBB"
+          ]
+        ],
+        "ticks": 8
+      },
+      "flora": {
+        "frames": [
+          [
+            "........",
+            "........",
+            "..H.....",
+            "..O...P.",
+            "..M..O..",
+            "POONPOPP",
+            "OONMONON",
+            "NMNMNNMM"
+          ]
+        ],
+        "ticks": 8
+      },
+      "tree": {
+        "frames": [
+          [
+            ".....OOO.....",
+            "...PPOOOP....",
+            "..PPPOOOON...",
+            ".OPOOOOONNN..",
+            ".POONNNNNNM..",
+            "OOOOONNMNMNM.",
+            ".OOONONMMNMM.",
+            "..NNMMSSMNM..",
+            "....SLSL.S...",
+            ".....SLSL....",
+            ".....SLL.....",
+            ".....SLS.....",
+            "....SSLLS....",
+            "...SSLLLSS..."
+          ]
+        ],
+        "ticks": 8
+      }
+    }
+  }
+}

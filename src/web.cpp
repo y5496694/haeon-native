@@ -56,7 +56,18 @@ J collect(float aspect, int height) {
     for (auto& a : w.sounds)
         sounds.push_back(A{a.asset, a.db, a.loop});
     w.sounds.clear();
-    return {{"frame", w.frame},
+    static vector<uint32_t> pixels;
+    J flat = J::list();
+    if (w.data.has("plane")) {
+        auto& p = w.data.at("plane");
+        int u = p.integer("ppu");
+        int fw = int(p.at("size")[0].f()) * u, fh = int(p.at("size")[1].f()) * u;
+        pixels = w.draw2(fw, fh);
+        flat = A{address(pixels.data()), fw, fh};
+    }
+    return {{"flat", flat},
+            {"frame", w.frame},
+            {"cinematic", w.shot.has("sequence")},
             {"forward", cam.forward.json()},
             {"right", cam.horizontal.json()},
             {"up", cam.vertical.json()},
@@ -69,7 +80,7 @@ J collect(float aspect, int height) {
             {"lights", lights},
             {"sounds", sounds},
             {"prompt", w.prompt},
-            {"message", w.frame < w.messageUntil ? w.message : ""},
+            {"message", w.caption()},
             {"won", w.won},
             {"objective", w.objective},
             {"hud", w.hud},

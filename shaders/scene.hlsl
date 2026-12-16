@@ -24,6 +24,7 @@ cbuffer Surface : register(b1) {
     float4 params;            // metallic, emission, style, uv scale
     float4 shallowAccent;
     float4 flags;             // albedo, normal, ORM, alpha
+    float4 toon, shadeTint, inkColor, rimTint;
 };
 cbuffer ShadowPass : register(b2) { uint cascadeIndex; float3 padding; };
 Texture2D<float> shadows : register(t0);
@@ -95,6 +96,11 @@ RasterData MainVS(Attribute a) {
                     (z-Near)*forwardFar.w/(forwardFar.w-Near),z);
     float3 n=cross(a.ty.xyz,a.tz.xyz)*a.n.x+cross(a.tz.xyz,a.tx.xyz)*a.n.y+cross(a.tx.xyz,a.ty.xyz)*a.n.z;
     o.normal=normalize(n);
+    if(cascadeIndex==2 && params.z==5){
+        float2 axis=float2(dot(o.normal,rightTan.xyz),dot(o.normal,upTan.xyz));
+        o.screen.xy+=axis/max(length(axis),.12)*2*display.xy*inkColor.w*z;
+        o.screen.z+=z*.00002;
+    }
     o.uv=a.uv;
     return o;
 }
@@ -190,6 +196,11 @@ float4 MainPS(RasterData i):SV_Target{
     float3 pos=i.world,delta=eyeTime.xyz-pos;
     float dist=length(delta);
     float3 v=delta/max(.0001,dist),n=normalize(i.normal);
+    if(cascadeIndex==2 && params.z==5){
+        clip(-dot(n,v)-.001);
+        if(flags.x>0)clip(albedo.Sample(wrapTex,i.uv*params.w).a-.45);
+        return float4(fog(inkColor.xyz,v,dist),1);
+    }
     if(dot(n,v)<0)n=-n;
     float2 uv=i.uv*params.w;
     float3 base=baseRough.rgb;
@@ -269,6 +280,18 @@ float4 MainPS(RasterData i):SV_Target{
         float falloff=saturate(1-len/lt.positionRange.w);
         float cone=lt.radianceCos.w< -1?1:smoothstep(lt.radianceCos.w,min(1,lt.radianceCos.w+.08),dot(-dir,lt.axis.xyz));
         color+=directBRDF(n,v,dir,base,rough,metal)*lt.radianceCos.rgb*falloff*falloff*cone*6;
+    }
+    if(params.z==5){
+        float nl=dot(n,sunPower.xyz);
+        float band=smoothstep(toon.x-toon.y,toon.x+toon.y,nl)*smoothstep(.08,.82,shadow);
+        float second=smoothstep(-.58,-.36,nl);
+        float3 dark=shadeTint.rgb*(.68+.32*second)+ambientFill.rgb*shadeTint.a;
+        float3 key=lerp(float3(1,1,1),sunlightCloud.rgb,.47)*(.75+sunPower.w*.16);
+        float3 cel=base*lerp(dark,key,band)*(.58+.42*ao);
+        float glint=dot(n,normalize(v+sunPower.xyz));
+        cel+=smoothstep(.965-.1*rough,.982-.1*rough,glint)*toon.z*band*lerp(float3(1,1,1),base,metal);
+        cel+=rimTint.rgb*rimTint.a*smoothstep(.52,.92,1-saturate(dot(n,v)))*saturate(.55+nl);
+        color=lerp(color,cel,toon.w);
     }
     if(params.z==4)color=base;
     color+=params.y*base;

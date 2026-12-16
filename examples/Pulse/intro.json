@@ -1,0 +1,36 @@
+[
+  {
+    "op": "step",
+    "frames": 230
+  },
+  {
+    "op": "step",
+    "use": true
+  },
+  {
+    "op": "step",
+    "frames": 35
+  },
+  {
+    "op": "step",
+    "buttons": [
+      "T"
+    ],
+    "frames": 69
+  },
+  {
+    "op": "step",
+    "buttons": [
+      "Q"
+    ],
+    "frames": 55
+  },
+  {
+    "op": "step",
+    "use": true
+  },
+  {
+    "op": "step",
+    "frames": 53
+  }
+]

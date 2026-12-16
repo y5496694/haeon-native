@@ -1,5 +1,8 @@
 #include "world.hpp"
 #include <queue>
+#include "cinema.hpp"
+#include "gallery.hpp"
+#include "plane.hpp"
 
 namespace hn {
 static constexpr float dt = 1.f / 60;
@@ -71,7 +74,15 @@ World::World(J project, fs::path dir, const J& save) : data(std::move(project)),
     pump(true);
     syncBodies();
     stream();
-    if (!restoring) trigger("start");
+    if (data.has("plane")) {
+        if (save.has("plane")) layer2 = save.at("plane");
+        start2();
+    }
+    if (!restoring)
+        trigger("start");
+    else
+        sequenceStep(false);
+    galleryStep({}, false);
 }
 fs::path World::asset(const string& key) const {
     auto name = data.at("assets").str(key);
@@ -192,6 +203,7 @@ Camera World::camera() const {
             }
         }
     }
+    if (shot.has("sequence")) cinemaCamera(cam);
     return cam;
 }
 void World::animate(Entity& e) {
@@ -432,7 +444,13 @@ void World::action(const J& a, int depth) {
         timers[a.str("event")] = frame + a.integer("frames");
     else if (op == "cancel")
         timers.erase(a.str("event"));
+    else if (op == "sequence") {
+        playSequence(a, depth);
+        galleryStep({}, false);
+    } else if (op == "actor2d" || op == "tile2d")
+        edit2(a);
     else if (op == "camera") {
+        stopSequence();
         if (!id.empty()) entity(id);
         if (a.has("target")) entity(a.str("target"));
         shot = a;
@@ -493,6 +511,10 @@ void World::tick(Input input) {
     pump();
     if (!ready(player.feet)) return;
     ++frame;
+    if (shot.has("sequence") && sequence().yes("lock", true)) {
+        if (input.use) stopSequence();
+        input = {};
+    }
     blendEvents();
     vector<string> due;
     for (auto& [name, deadline] : timers.fields())
@@ -524,10 +546,13 @@ void World::tick(Input input) {
     for (auto& [id, e] : entities)
         if (e.loaded && !e.anim.has("blend")) animate(e);
     updateTravel();
-    sensors(input.use);
+    sequenceStep(true);
+    if (!data.has("plane")) sensors(input.use);
+    galleryStep(input, true);
     trigger("tick");
 }
 void World::moveAvatar(const Input& input) {
+    if (data.has("plane")) return move2(input);
     bool wasGrounded = player.grounded;
     V dir = Q::axis(up, yaw * rad) * V{input.side, 0, -input.forward};
     if (dir.sq() > 1) dir = dir.unit();
@@ -547,7 +572,7 @@ void World::guest(const Input& input) {
     for (auto& key : input.buttons)
         if (data.at("bindings").has(key)) trigger(data.at("bindings").str(key));
     moveAvatar(input);
-    sensors(input.use);
+    if (!data.has("plane")) sensors(input.use);
 }
 J World::snapshot() const {
     J hidden = J::obj(), rigid = J::obj(), clips = J::obj(), cells = J::list();
@@ -566,42 +591,47 @@ J World::snapshot() const {
                           {"angular", b.spin.json()}};
         }
     }
-    return J{{"revision", data.str("revision")},
-             {"frame", frame},
-             {"at", player.feet.json()},
-             {"velocity", player.velocity.json()},
-             {"look", A{pitch, yaw}},
-             {"grounded", player.grounded},
-             {"spawn", spawn.json()},
-             {"won", won},
-             {"objective", objective},
-             {"hidden", hidden},
-             {"bodies", rigid},
-             {"cells", cells},
-             {"loops", loops},
-             {"travel", travel},
-             {"camera", shot},
-             {"inside", inside},
-             {"timers", timers},
-             {"touching", touching},
-             {"state", state},
-             {"fired", fired},
-             {"clips", clips}};
+    J snapshotData = {{"revision", data.str("revision")},
+                      {"frame", frame},
+                      {"at", player.feet.json()},
+                      {"velocity", player.velocity.json()},
+                      {"look", A{pitch, yaw}},
+                      {"grounded", player.grounded},
+                      {"spawn", spawn.json()},
+                      {"won", won},
+                      {"objective", objective},
+                      {"hidden", hidden},
+                      {"bodies", rigid},
+                      {"cells", cells},
+                      {"loops", loops},
+                      {"travel", travel},
+                      {"camera", shot},
+                      {"inside", inside},
+                      {"timers", timers},
+                      {"touching", touching},
+                      {"state", state},
+                      {"fired", fired},
+                      {"clips", clips}};
+    if (data.has("plane")) snapshotData["plane"] = layer2;
+    return snapshotData;
 }
 J World::status() const {
     int active = 0;
     for (auto& [_, e] : entities)
         active += e.loaded;
     J snap = snapshot();
-    return J{{"snapshot", snap},
-             {"events", events},
-             {"grounded", player.grounded},
-             {"active", active},
-             {"loaded", snap.at("cells")},
-             {"paused", paused},
-             {"hud", hud},
-             {"prompt", prompt},
-             {"physics", physics.stats()},
+    auto cam = camera();
+    J view = {{"eye", cam.eye.json()},
+              {"forward", cam.forward.json()},
+              {"fov", cam.fov},
+              {"caption", caption()},
+              {"sequence", shot.str("sequence")},
+              {"time", shot.has("sequence") ? playhead() : 0}};
+    return J{{"snapshot", snap},      {"view", view},
+             {"events", events},      {"grounded", player.grounded},
+             {"active", active},      {"loaded", snap.at("cells")},
+             {"paused", paused},      {"hud", hud},
+             {"prompt", prompt},      {"physics", physics.stats()},
              {"stream", streamInfo()}};
 }
 J World::query(const J& op) {

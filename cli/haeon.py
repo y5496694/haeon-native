@@ -635,7 +635,7 @@ def dispatch(a):
     if cmd == "storage":
         from storage import inspect_store
 
-        return inspect_store(a.path, a.backup, a.compare)
+        return inspect_store(a.path, a.backup, a.compare, a.expand_profiles, a.player, a.shard)
     if cmd == "loadtest":
         require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
         require(not a.mirror or not Path(a.mirror).exists(), "Load testing requires a new mirror")
@@ -690,6 +690,9 @@ def dispatch(a):
             restarts=a.restarts,
             fault_round=a.fault_round,
             mirror=a.mirror,
+            profile_format=a.profile_format,
+            body_precision=a.body_precision,
+            idle_hz=a.idle_hz,
             failover_round=a.failover_round,
             failover_stage=stage,
             shards=a.shards,
@@ -711,6 +714,7 @@ def dispatch(a):
         finally:
             ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
         result["server"] = ended["metrics"]["shards"]
+        result["storage"] = ended["metrics"].get("storage")
         if a.mirror:
             result["coordinator"] = status = ended["coordinator"]
             if a.failover_round:
@@ -968,6 +972,14 @@ def dispatch(a):
                 require(not mirror.is_relative_to(root), "Mirror must be outside game directory")
                 mirror = str(mirror)
                 durability = "sync" if durability == "sync" else "wal"
+            profile_format = getattr(a, "profile_format", None) or ("pages" if mirror else "rows")
+            require(profile_format == "rows" or mirror, "Profile pages require --mirror")
+            idle_hz = getattr(a, "idle_hz", None)
+            if idle_hz is not None:
+                require(
+                    a.players and idle_hz > 0 and a.hz % idle_hz == 0,
+                    "--idle-hz must be a positive divisor of --hz with multiplayer enabled",
+                )
             if roaming and durability == "periodic":
                 durability = "wal"
             write(
@@ -988,6 +1000,9 @@ def dispatch(a):
                     hz=getattr(a, "hz", 20),
                     store=store,
                     mirror=mirror,
+                    profile_format=profile_format,
+                    body_precision=getattr(a, "body_precision", None),
+                    idle_hz=idle_hz,
                     failover_round=getattr(a, "failover_round", 0),
                     failover_stage=getattr(a, "failover_stage", "after"),
                     interest=interest,
@@ -1005,12 +1020,24 @@ def dispatch(a):
         root.mkdir(parents=True, exist_ok=True)
         if a.template == "highlands":
             raw = highlands(a.side, a.density, a.seed)
-        elif a.template in ("vesper", "foundry", "atrium", "studio", "stride", "atelier"):
+        elif a.template in (
+            "vesper",
+            "foundry",
+            "atrium",
+            "studio",
+            "stride",
+            "atelier",
+            "glade",
+            "harbor",
+            "pulse",
+        ):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
+            if (example / "art").exists():
+                shutil.copytree(example / "art", root / "art")
             if (example / "assets").exists():
                 shutil.copytree(example / "assets", root / "assets")
-            for name in ("route.json", "blend.json"):
+            for name in ("route.json", "blend.json", "intro.json"):
                 if (example / name).is_file():
                     shutil.copyfile(example / name, root / name)
         else:
@@ -1021,6 +1048,91 @@ def dispatch(a):
         write(file, raw)
         return info(game, refs)
     require(file.is_file(), "Missing " + str(file))
+    if cmd == "blender" or (cmd == "asset" and Path(a.file).suffix.lower() == ".blend"):
+        if a.file:
+            require(a.id, "Specify the destination asset id")
+            jobs = [(a.id, Path(a.file).resolve(), getattr(a, "collection", ""))]
+        else:
+            require(
+                not a.id and not a.collection,
+                "Use blender DIR or blender DIR ID SOURCE [--collection NAME]",
+            )
+            art = (root / "art").resolve()
+            require(art.is_relative_to(root) and art.is_dir(), "Create the project's art/ source folder")
+            manifest = art / "blender.json"
+            jobs = []
+            if manifest.exists():
+                require(manifest.resolve().is_relative_to(art), "Manifest outside art/")
+                records = read(manifest)
+                require(isinstance(records, dict), "Expected a Blender manifest object")
+            else:
+                records = {p.stem: {"source": p.name} for p in sorted(art.glob("*.blend"))}
+            for key, item in records.items():
+                require(
+                    isinstance(item, dict)
+                    and isinstance(item.get("source"), str)
+                    and set(item) <= {"source", "collection"},
+                    "Invalid Blender entry " + key,
+                )
+                src = (art / item["source"]).resolve()
+                require(src.is_relative_to(art), "Source outside art/")
+                jobs.append((key, src, item.get("collection", "")))
+        require(jobs, "No Blender sources in art/")
+        groups = {}
+        for key, src, collection in jobs:
+            check(key, "id")
+            require(
+                isinstance(collection, str) and src.is_file() and src.suffix.lower() == ".blend",
+                "Expected Blender source and collection",
+            )
+            groups.setdefault(src, []).append((key, collection))
+        options = sorted(
+            Path("C:/Program Files/Blender Foundation").glob("Blender */blender.exe"), reverse=True
+        )
+        exe = (
+            getattr(a, "exe", None)
+            or os.getenv("HAEON_BLENDER")
+            or shutil.which("blender")
+            or next(iter(options), None)
+        )
+        require(exe, "Set HAEON_BLENDER or --exe to Blender")
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = {}
+            for src, items in groups.items():
+                tasks = []
+                for key, collection in items:
+                    dest = Path(tmp) / (str(len(outputs)) + ".glb")
+                    outputs[key] = dest
+                    tasks.append([str(dest), collection])
+                jobsfile = Path(tmp) / "exports.json"
+                write(jobsfile, tasks)
+                result = subprocess.run(
+                    [
+                        exe,
+                        "--background",
+                        "--factory-startup",
+                        "--disable-autoexec",
+                        src,
+                        "--python-exit-code",
+                        "1",
+                        "--python",
+                        HOME / "cli/blender_export.py",
+                        "--",
+                        jobsfile,
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=600,
+                )
+                require(
+                    result.returncode == 0 and all(outputs[key].is_file() for key, _ in items),
+                    "Blender export failed " + result.stdout.decode("utf8", "replace")[-1600:],
+                )
+            imported = copy.copy(a)
+            imported.cmd = "asset"
+            imported.file = next(iter(outputs.values()))
+            imported.imports = outputs
+            return dict(dispatch(imported), exported=list(outputs))
     if cmd in ("patch", "asset", "surface", "undo"):
         with lock(root):
             raw = read(file)
@@ -1040,19 +1152,20 @@ def dispatch(a):
                 require(backups, "No more history")
                 updated = read(backups[-1])
             else:
-                check(a.id, "id")
-                src = Path(a.file).resolve()
-                ext = src.suffix.lower()
-                require(any(ext in v for v in FORMATS.values()), "Unsupported asset")
-                record = inspect_asset(src)
                 updated = copy.deepcopy(raw)
-                dest = root / "assets" / (record["sha256"] + ext)
-                require(dest.resolve().is_relative_to(root), "Asset directory outside project")
-                dest.parent.mkdir(exist_ok=True)
-                if not dest.exists():
-                    shutil.copyfile(src, dest)
-                require(file_hash(dest) == record["sha256"], "Asset content mismatch")
-                updated.setdefault("assets", {})[a.id] = dest.relative_to(root).as_posix()
+                for key, source in getattr(a, "imports", {a.id: a.file}).items():
+                    check(key, "id")
+                    src = Path(source).resolve()
+                    ext = src.suffix.lower()
+                    require(any(ext in v for v in FORMATS.values()), "Unsupported asset")
+                    record = inspect_asset(src)
+                    dest = root / "assets" / (record["sha256"] + ext)
+                    require(dest.resolve().is_relative_to(root), "Asset directory outside project")
+                    dest.parent.mkdir(exist_ok=True)
+                    if not dest.exists():
+                        shutil.copyfile(src, dest)
+                    require(file_hash(dest) == record["sha256"], "Asset content mismatch")
+                    updated.setdefault("assets", {})[key] = dest.relative_to(root).as_posix()
             game, refs = compile_project(root, updated)
             changed = updated != raw
             if not a.dry_run and (changed or cmd == "undo"):
@@ -1141,6 +1254,7 @@ HELP = {
     "patch": "Apply atomic JSON Patch. Pass a JSON array, @file or - for stdin.",
     "undo": "Restore the previous committed project.",
     "surface": "Generate seamless base color, tangent-space normal and ORM maps and assign them to a material.",
+    "blender": "Export Blender source or a collection to GLB and register by content hash.",
     "asset": "Import HVG, GLB, PCM16 WAV, PNG or JPEG by content hash.",
     "simulate": "Run physics and scripted inputs, headless unless rendering is requested.",
     "run": "Launch the interactive game.",
@@ -1219,6 +1333,13 @@ def parser():
         if name == "storage":
             add("path")
             add("--backup")
+            add(
+                "--expand-profiles",
+                action="store_true",
+                help="Expand active profile pages into individual rows in the new backup only",
+            )
+            add("--player", help="Look up a stored player ID, including active page data")
+            add("--shard", type=int, help="World index for ambiguous stored player IDs")
             add("--compare", help="Check both databases and compare logical row hashes")
             continue
         if name in ("serve", "loadtest", "browser"):
@@ -1230,6 +1351,17 @@ def parser():
                 help="Independent socket workers (0 for in-process delivery)",
             )
         if name in ("serve", "loadtest"):
+            add(
+                "--idle-hz",
+                type=int,
+                help="Idle WebSocket refresh rate. Use a divisor of --hz. New input acknowledgments and game events bypass it.",
+            )
+            add(
+                "--body-precision",
+                type=int,
+                choices=list(range(2, 7)),
+                help="Round replicated rigid-body vectors to 2..6 decimals. Default retains full precision. Simulation and saves are unchanged.",
+            )
             add("--interest", type=float, default=0)
             add("--shards", type=int, default=1)
             add(
@@ -1240,6 +1372,11 @@ def parser():
                 help="Authoritative snapshots per second",
             )
             add("--store")
+            add(
+                "--profile-format",
+                choices=["pages", "rows"],
+                help="Use packed active profile pages with --mirror (default) or write individual JSON rows on every save.",
+            )
             add(
                 "--mirror",
                 help="Second SQLite store and a local standby coordinator. Uses wal by default, or specify sync for full flushes.",
@@ -1390,6 +1527,9 @@ def parser():
                     "blank",
                     "vesper",
                     "foundry",
+                    "glade",
+                    "harbor",
+                    "pulse",
                     "highlands",
                     "atrium",
                     "studio",
@@ -1407,6 +1547,11 @@ def parser():
             add("--compiled", action="store_true")
         if name == "patch":
             add("changes")
+        if name == "blender":
+            add("--collection", default="")
+            add("--exe")
+            add("id", nargs="?")
+            add("file", nargs="?")
         if name == "asset":
             add("id")
             add("file")
@@ -1419,9 +1564,9 @@ def parser():
             add("--seed", type=int, default=17)
             add("--scale", type=float, default=1.0)
             add("--replace", action="store_true")
-        if name in ("asset", "surface", "patch", "undo"):
+        if name in ("asset", "blender", "surface", "patch", "undo"):
             add("--rev", help="Expected revision from validate")
-            if name not in ("asset", "surface"):
+            if name not in ("asset", "blender", "surface"):
                 add("--dry-run", action="store_true")
             else:
                 q.set_defaults(dry_run=False)

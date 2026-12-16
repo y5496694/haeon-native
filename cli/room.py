@@ -18,6 +18,7 @@ from aiohttp import ClientSession, TCPConnector, web
 from gateway import Gateways, controls, encode, merge
 from hosting import Simulation
 from nodes import RemoteSimulation
+from playerpage import PlayerPage
 from roaming import Realm, profile_id
 from spec import check, require
 from storage import Store
@@ -61,7 +62,12 @@ class Authority:
         self.game = json.loads((root / "game.json").read_text(encoding="utf8"))
         self.durability = cfg.get("durability", "periodic") if store else "memory"
         self.commit_before_send = self.durability in ("sync", "wal")
+        self.idle_hz = cfg.get("idle_hz") or hz
+        self.body_precision = cfg.get("body_precision")
         self.mirrored = bool(cfg.get("mirror"))
+        self.paged = bool(store and store.paged)
+        self.delegated = bool(self.mirrored or cfg.get("workers"))
+        self.phase = index / (hz * cfg.get("shards", 1)) if self.paged else 0
         self.failover_stage = cfg.get("failover_stage", "after")
         self.failover_round = cfg.get("failover_round", 0) if index == 0 and self.mirrored else 0
         self.realm = None
@@ -173,6 +179,8 @@ class Authority:
             updates=self.sent,
             frame=self.last_frame,
             target_hz=self.hz,
+            body_precision=self.body_precision,
+            idle_hz=self.idle_hz,
             overruns=self.overruns,
             coalesced=sum(x.get("coalesced", 0) for x in edges),
             skipped_batches=self.coalesced,
@@ -194,7 +202,10 @@ class Authority:
 
     async def loop(self):
         clock = asyncio.get_running_loop().time
-        deadline = clock()
+        # Stagger the worlds that share a writer and an IPC channel.
+        deadline = clock() + self.phase
+        if self.phase:
+            await asyncio.sleep(self.phase)
         while not self.stopping:
             async with self.tick_lock:
                 await self.advance(clock)
@@ -238,13 +249,20 @@ class Authority:
             submitted = clock()
             data, raw = await self.sim.advance(command, connections)
             received = clock()
-            roster = replication.Roster(data, raw, len(participants), self.retain, self.interest > 0)
+            # Socket workers parse visibility for their own subscribers. Native
+            # requests are answered here and still need the original index lists.
+            native = {k for k, u in connections.items() if u["ws"] is None} if self.delegated else None
+            roster = replication.Roster(
+                data, raw, len(participants), self.retain, self.interest > 0, native
+            )
             private = data.pop("checkpoint", None)
             if self.retain:
                 self.sim.remember(data["world"], private, roster, connections)
             if self.store:
                 self.latest = self.sim.save
-                if self.mirrored:
+                if self.paged:
+                    page = PlayerPage(roster, links, tracked)
+                elif self.mirrored:
                     temporary = {}
                     for k in participants:
                         table = self.dirty if k in tracked else temporary
@@ -255,7 +273,9 @@ class Authority:
             # No socket sees this frame until the world and persistent profiles have
             # been committed in the same transaction when synchronous mode is enabled.
             if self.commit_before_send:
-                record = (self.index, self.latest, self.dirty)
+                record = (self.index, self.latest, page if self.paged else self.dirty)
+                if self.mirrored and not self.paged:
+                    record = (*record, temporary)
                 # Only the disposable loopback loadtest can set this trigger.
                 crash = self.failover_round and any(
                     m["seq"] >= self.failover_round for m in participants.values()
@@ -263,7 +283,7 @@ class Authority:
                 if crash and self.failover_stage == "before":
                     os._exit(87)
                 await self.store.save(
-                    [(*record, temporary) if self.mirrored else record],
+                    [record],
                     first_only=bool(crash and self.failover_stage == "between"),
                 )
                 if crash:
@@ -275,6 +295,7 @@ class Authority:
             if self.realm:
                 data["zone"] = self.index
                 self.realm.observe(self, roster, tracked)
+            data = replication.body_snapshot(data, self.body_precision)
             self.sent += 1
             for k in participants:
                 if self.users.get(k) is not connections[k]:
@@ -392,6 +413,7 @@ async def run(job, cfg=None, transport=None):
             cfg.get("durability", "periodic"),
             cfg.get("roaming", False),
             cfg.get("mirror"),
+            cfg.get("profile_format", "pages" if cfg.get("mirror") else "rows"),
         )
         if cfg["store"]
         else None
@@ -439,6 +461,7 @@ async def run(job, cfg=None, transport=None):
             encode(
                 dict(
                     timestamp=time.time(),
+                    storage=store.metrics() if store else None,
                     shards=[r.metrics() for r in rooms],
                     realm=realm.stats() if realm else None,
                 )
@@ -468,6 +491,9 @@ async def run(job, cfg=None, transport=None):
             durability=cfg.get("durability", "periodic") if store else "memory",
             restarts=cfg.get("restarts", 3),
             mirrored=bool(transport),
+            body_precision=room.body_precision,
+            idle_hz=room.idle_hz,
+            profile_format=cfg.get("profile_format", "pages" if transport else "rows") if store else None,
         )
         if transport:
             await transport.activate(Hub(rooms), info)
@@ -506,6 +532,8 @@ async def run(job, cfg=None, transport=None):
             await asyncio.gather(*list(realm.jobs.values()), return_exceptions=True)
         try:
             await flush()
+            if store and store.paged and (job / "stop").exists():
+                await asyncio.to_thread(store.materialize)
             publish()
         finally:
             if store:

@@ -24,7 +24,7 @@ p{margin:0;font-size:clamp(16px,1.6vw,26px);font-weight:550;letter-spacing:-.04e
 .choice{display:inline-flex;gap:28px;background:#b5f4d3;color:#0a2522;text-decoration:none;font-size:16px;font-weight:750;padding:15px 25px;border-radius:5px;margin-top:32px}
 .choice:hover{background:#dcffed}
 :focus-visible{outline:3px solid white;outline-offset:5px}
-nav{display:grid;grid-template-columns:repeat(6,1fr);gap:1.2vw;margin:18px 0 0;padding:4px}
+nav{display:grid;grid-template-columns:repeat(9,1fr);gap:1.2vw;margin:18px 0 0;padding:4px}
 button{font:inherit;text-align:left;color:inherit;cursor:pointer;position:relative;background:#142a36;padding:0;aspect-ratio:2.25;overflow:hidden;border-radius:5px;border:0}
 button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .24s}
 button:hover img{transform:scale(1.05)}
@@ -87,7 +87,10 @@ const entries=[
  ["Foundry","RIGID BODY PHYSICS","지지대를 놓아 47개 강체의 움직임을 관찰하세요.","F 지지대 해제 · R 초기화"],
  ["Stride","MOTION MATCHING","로봇의 걸음과 표정을 바꿔 보세요.","F 걷기 · G 달리기 · H 정지 · J 미소 · K 눈 깜박임"],
  ["Studio","ANIMATION & GEOMETRY","로봇 팔을 움직이고 구조물에 다가가 보세요.","F 들어 올리기 · G 뻗기 · H 휴식"],
- ["Atelier","SURFACE STUDY","구리의 녹과 유약의 광택을 가까이에서 살펴보세요.","WASD 이동 · 드래그로 시점 조절"]
+ ["Atelier","SURFACE STUDY","구리의 녹과 유약의 광택을 가까이에서 살펴보세요.","WASD 이동 · 드래그로 시점 조절"],
+ ["Pulse","OPTICAL TRIAL","60초 안에 움직이는 원판을 스캔하고 연속 점수를 쌓으세요.","클릭 또는 E 스캔 · Q 장비 · T 전원 팩"],
+ ["Glade","PLATFORMER","해 질 무렵의 숲에서 가시를 뛰어넘고 빛 조각을 모으세요.","A D 이동 · Space 점프"],
+ ["Harbor","TOP DOWN","마을의 나무다리를 건너 동쪽 문을 여세요.","WASD 이동 · E 문 열기"]
 ];
 const el=id=>document.getElementById(id);
 let active=Math.max(0,entries.findIndex(x=>x[0]===location.hash.slice(1)));

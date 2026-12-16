@@ -2,7 +2,7 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 38개
+## 명령 39개
 
 [광선 추적·지오메트리·캐릭터·서버·앱 빌드](advanced.md)와 [월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
@@ -30,10 +30,11 @@
 | `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
 | `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
 | `rpc` | 표준 입출력에서 JSON Lines 처리 |
-| `init DIR [--template blank/vesper/foundry/atrium/highlands/studio/stride/atelier]` | 비어 있는 위치에 새 프로젝트 생성 |
+| `init DIR [--template blank/vesper/foundry/atrium/highlands/studio/stride/atelier/pulse/glade/harbor]` | 비어 있는 위치에 새 프로젝트 생성 |
 | `get DIR [POINTER] [--compiled]` | 전체 또는 일부 값 조회 |
 | `validate DIR` | 형식, 프리팹, 참조, 에셋과 리비전 검사 |
 | `surface DIR ID --preset patina` | 색상·법선·ORM PNG를 생성하고 재질에 연결. `--resolution`, `--scale`, `--seed`, `--replace`, `--rev` 지원 |
+| `blender DIR [ID SOURCE.blend] [--collection NAME]` | [Blender 원본 전체 또는 컬렉션 하나를 GLB로 빌드](authoring.md) |
 | `asset DIR ID FILE` | 모델·이미지·PCM 음원 등록 |
 | `patch DIR CHANGES` · `undo DIR` | 변경 적용 · 최신 편집 되돌리기 |
 | `simulate DIR` | 고정 틱 플레이, 상태 수집, 조건 검사 |
@@ -133,12 +134,21 @@ finally:
     p.wait()
 ```
 
-## 게임 규칙과 자동화에서 공통인 동작 24개
+## 미러링과 전송 빈도
+
+- `--profile-format pages`는 미러 구성의 기본값입니다. 활성 프로필을 묶어 저장하고 정상 종료 시 개별 행으로 펼칩니다. `--profile-format rows`로 행 단위 저장을 선택할 수 있습니다.
+- `storage DB --player ID [--shard N]`은 묶음에 있는 활성 플레이어도 조회합니다. `storage DB --backup NEW.db --expand-profiles`는 새 백업에서 프로필을 행 단위로 풉니다.
+- `--body-precision 2`부터 `6`까지는 강체 전송값의 소수 자릿수를 바꿉니다. `--idle-hz 5`는 변경이 없는 동안의 송신 빈도이며 `--hz`의 양의 약수여야 합니다. 서버 물리 계산 간격은 유지됩니다.
+
+## 게임 규칙과 자동화에서 공통인 동작 27개
 
 형식은 `{"op":"동작", ...}`입니다. 아래 `?`는 옵션입니다.
 
 | op | 인수와 동작 |
 |---|---|
+| `sequence` | `name?, time?, silent?` 컷신 재생·탐색. 이름을 생략하면 중지 |
+| `actor2d` | `actor, at?, sprite?, visible?` 2D 액터 편집 |
+| `tile2d` | `col, row, tile` 왼쪽 위 기준 셀 편집 |
 | `set` · `add` | `key, value`로 상태 지정 또는 숫자 덧셈 |
 | `enable` · `disable` | `id`로 물체와 충돌을 활성화하거나 끄기 |
 | `warp` · `checkpoint` | `at, look?`으로 캐릭터 이동 · `at?`을 부활 지점으로 설정 |

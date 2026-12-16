@@ -19,6 +19,27 @@ def inflate(data, cap):
     return out
 
 
+def body_snapshot(packet, precision):
+    """Round the wire copy only. World persistence and host replay share the original."""
+    if precision is None:
+        return packet
+    world = packet["world"]
+
+    def quantize(values):
+        result = []
+        for value in values:
+            n = round(value, precision)
+            result.append(int(n) if n == int(n) else n)
+        return result
+
+    vectors = {"at", "angular", "linear", "orientation", "rot"}
+    bodies = {
+        uid: {k: quantize(v) if k in vectors else v for k, v in body.items()}
+        for uid, body in world["bodies"].items()
+    }
+    return {**packet, "world": {**world, "bodies": bodies}}
+
+
 def split(raw):
     magic, length, count, flags = HEADER.unpack_from(raw)
     require(
@@ -54,7 +75,7 @@ def decode(raw):
 class Roster:
     """Consume the private host frame once. Never return the spawn/region block to clients."""
 
-    def __init__(self, data, raw, count, persistent, filtered):
+    def __init__(self, data, raw, count, persistent, filtered, subscribers=None):
         self.labels = data.pop("labels")
         self.regions = data.pop("regions")
         end = count * PLAYER.size
@@ -71,15 +92,18 @@ class Roster:
         self.records = {}
         self.cache = {}
         for uid in self.ids:
+            wanted = subscribers is None or uid in subscribers
             indices = self.full
             if filtered:
                 length = struct.unpack_from("<H", raw, offset)[0]
                 offset += 2
                 if length:
                     require(length <= count, "Invalid visibility length")
-                    indices = struct.unpack_from(f"<{length}H", raw, offset)
+                    if wanted:
+                        indices = struct.unpack_from(f"<{length}H", raw, offset)
                     offset += length * 2
-            self.visible[uid] = indices
+            if wanted:
+                self.visible[uid] = indices
         require(offset == len(raw), "Unexpected host trailer")
 
     def player(self, i):
@@ -107,16 +131,17 @@ class Roster:
         return {self.ids[i]: self.player(i) for i in indices}
 
     def encode(self, data, indices, delta):
-        key = (indices, delta)
+        basis = data["base"] if delta else None
+        key = (indices, basis)
         if key in self.cache:
             return self.cache[key]
-        if delta not in self.worlds:
+        if basis not in self.worlds:
             world = {k: v for k, v in data.items() if k != "players"}
             world["prompts"] = self.labels
-            self.worlds[delta] = zlib.compress(
+            self.worlds[basis] = zlib.compress(
                 json.dumps(world, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(), 1
             )
-        common = self.worlds[delta]
+        common = self.worlds[basis]
         full = indices is self.full and len(indices) >= 24
         roster = (
             b"".join(self.blocks)

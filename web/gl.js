@@ -9,6 +9,8 @@ uniform mat3 lightSpace;
 uniform vec3 lightCenter;
 uniform int pass,style;
 uniform float accent;
+uniform vec4 toon,shadeTint,inkColor,rimTint;
+uniform vec2 pixelStep;
 vec3 shadowPoint(vec3 p){return lightSpace*(p-lightCenter)/vec3(40.,40.,-180.);}
 `;
 const vertex=`#version 300 es
@@ -23,7 +25,7 @@ layout(location=6)in vec3 t;
 out vec3 pos,N;
 out vec2 uv;
 void main(){
-    if(pass==2){
+    if(pass==2||pass==4){
         uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;
         gl_Position=vec4(uv,1.,1.);N=pos=vec3(0.);return;
     }
@@ -36,6 +38,11 @@ void main(){
     float d=dot(forward,p),nearZ=.055;
     gl_Position=pass==1?vec4(shadowPoint(pos),1.):
         vec4(vec2(dot(p,right),dot(p,up))/tangent,((farClip+nearZ)*d-2.*nearZ*farClip)/(farClip-nearZ),d);
+    if(pass==3){
+        vec2 axis=vec2(dot(N,right),dot(N,up));
+        gl_Position.xy+=axis/max(length(axis),.12)*2.*pixelStep*inkColor.w*d;
+        gl_Position.z+=d*.00004;
+    }
 }
 `;
 const fragment=`#version 300 es
@@ -78,6 +85,7 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 b,float r,float m){
     return ((1.-F)*(1.-m)*b/3.14159+D*G*F)*nl;
 }
 void main(){
+    if(pass==4){pixel=texture(albedo,vec2(.5+.5*uv.x,.5-.5*uv.y));return;}
     if(pass==1){pixel=vec4(1.);return;}
     if(pass==2){pixel=vec4(tone(sky(normalize(forward+uv.x*tangent.x*right+uv.y*tangent.y*up),0.)),1.);return;}
     vec3 v=normalize(eye-pos),n=normalize(N),b=base;
@@ -125,8 +133,19 @@ void main(){
         c+=brdf(n,v,dir,b,r,m)*colors[i]*fall*fall*6.*cone;
     }
     if(style==3)c=mix(c,min(refl,vec3(1.5)),.1+.6*pow(1.-max(0.,dot(n,v)),4.));
+    if(style==5){
+        float nl=dot(n,sun);
+        float band=smoothstep(toon.x-toon.y,toon.x+toon.y,nl)*smoothstep(.08,.82,vis);
+        vec3 dark=shadeTint.rgb*(.68+.32*smoothstep(-.58,-.36,nl))+ambient*shadeTint.a;
+        vec3 key=mix(vec3(1.),sunlight,.47)*(.75+energy*.16);
+        vec3 cel=b*mix(dark,key,band)*(.58+.42*ao);
+        cel+=smoothstep(.965-.1*r,.982-.1*r,dot(n,normalize(v+sun)))*toon.z*band*mix(vec3(1.),b,m);
+        cel+=rimTint.rgb*rimTint.a*smoothstep(.52,.92,1.-max(0.,dot(n,v)))*clamp(.55+nl,0.,1.);
+        c=mix(c,cel,toon.w);
+    }
+    if(pass==3){if(dot(N,eye-pos)>=0.)discard;c=inkColor.rgb;}
     if(style==4)c=b;
-    c+=b*emission;
+    if(pass!=3)c+=b*emission;
     vec3 haze=mist*.9+sunlight*pow(max(dot(-v,sun),0.),12.)*.43;
     pixel=vec4(tone(mix(c,haze,1.-exp(-distance(pos,eye)*fog))),1.);
 }
@@ -224,11 +243,17 @@ export async function graphics(canvas,mod,game,init,files){
             v("colors["+j+"]",col);
         });
         const casting=w.shadows!==false;
-        function batches(depth){
-            i("pass",depth?1:0);
+        const t=w.toon||{};
+        gl.uniform2f(loc("pixelStep"),1/canvas.width,1/canvas.height);
+        gl.uniform4f(loc("toon"),t.edge??.12,t.softness??.055,t.highlight??.23,t.mix??.94);
+        gl.uniform4f(loc("shadeTint"),...linear(t.shade||"#938bc4"),t.bounce??.14);
+        gl.uniform4f(loc("inkColor"),...linear(t.ink||"#251d37"),t.outline??1.3);
+        gl.uniform4f(loc("rimTint"),...linear(t.rimColor||"#ffe0b0"),t.rim??.42);
+        function batches(depth,outline=false){
+            i("pass",depth?1:outline?3:0);
             r.draw.forEach(([id,mat,p,n,cast],j)=>{
                 if(depth&&!cast)return;
-                const m=init.materials[mat],b=cache[id];
+                const m=init.materials[mat],b=cache[id];if(outline&&m.style!==5)return;
                 i("style",m.style);f("accent",m.accent);
                 if(!depth){
                     v("base",m.base);f("metal",m.metal);f("rough",m.rough);
@@ -256,6 +281,7 @@ export async function graphics(canvas,mod,game,init,files){
         for(let k=0;k<7;k++)gl.disableVertexAttribArray(k);
         gl.disable(gl.DEPTH_TEST);i("pass",2);gl.drawArrays(gl.TRIANGLES,0,3);
         gl.enable(gl.DEPTH_TEST);batches(false);
+        if(t.outline!==0&&init.materials.some(m=>m.style===5))batches(false,true);
         if(gl.isContextLost())throw Error("WebGL context lost");
     }
     return {render,clear:()=>cache.forEach((_,j)=>release(j)),error:()=>gl.getError()};

@@ -1,0 +1,21 @@
+[
+  {
+    "op": "step",
+    "frames": 280,
+    "move": [
+      1,
+      0
+    ]
+  },
+  {
+    "op": "step",
+    "use": true
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.gems": 3,
+      "snapshot.won": true
+    }
+  }
+]

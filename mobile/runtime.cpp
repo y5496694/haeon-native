@@ -176,6 +176,26 @@ struct Player {
     void render(int width, int height) {
         GLint framebuffer;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+        if (w->data.has("plane")) {
+            auto& p = w->data.at("plane");
+            int unit = p.integer("ppu");
+            int fw = int(p.at("size")[0].f()) * unit, fh = int(p.at("size")[1].f()) * unit;
+            auto pixels = w->draw2(fw, fh);
+            glUseProgram(program);
+            bind(0, textures.at(""));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fw, fh, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            float scale = std::min(float(width) / fw, float(height) / fh);
+            int dw = int(fw * scale), dh = int(fh * scale);
+            glViewport((width - dw) / 2, (height - dh) / 2, dw, dh);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glDisable(GL_DEPTH_TEST);
+            i("pass", 4);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            require(glGetError() == GL_NO_ERROR, "Sprite frame failed");
+            return;
+        }
         float aspect = float(width) / height;
         auto cam = w->camera();
         auto& s = *scene;
@@ -236,11 +256,22 @@ struct Player {
             glVertexAttribDivisor(idx, rate);
         };
         bool shadows = w->settings().yes("shadows", true);
-        auto batches = [&](bool onlyShadow) {
-            i("pass", onlyShadow ? 1 : 0);
+        auto& tc = w->settings().at("toon");
+        glUniform2f(loc("pixelStep"), 1.f / width, 1.f / height);
+        glUniform4f(loc("toon"), tc.num("edge", .12f), tc.num("softness", .055f), tc.num("highlight", .23f),
+                    tc.num("mix", .94f));
+        auto tint = [&](const char* key, V col, float val) { glUniform4f(loc(key), col.x, col.y, col.z, val); };
+        tint("shadeTint", color(tc.str("shade", "#938bc4")), tc.num("bounce", .14f));
+        tint("inkColor", color(tc.str("ink", "#251d37")), tc.num("outline", 1.3f));
+        tint("rimTint", color(tc.str("rimColor", "#ffe0b0")), tc.num("rim", .42f));
+        bool hasInk = false;
+        auto batches = [&](bool onlyShadow, bool outline = false) {
+            i("pass", onlyShadow ? 1 : outline ? 3 : 0);
             for (auto& draw : s.draws) {
                 if (onlyShadow && !draw.shadow) continue;
                 auto& m = s.materials.at(draw.material);
+                if (outline && m.style != 5) continue;
+                if (m.style == 5) hasInk = true;
                 auto& b = buffers.at(draw.mesh);
                 i("style", m.style);
                 f("accent", m.accent);
@@ -289,6 +320,7 @@ struct Player {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glEnable(GL_DEPTH_TEST);
         batches(false);
+        if (hasInk && tc.num("outline", 1.3f) > 0) batches(false, true);
         require(glGetError() == GL_NO_ERROR, "GLES frame failed");
     }
 };
@@ -353,8 +385,10 @@ string frame(int width, int height, double seconds, float side, float forward, f
         prefix = (p.client.zone < 0 ? string("ONLINE") : ("WORLD " + std::to_string(p.client.zone + 1))) +
                  "  /  " + std::to_string(w.remote.fields().size()) + "     ";
     }
+    if (w.won && w.data.has("gallery"))
+        return prefix + "COMPLETE   /   " + std::to_string(w.state.integer("score")) + " PTS";
     if (w.won) return prefix + w.data.at("hud").str("ending", "Complete");
-    if (w.frame < w.messageUntil) return prefix + w.message;
+    if (!w.caption().empty()) return prefix + w.caption();
     return prefix + (w.prompt.empty() ? w.objective : w.prompt);
 }
 string endpoint() {

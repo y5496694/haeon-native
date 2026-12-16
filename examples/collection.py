@@ -1,4 +1,4 @@
-"""Build and verify the six-scene static web distribution with the engine CLI."""
+"""Build and verify the nine-scene static web distribution with the engine CLI."""
 
 import argparse
 import json
@@ -16,6 +16,9 @@ SAMPLES = {
     "Stride": "stride",
     "Studio": "studio",
     "Atelier": "atelier",
+    "Pulse": "pulse",
+    "Glade": "glade",
+    "Harbor": "harbor",
 }
 
 

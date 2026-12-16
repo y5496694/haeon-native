@@ -9,6 +9,7 @@ __pycache__/
 _tests/
 *.user
 *.pdb
+*.blend[0-9]*
 *.obj
 *.exe
 *.dll

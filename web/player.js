@@ -38,7 +38,20 @@ async function bytes(path,start,len){
 }
 const mod=await window.Haeon(window.localGame?{wasmBinary:await bytes("haeon.wasm")}:{});
 const {run,fill,game,files,init,geometry,settle}=await prepare(mod,bytes);
-const gpu=await graphics(canvas,mod,game,init,files);
+function sprites(){
+    const screen=canvas.getContext("2d"),source=document.createElement("canvas"),ctx=source.getContext("2d");
+    return {clear(){},error(){return 0},render(s){
+        const [ptr,w,h]=s.flat;
+        if(source.width!==w||source.height!==h){source.width=w;source.height=h;}
+        const rgba=new Uint8ClampedArray(mod.HEAPU8.buffer,ptr,w*h*4);
+        ctx.putImageData(new ImageData(rgba,w,h),0,0);
+        const scale=Math.min(canvas.width/w,canvas.height/h);
+        screen.imageSmoothingEnabled=false;
+        screen.fillStyle="#0c1019";screen.fillRect(0,0,canvas.width,canvas.height);
+        screen.drawImage(source,(canvas.width-w*scale)/2,(canvas.height-h*scale)/2,w*scale,h*scale);
+    }};
+}
+const gpu=game.plane?sprites():await graphics(canvas,mod,game,init,files);
 const online=JSON.parse(new TextDecoder().decode(await bytes("room.json"))).players;
 const preset=game.world.look||[0,0], hud=game.hud||{};
 let look=[...preset],last=0,acc=0,playing=false,overlay=true,keys=new Set(),pressed=new Set(),axis=[0,0],drag=null,paused=false;
@@ -48,6 +61,12 @@ $("title").textContent=game.title.split("/")[0].trim().toUpperCase();
 $("subtitle").textContent=game.title.split("/").slice(1).join(" / ").trim()||hud.location||hud.objective||"";
 $("mode").textContent=online?"CO-OP   /   "+online:"SINGLE PLAYER";
 $("instructions").textContent=touch?"왼쪽 이동  ·  오른쪽 시점 조절  ·  버튼으로 상호작용":"WASD 이동     ·     마우스 시점     ·     Space 점프     ·     E 사용";
+if(game.gallery){
+    $("instructions").textContent=touch?"오른쪽 시점 조절   ·   스캔   ·   Q 장비   ·   T 전원 팩":hud.help;
+    document.querySelector('[data-key="KeyE"]').textContent="스캔";
+}else if(game.plane){
+    $("instructions").textContent=touch?"왼쪽 이동   ·   오른쪽 버튼으로 점프와 사용":hud.help;
+}
 $("label").textContent=hud.chapter||"HAEON    /    EXPLORER";
 $("chapter").textContent=hud.location||hud.chapter||game.title;
 if(touch)$("touch").style.display="block";
@@ -89,22 +108,23 @@ function render(){
     gpu.render(s);mix(s.sounds);
     if(s.stream.requests.length)fill(s.stream);
     if(s.geometry.ready===false)geometry(s.geometry).catch(fail);
-    $("goal").textContent=s.won?(hud.ending||"완료"):s.objective;
+    $("goal").textContent=s.won?(hud.ending||"완료")+(game.gallery?"   /   "+s.state.score+" PTS":""):s.objective;
     $("count").textContent=hud.counter?(s.state[hud.counter]||0)+"  /  "+hud.count:"";
     $("toast").textContent=s.message;
     $("hint").textContent=s.prompt;
-    $("aim").hidden=hud.reticle===false;
+    $("aim").hidden=hud.reticle===false||s.won||s.cinematic;
     stats={geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0,zone:packet?.zone??null};
 }
 function resetInput(){keys.clear();pressed.clear();drag=null;axis=[0,0];$("stick").firstElementChild.style.transform=""}
 function turn(x,y){
+    if(game.plane)return;
     look[0]=Math.max(-89,Math.min(89,look[0]-y*.16));look[1]=(look[1]-x*.16)%360;
 }
 function grab(){
-    if(!touch&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{});
+    if(!game.plane&&!touch&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{});
 }
 canvas.onpointerdown=e=>{
-    if(e.pointerType==="mouse")grab();
+    if(e.pointerType==="mouse"){if(game.gallery&&e.button===0)pressed.add("KeyE");grab();}
     else{canvas.setPointerCapture(e.pointerId);drag=e;}
 };
 canvas.onpointermove=e=>{
@@ -173,7 +193,7 @@ function controls(){
     const move=[clamp(axis[0]+Number(keys.has("KeyD"))-Number(keys.has("KeyA"))),
                 clamp(axis[1]+Number(keys.has("KeyW"))-Number(keys.has("KeyS")))];
     const buttons=Object.keys(game.bindings||{}).filter(k=>pressed.has("Key"+k));
-    const input={move,look,buttons,use:held("KeyE"),jump:held("Space"),sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
+    const input={move,look,buttons,use:game.gallery?pressed.has("KeyE"):held("KeyE"),jump:held("Space"),sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
     pressed.clear();return input;
 }
 async function unpackGrid(raw){

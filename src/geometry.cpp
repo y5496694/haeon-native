@@ -177,12 +177,20 @@ Scene::Scene(const World& w) {
             m.accent = d.num("amplitude", .14f);
             m.shallow = color(d.str("shallow", "#32868d"));
         }
+        if (kind == "toon" || (w.settings().at("toon").str("scope") == "all" && m.style == 0)) m.style = 5;
         if (d.yes("unlit")) m.style = 4;
         surfaces[id] = int(materials.size());
         materials.push_back(m);
     }
+    auto glbStart = materials.size();
     for (auto& [key, rel] : w.data.at("assets").fields())
         if (path(rel.text()).extension() == ".glb") models[key] = loadModel(w.asset(key), key);
+    auto& toon = w.settings().at("toon");
+    if (toon.object() && toon.str("scope") != "marked") {
+        materials[0].style = 5;
+        for (size_t i = glbStart; i < materials.size(); i++)
+            materials[i].style = 5;
+    }
     building = &w;
     std::set<string> streamed;
     for (auto& [key, p] : w.pages)

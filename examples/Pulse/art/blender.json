@@ -1,0 +1,30 @@
+{
+  "nova": {
+    "source": "Pulse.blend",
+    "collection": "nova"
+  },
+  "novaCell": {
+    "source": "Pulse.blend",
+    "collection": "novaCell"
+  },
+  "plate": {
+    "source": "Pulse.blend",
+    "collection": "plate"
+  },
+  "signs": {
+    "source": "Pulse.blend",
+    "collection": "signs"
+  },
+  "truss": {
+    "source": "Pulse.blend",
+    "collection": "truss"
+  },
+  "vega": {
+    "source": "Pulse.blend",
+    "collection": "vega"
+  },
+  "vegaCell": {
+    "source": "Pulse.blend",
+    "collection": "vegaCell"
+  }
+}

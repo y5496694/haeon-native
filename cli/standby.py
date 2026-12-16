@@ -218,7 +218,10 @@ class Sessions:
         else:
             self.delivery.local.forward(index, doc, raw, count, filtered)
         stats = self.delivery.stats(index)
-        return {k: sum(s.get(k, 0) for s in stats) for k in ("clients", "coalesced", "packets", "bytes")}
+        return {
+            k: sum(s.get(k, 0) for s in stats)
+            for k in ("clients", "coalesced", "packets", "bytes", "idle_skipped")
+        }
 
     async def listen(self, remote):
         try:

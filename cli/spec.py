@@ -9,12 +9,15 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
 GEO = KINDS[:7]
 ACTIONS = {
+    "sequence": "name?:id time?:cursor silent?:bool",
+    "actor2d": "actor:id at?:v2 visible?:bool sprite?:id",
+    "tile2d": "col:int row:int tile:str",
     "set": "key:id value:scalar",
     "add": "key:id value:num",
     "enable": "id:id",
@@ -66,7 +69,7 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """toon:toon geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
 ENTITY = """blendSpace:blendSpace motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
@@ -77,13 +80,24 @@ MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scal
 unlit:bool wind:nonneg amplitude:nonneg shallow:color moss:unit"""
 HUD = "chapter:str objective:str location:str help:str compass:bool reticle:bool ending:str targets:ids count:hudcount counter:id"
 TYPES = {
+    "toon": "scope:scope shade:color ink:color rimColor:color outline:nonneg edge:num softness:pos highlight:nonneg bounce:nonneg rim:nonneg mix:unit",
+    "sequence": "length:ticks keys:cameraKeys track:id actors:actorTracks events:cues subtitles:lines hold:bool lock:bool end:id",
+    "cameraKey": "time:cursor at:v3 focus:v3 fov:fov roll:num curve:curve",
+    "actorKey": "time:cursor at:v3 rot:v3 curve:curve",
+    "cue": "time:cursor event:id",
+    "line": "time:cursor until:ticks text:str",
+    "plane": "mode:mode2 hero:id walk:id air:id body:v2 size:v2 ppu:ppu sky:color horizon:color palette:palette sprites:sprites map:grid tiles:tiles2 actors:actors2 fixed:bool",
+    "sprite": "frames:frames2 ticks:ticks asset:id cell:v2",
+    "tile": "sprite:id kind:tileKind",
+    "actor2": "at:v2 size:v2 sprite:id shift:v2 period:ticks parallax:nonneg layer:int event:id use:bool solid:bool repeat:bool once:bool",
     "blendSpace": "points:blendPoints faces:blendFaces markers:markers",
     "blendPoint": "at:v2 clip:str",
     "marker": "phase:unit event:id",
     "motionSet": "root:joint joints:bones clips:clipNames stride:ticks poseWeight:nonneg velocityWeight:nonneg trajectoryWeight:pos",
     "transition": "when:state clip:str fade:ticks rate:pos loop:bool",
     "landscape": "side:tiles density:density seed:int",
-    "project": "landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
+    "gallery": "rigs:ids cells:ids targets:ids radius:pos capacity:count duration:ticks pulse:id wave:id",
+    "project": "gallery:gallery plane:plane sequences:sequences landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
     "world": WORLD,
     "hud": HUD,
     "entity": ENTITY,
@@ -95,6 +109,15 @@ TYPES = {
     "shape": "kind:geo size:size sides:sides tip:nonneg resolution:res frequency:pos island:bool seed:int",
 }
 REQUIRED = {
+    "gallery": "rigs cells targets radius capacity duration pulse",
+    "sequence": "length keys",
+    "cameraKey": "time at focus fov",
+    "actorKey": "time at rot",
+    "cue": "time event",
+    "line": "time until text",
+    "plane": "mode hero size ppu sprites map tiles",
+    "tile": "sprite kind",
+    "actor2": "at size sprite",
     "blendSpace": "points faces",
     "blendPoint": "at clip",
     "marker": "phase event",
@@ -108,6 +131,12 @@ REQUIRED = {
     "waypoint": "at links",
 }
 MAPS = {
+    "sequences": "sequence",
+    "actorTracks": "actorKeys",
+    "sprites": "sprite",
+    "palette": "color",
+    "tiles2": "tile",
+    "actors2": "actor2",
     "bindings": "id",
     "navigation": "waypoint",
     "assets": "str",
@@ -119,6 +148,12 @@ MAPS = {
     "checks": "test",
 }
 LISTS = {
+    "cameraKeys": ("cameraKey", 1, 4096),
+    "actorKeys": ("actorKey", 1, 4096),
+    "cues": ("cue", 0, 4096),
+    "lines": ("line", 0, 4096),
+    "grid": ("str", 1, 2048),
+    "frames2": ("grid", 1, 512),
     "blendPoints": ("blendPoint", 3, 256),
     "blendFaces": ("blendFace", 1, 512),
     "blendFace": ("joint", 3, 3),
@@ -135,6 +170,8 @@ LISTS = {
     "ops": ("op", 0, 10000),
 }
 LIMITS = {
+    "cursor": (0, 216000),
+    "ppu": (4, 128),
     "joint": (0, 65535),
     "pagecount": (1, 4096),
     "raybudget": (1, 1000000),
@@ -158,11 +195,15 @@ LIMITS = {
     "int": (-(2**31), 2**31 - 1),
 }
 ENUM = {
+    "scope": ["all", "models", "marked"],
+    "curve": ["linear", "smooth", "cut", "spline"],
+    "mode2": ["platform", "topdown"],
+    "tileKind": ["solid", "platform", "hazard", "decor"],
     "raymode": ["d3d11", "compute", "dxr", "auto"],
     "kind": KINDS,
     "geo": GEO,
     "body": ["none", "static", "rigid"],
-    "style": ["pbr", "stone", "sea", "leaf"],
+    "style": ["pbr", "stone", "sea", "leaf", "toon"],
 }
 VECTORS = {"v2": 2, "v3": 3, "size": 3, "tx": 9}
 
@@ -589,6 +630,9 @@ def compile_project(root, raw):
             require(
                 static(e) and name in game["entities"], name + " paging requires a static top-level entity"
             )
+    from authoring import validate_media
+
+    validate_media(root, game, refs)
     for key in game["hud"].get("targets", []):
         require(key in names and not names[key].get("paged"), "Compass target must be resident " + key)
     for key, r in game["rules"].items():
@@ -602,6 +646,21 @@ def compile_project(root, raw):
         if r["on"] == "arrive":
             require(r.get("target") in names, key + " missing arrival target")
         for a in r["actions"]:
+            if a["op"] == "sequence" and a.get("name"):
+                seq = game.get("sequences", {}).get(a["name"])
+                require(seq and a.get("time", 0) <= seq["length"], "Missing sequence or invalid time")
+            if a["op"] == "tile2d":
+                plane = game.get("plane", {})
+                rows = plane.get("map", [])
+                require(
+                    0 <= a["row"] < len(rows)
+                    and 0 <= a["col"] < len(rows[0])
+                    and (a["tile"] == "." or a["tile"] in plane["tiles"]),
+                    "Invalid tile edit",
+                )
+            if a["op"] == "actor2d":
+                require(a["actor"] in game.get("plane", {}).get("actors", {}), "Missing 2D actor")
+                require("sprite" not in a or a["sprite"] in game["plane"]["sprites"], "Missing sprite")
             if "target" in a and a["op"] != "ik":
                 require(a["target"] in names, key + " missing camera focus")
             if "to" in a:

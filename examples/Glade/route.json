@@ -1,0 +1,68 @@
+[
+  {
+    "op": "step",
+    "frames": 73,
+    "move": [
+      1,
+      0
+    ]
+  },
+  {
+    "op": "step",
+    "frames": 1,
+    "move": [
+      1,
+      0
+    ],
+    "jump": true
+  },
+  {
+    "op": "step",
+    "frames": 139,
+    "move": [
+      1,
+      0
+    ]
+  },
+  {
+    "op": "step",
+    "frames": 1,
+    "move": [
+      1,
+      0
+    ],
+    "jump": true
+  },
+  {
+    "op": "step",
+    "frames": 99,
+    "move": [
+      1,
+      0
+    ]
+  },
+  {
+    "op": "step",
+    "frames": 1,
+    "move": [
+      1,
+      0
+    ],
+    "jump": true
+  },
+  {
+    "op": "step",
+    "frames": 116,
+    "move": [
+      1,
+      0
+    ]
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.gems": 3,
+      "snapshot.won": true
+    }
+  }
+]

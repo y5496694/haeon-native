@@ -130,7 +130,7 @@ void Hud::diamond(int x, int y, int r, bool full) {
 }
 const void* Hud::draw(const World& w) {
     auto& h = w.data.at("hud");
-    string msg = w.frame < w.messageUntil ? w.message : "";
+    string msg = w.caption();
     int count = int(w.state.num(h.str("counter", "score")));
     string id = J(A{w.hud, w.won, w.paused, w.objective, w.prompt, msg, count, w.yaw, w.player.feet.json(),
                     w.data.str("revision"), w.data.str("title")})
@@ -149,6 +149,7 @@ const void* Hud::draw(const World& w) {
         diamond(mid, height / 2 - u(100), u(17), true);
         print(mid, height / 2 - u(64), h.str("chapter", w.data.str("title")), 18, true, true);
         print(mid, height / 2 - u(22), h.str("ending", "COMPLETE"), 40, true);
+        if (w.data.has("gallery")) print(mid, height / 2 + u(28), msg, 21, true, true);
         print(mid, height / 2 + u(65), "R     /     다시 시작", 16, true);
     } else {
         print(u(47), u(31), h.str("chapter", w.data.str("title")), 17, false, true);
@@ -175,14 +176,15 @@ const void* Hud::draw(const World& w) {
                 diamond(mid + u(std::clamp(a, -.7f, .7f) * 313), u(30), u(6), true);
             }
         }
-        if (h.yes("reticle", true)) {
+        if (!w.shot.has("sequence") && h.yes("reticle", true)) {
             int r = std::max(2, u(2.4f));
             Ellipse(dc, mid - r, height / 2 - r, mid + r + 1, height / 2 + r + 1);
         }
         print(u(46), height - u(54),
               h.str("help", "WASD   이동       SHIFT   달리기       SPACE   점프       E   상호작용"), 15);
         print(width - u(152), height - u(54), h.str("location"), 15, true);
-        if (!w.prompt.empty()) print(mid, height / 2 + u(50), "[ E ]   " + w.prompt, 19, true);
+        if (!w.prompt.empty())
+            print(mid, height / 2 + u(50), (w.data.has("gallery") ? "" : "[ E ]   ") + w.prompt, 19, true);
         if (!msg.empty()) print(mid, height - u(149), msg, 21, true, true);
         if (w.paused) print(mid, height / 2 - u(72), "P   /   일시 정지", 25, true);
     }
@@ -392,6 +394,7 @@ LRESULT CALLBACK Window::procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             self->focus = true;
             return 0;
         case WM_LBUTTONDOWN:
+            self->edge[VK_LBUTTON] = true;
             self->lock(true);
             return 0;
         case WM_KEYDOWN:
@@ -440,6 +443,7 @@ Input Window::readInput(World& w) {
     dx = dy = 0;
     Input keys{float(held['D'] - held['A']), float(held['W'] - held['S']), held[VK_SHIFT], pressed(VK_SPACE),
                pressed('E')};
+    if (pressed(VK_LBUTTON) && w.data.has("gallery")) keys.use = true;
     for (auto& [letter, action] : w.data.at("bindings").fields())
         if (letter.size() == 1 && pressed((unsigned char)letter[0])) keys.buttons.push_back(letter);
     return keys;

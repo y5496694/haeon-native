@@ -11,6 +11,7 @@ void World::replicate(const J& packet, const string& id) {
     frame = s.integer("frame");
     state = s.at("state");
     shot = s.at("camera");
+    if (data.has("plane")) layer2 = s.at("plane");
     prompt = self.str("prompt");
     objective = s.str("objective");
     won = s.yes("won");
@@ -46,6 +47,8 @@ void World::replicate(const J& packet, const string& id) {
     for (auto& a : packet.at("sounds").items())
         sounds.push_back({a.str("asset"), a.num("db"), a.yes("loop"), {}});
     syncBodies();
+    sequenceStep(false);
+    galleryStep({}, false);
     pump();
     stream();
 }

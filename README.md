@@ -2,16 +2,20 @@
 
 **C++20 · Direct3D 11/12 · WebAssembly · WebGL 2 · OpenGL ES 3 · Authoritative co-op**
 
-A 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
+A 2D and 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
 
-![Vesper rendered by Haeon Native](docs/vesper.png)
+![PULSE rendered by Haeon Native](docs/pulse.png)
 
-해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
+해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 2D·3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.10.0** · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.11.0** · [Blender 제작·PULSE·컷신·카툰·2D](docs/authoring.md) · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
+| PULSE 광학 훈련장 | `.\haeon.cmd run examples/Pulse` |
+| 블렌더 원본과 프로젝트 복제 | `.\haeon.cmd init .\Field --template pulse` |
+| 컬렉션 일괄 갱신 | `.\haeon.cmd blender .\Field` |
+| 횡스크롤과 탑다운 | `.\haeon.cmd run examples/Glade` · `.\haeon.cmd run examples/Harbor` |
 | Windows | `.\haeon.cmd run examples/Vesper` |
 | 오프라인 브라우저 | `.\haeon.cmd html examples/Vesper --out .\Vesper.html` |
 | 모바일·태블릿 웹 | `.\haeon.cmd web examples/Vesper --out .\Web` |
@@ -25,6 +29,12 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 | 오프라인 패스 트레이싱 | `.\haeon.cmd trace examples/Atrium --out .\study.png --samples 16 --timeout 300` |
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
+
+## 0.11의 게임 제작 도구
+
+기본 3D 원본 형식은 Blender입니다. [편집 가능한 원본](examples/Pulse/art/Pulse.blend)과 [컬렉션 목록](examples/Pulse/art/blender.json)을 함께 관리합니다. 해온에서 60Hz 카메라·액터 트랙과 이벤트를 조립하고, CLI로 장면을 플레이하거나 프레임을 녹화합니다. [카툰 프리셋](examples/toon-dusk.patch.json)과 [2D 게임 제작법](docs/authoring.md)도 제공합니다.
+
+영속 서버는 미러링 시 플레이어 데이터를 묶어 저장합니다. [2,048개 로컬 연결 실험](docs/validation.md)에서 장애 전후 복구와 부하에 따른 틱 속도를 측정했습니다.
 
 ## 0.10의 조정 서버 복구
 
@@ -121,9 +131,9 @@ Windows, Android 네이티브 앱과 Chrome이 한 서버에 접속한 상태에
 
 ## 웹 샘플 모음 실행
 
-웹 ZIP을 푼 뒤 `index.html`이 있는 디렉터리에서 `python -m http.server 8000 --bind 127.0.0.1`을 실행하고 브라우저로 `http://127.0.0.1:8000/`을 여세요. Vesper, Northfall, Foundry, Stride, Studio, Atelier를 선택할 수 있습니다. 키보드 방향키로 장면을 전환하거나 모바일에서 썸네일을 옆으로 밀어 선택하세요. 종료할 때는 터미널에서 Ctrl+C를 누릅니다.
+웹 ZIP을 푼 뒤 `index.html`이 있는 디렉터리에서 `python -m http.server 8000 --bind 127.0.0.1`을 실행하고 브라우저로 `http://127.0.0.1:8000/`을 여세요. Vesper, Northfall, Foundry, Stride, Studio, Atelier, Pulse, Glade, Harbor를 선택할 수 있습니다. 키보드 방향키로 장면을 전환하거나 모바일에서 썸네일을 옆으로 밀어 선택하세요. 종료할 때는 터미널에서 Ctrl+C를 누릅니다.
 
-Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examples/collection.py --out .\Games.zip`으로 여섯 장면을 생성하고 검증합니다. 개별 게임은 `web` 명령으로 내보낼 수 있습니다.
+Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examples/collection.py --out .\Games.zip`으로 아홉 장면을 생성하고 검증합니다. 개별 게임은 `web` 명령으로 내보낼 수 있습니다.
 
 ## 1. 소스에서 빌드하기
 
@@ -209,7 +219,7 @@ $room.url
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 38개와 런타임 연산 47개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 39개와 런타임 연산 50개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
 | 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |
