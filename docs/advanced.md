@@ -1,4 +1,4 @@
-# 0.6 제작과 운영 가이드
+# 0.7 제작과 운영 가이드
 
 저장소 루트에서 실행합니다. PowerShell 예시의 `.\haeon.cmd`는 다른 운영체제에서 `python3 cli/haeon.py`로 바꿀 수 있습니다. Windows 전용 명령은 아래에 별도로 표시합니다. 입력에는 `@파일`, 표준 입력 `-` 또는 JSON 문자열을 사용합니다. 빌드 산출물은 새 경로를 지정합니다.
 
@@ -39,11 +39,27 @@ Windows D3D11의 기본값은 광선 추적 끄기입니다. `{"op":"rt","enable
 | `rayBackend` | `backend` | `d3d11` 기본값, `compute` 자체 BVH 순회, `dxr` 인라인 광선 쿼리, `auto` DXR 지원 시 우선 사용 |
 | `rayBounces` | `bounces` | 0~6, 기본 1 |
 | `rayAccumulate` | `accumulate` | 동일한 장면에 누적할 표본 1~4096, 기본 64 |
+| `rayTextureMB` | `textureMB` | 1~1024 MiB, 기본 256. D3D12 텍스처의 RGBA8 픽셀과 밉 체인 예산 |
 | `rayDenoise` | `denoise` | 깊이와 법선에 따른 필터 횟수 0~2, 기본 2 |
 
-`gpu` 응답에서 `software`와 `inlineDXR`를 함께 확인하세요. 명시한 `dxr`가 불가능하면 오류가 납니다. `--driver warp`는 소프트웨어 드라이버를 선택합니다. `compute`와 `dxr`는 카메라에서 광선을 생성하고 금속도·거칠기·방출색·기본색, 평활 법선, 광원을 사용합니다. UV 텍스처, 환경맵, 투명 표면, 움직임 재투영은 이 경로에서 지원하지 않습니다. 거리와 삼각형 예산 밖의 표면은 카메라 광선에서도 빠집니다. `rayRoughness`와 `rayShadows` 스위치는 D3D11용입니다.
+`gpu` 응답에서 `software`와 `inlineDXR`를 함께 확인하세요. 명시한 `dxr`가 불가능하면 오류가 납니다. `--driver warp`는 소프트웨어 드라이버를 선택합니다. `compute`와 `dxr`는 카메라에서 광선을 생성하고 금속도·거칠기·방출색·기본색, 평활 법선, 광원을 사용합니다. UV 색상과 법선, ORM, 파노라마 환경맵과 알파를 지원합니다. 알파는 확률적으로 교차를 통과시키므로 표본이 적을 때 잡음이 생깁니다. 유리 굴절과 움직임 재투영은 지원하지 않습니다. 거리와 삼각형 예산 밖의 표면은 카메라 광선에서도 빠집니다. `rayRoughness`는 D3D11에만 적용됩니다. `rayShadows`는 D3D12에서도 태양 가림을 제어합니다.
 
 `capture --warmup N`은 최종 출력 전에 N회 추가로 렌더링합니다. `metrics.path`에서 `backend`, `dispatches`, `samples`, `bounces`, `denoise`, `dxrBuilds`를 읽으세요. 장면이나 카메라가 바뀌면 누적을 재시작합니다. 광선용 삼각형이 하나도 없으면 기본 렌더링으로 돌아가며 `backend`는 `empty`입니다. `benchmark`는 표본 한도에 도달해도 다음 측정마다 광선을 계산합니다. Windows의 12프레임 예열과 측정 프레임을 합산한 `dispatches`로 확인하세요.
+
+### 재질 생성과 GPU 예산
+
+```powershell
+.\haeon.cmd init .\Lab --template atelier
+.\haeon.cmd surface .\Lab fresh --preset patina --seed 34 --resolution 512 --scale 1
+'[{"op":"replace","path":"/entities/globe1/mat","value":"fresh"}]' | .\haeon.cmd patch .\Lab -
+'[{"op":"rt","enabled":true,"backend":"auto","textureMB":1,"accumulate":8}]' | .\haeon.cmd capture .\Lab --ops - --warmup 7 --size 640x360 --no-hud --quality low --out .\limited.png
+```
+
+`surface`는 반복 경계가 맞는 RGB PNG 3장과 재질을 프로젝트에 등록합니다. `marble`, `patina`, `weave`, `slate`, `glaze` 중 하나를 선택합니다. 정사각형 한 변은 64, 128, 256, 512, 1024 중 하나이며 기본값은 256입니다. 기본 시드는 17입니다. `--scale`은 양수이며 커질수록 무늬가 자주 반복됩니다. 기존 재질을 교체하려면 `--replace`를 사용합니다. `--rev`로 동시 편집을 검사합니다. `undo`는 프로젝트 참조를 복구합니다. 해시로 이름을 붙인 파일은 이전 리비전을 위해 디스크에 남습니다.
+
+`texture`는 색상, `normal`은 접선 공간의 방향, `orm`의 RGB는 각각 주변 가림, 거칠기, 금속도입니다. 외부 PNG·JPEG 또는 GLB 내장 이미지도 같은 경로를 사용합니다. D3D12는 [텍스처 표](../src/pathmaps.hpp)를 만들고 같은 자산과 색상 해석을 공유하는 참조를 합칩니다. 남은 공간을 아직 처리하지 않은 맵에 나누고, 한도를 넘는 이미지는 더 작은 단계부터 보관합니다. 색상 이미지는 선형 공간에서 축소합니다. 광선이 퍼지는 각도와 표면의 UV 밀도에 맞춰 인접한 두 단계에서 색을 읽습니다. 파노라마는 `world.environment`와 `world.ibl`을 사용합니다.
+
+`metrics.path`에서 `maps`, `mipLevels`, `textureBytes`, `reducedMaps`, `alphaTest`를 확인하세요. 예산은 최종 픽셀 버퍼에 적용됩니다. WIC 디코딩, 업로드용 임시 버퍼, 가속 구조, 프레임 버퍼, GPU 할당 정렬은 별도입니다. CPU에서 이미지를 읽고 축소하므로 고해상도 이미지가 많으면 첫 출력이 느려질 수 있습니다. [Atelier 생성 스크립트](../examples/create_atelier.py)는 `python examples/create_atelier.py --out 새폴더`로 실행합니다.
 
 ## 가상화 지오메트리
 
@@ -146,11 +162,16 @@ try {
 | 설정 | 동작 |
 |---|---|
 | `--players` | 각 독립 월드의 접속 한도 1~512. 0은 정적 웹 제공 |
+| `--workers` | 같은 포트에서 전송을 분담할 프로세스 수 1~8. 기본 0은 기존 프로세스에서 직접 처리 |
 | `--shards` | 1~128개 독립 프로세스. 같은 월드에 참여할 때만 물리와 규칙을 공유 |
 | `--hz` | 10, 12, 15, 20 중 선택. 60Hz 고정 틱을 묶어서 전송. 입력 적용도 해당 간격으로 올림 |
 | `--interest` | 반경 밖 다른 플레이어를 전송에서 제외. 0은 제한 해제. 공통 월드 상태는 공유 |
 | `--store` | 웹 루트 밖 SQLite WAL 파일. 게임 리비전과 샤드 수가 같은 경우에만 재시작 |
 | `--profile` | CLI 재접속 키 파일. 서버 주소별로 따로 보관. 브라우저는 탭별 sessionStorage 사용 |
+
+`serve`, `loadtest`와 `browser --peers 2`에 `--workers`를 지정할 수 있습니다. 별도 프로세스가 각 연결의 상태 변경분을 만들고 전송합니다. 월드 입력 처리와 DB 쓰기는 중앙에서 관리합니다. 느린 연결에서 보내지 못한 패킷이 3개 쌓이면 최신 전체 상태로 교체합니다. 프로세스별로도 처리 중인 월드 묶음을 샤드당 3개로 제한합니다. `delivery`에서 전송 패킷 수와 바이트, `coalesced`에서 개별 연결의 병합, `skipped_batches`에서 프로세스의 묶음 생략을 확인합니다. 전송 프로세스가 비정상 종료되면 서버도 종료 절차에 들어갑니다.
+
+`loadtest`는 전용 로컬 서버에 총 2~2,048개 연결을 생성할 수 있습니다. 샤드당 상한은 512개입니다. 설정 상한과 [실제로 시험한 규모](validation.md)를 구분하세요. `--signal`은 샤드별 첫 연결에서 입력을 보냅니다. `connections_by_shard`와 `confirmations_by_shard`를 서로 비교하세요. `--turn-every N`은 N회마다 전후 이동 방향을 바꿉니다. 0이면 계속 전진합니다. 재시작 후 첫 응답까지 물리가 진행되므로 유한한 바닥을 벗어난 캐릭터는 재생성될 수 있습니다.
 
 `/room.json`에서 가용 인원과 각 샤드 접속 수를 확인합니다. 지원하는 WebSocket 클라이언트는 `haeon.grid.v2`로 압축된 월드와 고정 길이 플레이어 레코드를 받습니다. 이전 `haeon.pack.v1`도 지원합니다. 서버는 접속 직후와 40회마다 전체 상태를 보내고 중간에는 월드 변경분과 현재 보이는 플레이어 목록을 전송합니다. CLI와 브라우저는 직전 프레임 번호를 대조합니다.
 

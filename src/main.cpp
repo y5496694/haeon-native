@@ -120,6 +120,7 @@ struct App {
                 } else if (name == "rt") {
                     auto& config = world->data["world"];
                     config["raytrace"] = op.yes("enabled");
+                    if (op.has("textureMB")) config["rayTextureMB"] = op.at("textureMB");
                     if (op.has("denoise")) config["rayDenoise"] = op.at("denoise");
                     if (op.has("backend")) config["rayBackend"] = op.at("backend");
                     if (op.has("bounces")) config["rayBounces"] = op.at("bounces");

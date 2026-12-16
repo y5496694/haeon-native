@@ -11,8 +11,8 @@ class GpuPath {
   public:
     GpuPath(ID3D11Device*, ID3D11DeviceContext*, int width, int height, const string& backend);
     ~GpuPath();
-    void draw(const Rays&, const void* view, size_t size, bool changed, int depth, int samples, int denoise,
-              ID3D11Texture2D*);
+    void draw(const World&, const Scene&, const Rays&, const void* view, size_t size, bool changed, int depth,
+              int samples, int denoise, ID3D11Texture2D*);
     void restartIfFull();
     J stats() const;
 };

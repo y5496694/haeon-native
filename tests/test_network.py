@@ -16,6 +16,8 @@ CLI = [sys.executable, "-B", str(BASE / "cli/haeon.py")]
 
 
 def cli(*args):
+    if args[0] in ("serve", "loadtest"):
+        args = (*args, "--workers", Multiplayer.workers)
     response = subprocess.run([*CLI, *map(str, args)], encoding="utf8", capture_output=True, timeout=90)
     result = json.loads(response.stdout)
     assert result["ok"], result
@@ -181,6 +183,33 @@ class Multiplayer(unittest.TestCase):
         finally:
             cli("server", srv["session"], "--stop")
 
+    def test_uneven_distribution(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            r = cli(
+                "loadtest",
+                self.game,
+                "--clients",
+                17,
+                "--shards",
+                3,
+                "--rounds",
+                10,
+                "--hz",
+                10,
+                "--signal",
+                "F",
+                "released",
+                "true",
+                "--store",
+                Path(scratch) / "worlds.db",
+                "--reconnect",
+            )
+            self.assertEqual(r["connections_by_shard"], [6, 6, 5])
+            self.assertEqual(r["confirmations_by_shard"], [6, 6, 5])
+            self.assertEqual(r["recovery"]["profiles"], 17)
+            self.assertEqual(r["recovery"]["worlds"], 3)
+            self.assertTrue(r["recovery"]["shared_state_checked"])
+
     def test_persistent_load(self):
         with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
             result = cli(
@@ -190,6 +219,8 @@ class Multiplayer(unittest.TestCase):
                 32,
                 "--rounds",
                 10,
+                "--turn-every",
+                5,
                 "--signal",
                 "F",
                 "released",
@@ -207,6 +238,12 @@ class Multiplayer(unittest.TestCase):
             self.assertAlmostEqual(stats["simulation_hz"], 6 * stats["tick_hz"], delta=0.01)
             self.assertGreaterEqual(stats["total_p95_ms"], stats["host_p95_ms"])
             self.assertIn("coalesced", stats)
+            self.assertEqual(len(stats["delivery"]), max(1, self.workers))
+            self.assertGreaterEqual(result["received"], 32 * 9)
+            self.assertGreater(result["slowest_hz"], 0)
+            self.assertEqual(result["turn_every"], 5)
+            self.assertEqual(result["workers"], self.workers)
+            self.assertGreaterEqual(sum(e["packets"] for e in stats["delivery"]), result["received"])
             self.assertEqual(result["recovery"]["profiles"], 32)
             self.assertEqual(result["recovery"]["within_cm"], 32)
             self.assertTrue(result["recovery"]["shared_state_checked"])
@@ -264,6 +301,42 @@ class Multiplayer(unittest.TestCase):
         finally:
             cli("server", srv["session"], "--stop")
 
+    def test_concurrent_profile_and_static_files(self):
+        srv = cli("serve", self.game, "--players", 8, "--shards", 2)
+
+        async def run():
+            async with ClientSession() as http:
+                async with http.get(srv["url"] + "game.json") as response:
+                    self.assertEqual(response.status, 200)
+                    revision = (await response.json())["revision"]
+                async with http.get(srv["url"] + "haeon.wasm", headers={"Range": "bytes=0-3"}) as response:
+                    self.assertEqual(response.status, 206)
+                    self.assertEqual(await response.read(), b"\x00asm")
+                url = srv["url"] + "room?shard=1"
+                from aiohttp import WSServerHandshakeError
+
+                protocols = ["haeon", "session." + "b" * 64]
+                async with http.ws_connect(url, protocols=protocols) as first:
+                    hello = await first.receive_json()
+                    self.assertEqual(hello["revision"], revision)
+                    self.assertEqual(hello["shard"], 1)
+                    with self.assertRaises(WSServerHandshakeError) as err:
+                        await http.ws_connect(url, protocols=protocols)
+                    self.assertEqual(err.exception.status, 409)
+                    async with http.ws_connect(srv["url"] + "room") as second:
+                        self.assertEqual((await second.receive_json())["shard"], 0)
+                        async with http.get(srv["url"] + "room.json") as info:
+                            self.assertEqual((await info.json())["shards"], [1, 1])
+                        await second.send_json(dict(seq=1, buttons=["F"]))
+                        await wait(second, lambda x: x["world"]["state"]["released"])
+                        other = await wait(first, lambda x: x["world"]["frame"] >= 6)
+                        self.assertFalse(other["world"]["state"]["released"])
+
+        try:
+            asyncio.run(run())
+        finally:
+            self.assertTrue(cli("server", srv["session"], "--stop")["closed"])
+
     def test_room(self):
         srv = cli("serve", self.game, "--players", 4)
         try:
@@ -279,5 +352,8 @@ class Multiplayer(unittest.TestCase):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("game", type=Path, help="Web export of Foundry")
-    Multiplayer.game = p.parse_args().game.resolve()
+    p.add_argument("--workers", type=int, default=0)
+    options = p.parse_args()
+    Multiplayer.game = options.game.resolve()
+    Multiplayer.workers = options.workers
     unittest.main(argv=[__file__], verbosity=2)

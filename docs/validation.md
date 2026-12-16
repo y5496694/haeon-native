@@ -1,3 +1,55 @@
+# 0.7.0 검증 기록
+
+[실측값 JSON](measurements-0.7.json) · [운영과 재질 설정](advanced.md) · [자동 검사](../.github/workflows/ci.yml)
+
+Windows x64 한 대에서 C++ 서버와 부하 프로그램을 실행했습니다. 같은 경기장, 반경 3m, 영속 DB, 단일 월드, 512개 WebSocket, 40회 전진 입력, 목표 20Hz 조건에서 소켓 전송을 분리한 전후를 비교했습니다.
+
+| 조건 | 월드 갱신/s | 물리 틱/s | 전원 응답 회차/s | 전원 응답 95백분위 |
+|---|---:|---:|---:|---:|
+| 0.6.0 재실행 | 13.539 | 40.616 | 4.539 | 291.366 ms |
+| 0.7.0 전송 프로세스 4개 | 20.007 | 60.021 | 6.650 | 183.212 ms |
+
+두 경우 모두 512개 연결 전부가 공유 상태 변화를 받았고 프로필 512개를 재접속으로 확인했습니다. 0.7.0에서 1회 갱신에 각 클라이언트가 받은 스냅샷은 평균 9,951바이트, 평균 가시 인원은 35.59명이었습니다. 이 수치는 경기장이나 가시 반경이 바뀌면 달라집니다. 각 조건은 한 번씩 측정했습니다.
+
+| 추가 시험 | 512개 연결, 1개 월드 | 1,024개 연결, 2개 월드 |
+|---|---:|---:|
+| 입력 횟수 × 연결 | 160 × 512 | 40 × 1,024 |
+| 전후 이동 반전 간격 | 20회 | 10회 |
+| 측정 구간 | 23.09초 | 12.19초 |
+| 월드 갱신/s | 20.035 | 9.989, 9.994 |
+| 물리 틱/s | 60.104 | 59.936, 59.965 |
+| 입력 확인 건수 | 81,920 | 40,960 |
+| 공유 상태 확인 | 512 | 512 + 512 |
+| 재시작 후 1cm 이내 복구 | 512 | 1,024 |
+| 전원 응답 95백분위 | 166.112 ms | 391.734 ms |
+
+각 샤드는 별도 C++ 프로세스에서 물리와 게임 규칙을 처리합니다. 1,024개 연결 시험에서 한 사람이 볼 수 있는 월드 인원 상한은 512명입니다. 두 추가 시험 모두 `skipped_batches`와 `coalesced`가 0이었습니다. `tick_hz`와 `simulation_hz`는 최근 최대 300회 활성 갱신 간격을 사용합니다. `client_hz`는 각 소켓의 첫 입력 확인부터 마지막 확인까지의 수신 속도이며, `ack_hz`는 가장 늦은 소켓까지 응답한 초당 회차입니다. 짧은 측정 창이나 대기 중인 패킷에 따라 수신율이 목표값을 약간 넘을 수 있습니다.
+
+첫 160회 직진 시험에서는 서버 복구 후 시선 비교가 실패했습니다. DB에서 경기장 바깥으로 이동해 y=−11.98m까지 떨어진 캐릭터를 발견했습니다. 게임은 y=−12m 아래에서 캐릭터를 재생성하고 시선을 초기화합니다. 재접속 검사는 저장 후 첫 시뮬레이션을 거친 응답을 비교합니다. 아래 왕복 시험에서도 동일한 시선과 위치 비교를 유지했습니다. 인터넷 지연, GPU 클라이언트 수백 대, 수일간 연속 운영과 장애 조치는 별도 시험이 필요합니다.
+
+### 재현
+
+서버용 Python 의존성을 설치하고 새로운 프로젝트와 DB 경로를 사용합니다. 공식 배포본에서 시험용 DB와 키를 제외했습니다.
+
+```powershell
+.\haeon.cmd init .\Arena --template foundry
+.\haeon.cmd patch .\Arena "@examples/arena.patch.json"
+.\haeon.cmd web .\Arena --out .\ArenaWeb
+.\haeon.cmd loadtest .\ArenaWeb --clients 512 --shards 1 --workers 4 --rounds 40 --hz 20 --interest 3 --signal F released true --store .\short.db --reconnect
+.\haeon.cmd loadtest .\ArenaWeb --clients 512 --shards 1 --workers 4 --rounds 160 --turn-every 20 --hz 20 --interest 3 --signal F released true --store .\walk.db --reconnect
+.\haeon.cmd loadtest .\ArenaWeb --clients 1024 --shards 2 --workers 4 --rounds 40 --turn-every 10 --hz 10 --interest 3 --signal F released true --store .\pair.db --reconnect
+```
+
+### 렌더링과 플랫폼
+
+- [Atelier](atelier.png)는 Intel UHD 770에서 `compute`, 1280×720, 256표본, 반사 2회, 필터 2회로 출력했습니다. 이 정지 이미지에서 12개 맵, 밉 레벨 합계 111개, 7,340,016바이트를 사용했습니다.
+- 같은 장면을 WARP에서 320×180, 4표본, 1MiB로 제한했습니다. D3D12 컴퓨트와 DXR 모두 12개 맵을 축소해 총 96단계와 1,048,560바이트를 사용했습니다. RGB 8비트 평균 절대 차이는 0.0129, 0.0107, 0.0080이며 최대 차이는 54, 57, 59였습니다. 물리적 DXR 장치에서의 성능은 미검증입니다.
+- [네이티브 Android 화면](atelier-android.png)은 Android 15 x86_64 가상 기기에 같은 리비전의 검사용 앱을 설치해 촬영했습니다. 1136×640에서 12틱 뒤 `grounded=true`를 확인했습니다. Vesper·Stride·Atelier APK의 v3 디버그 서명과 ARM64·x86_64 라이브러리를 검사했습니다. iOS는 오프라인 및 서버 접속 설정과 리소스를 확인했습니다. iOS 빌드와 실물 모바일 기기 검증이 남아 있습니다.
+- Chrome에서 Foundry 2인 온라인 세션을 `browser --peers 2 --workers 2`로 열어 156틱에 인원 2명과 WebGL 오류 0건을 확인했습니다.
+- CTest 2건, [CLI](../tests/test_engine.py) 30건 통과. [네트워크 테스트](../tests/test_network.py) 8건을 기본 모드와 `--workers 2`에서 각각 통과했습니다. 세 개 월드에 17명을 6·6·5명으로 분배하는 경우도 포함했습니다.
+
+---
+
 # 0.6.0 검증 기록
 
 Windows x64에서 직접 실행한 [측정값 JSON](measurements-0.6.json)입니다. [빌드와 CLI](../README.md), [자동 검사](../.github/workflows/ci.yml)를 함께 제공합니다.

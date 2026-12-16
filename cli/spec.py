@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
@@ -45,7 +45,7 @@ OPS = {
     "audit": "",
     "pose": "id:id",
     "geometry": "wait?:bool",
-    "rt": "enabled:bool backend?:raymode denoise?:filterpasses bounces?:raydepth accumulate?:samples",
+    "rt": "enabled:bool backend?:raymode textureMB?:texmem denoise?:filterpasses bounces?:raydepth accumulate?:samples",
     "trace": "path:str panorama?:bool denoise?:bool samples?:samples bounces?:bounces focus?:pos aperture?:nonneg seed?:int",
     "stream": "wait?:bool",
     "path": "at:v3 to:id",
@@ -65,7 +65,7 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """geometryIO:ioworkers rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
 ENTITY = """motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
@@ -129,6 +129,7 @@ LIMITS = {
     "raybudget": (1, 1000000),
     "raydepth": (0, 6),
     "warmup": (0, 4095),
+    "texmem": (1, 1024),
     "ioworkers": (0, 8),
     "filterpasses": (0, 2),
     "samples": (1, 4096),

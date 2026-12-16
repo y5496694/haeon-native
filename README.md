@@ -8,7 +8,7 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.6.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.7.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
@@ -26,7 +26,23 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
-## 0.6에서 실행할 수 있는 기능
+## 0.7의 새 기능
+
+![Atelier의 구리 산화막과 청색 유약, 대리석 표면](docs/atelier.png)
+
+`Atelier`는 엔진의 `surface` 명령과 [동일한 코드](cli/surfaces.py)로 만든 재질 네 개를 사용합니다. 위 장면은 Windows에서 D3D12 컴퓨트로 그렸습니다. 한 픽셀에 256개 표본을 누적했습니다. 브라우저와 Android에서는 같은 재질 데이터를 실시간 래스터화로 표시합니다.
+
+```powershell
+.\haeon.cmd init .\Lab --template atelier
+.\haeon.cmd run .\Lab
+.\haeon.cmd capture .\Lab --ops "@examples/atelier-path.json" --driver hardware --quality low --size 1280x720 --warmup 255 --no-hud --out .\study.png --timeout 400
+.\haeon.cmd surface .\Lab cloth --preset weave --resolution 256 --scale 3 --seed 73
+'[{"op":"replace","path":"/entities/globe0/mat","value":"cloth"}]' | .\haeon.cmd patch .\Lab -
+```
+
+대규모 방은 `serve WEB --players 512 --workers 4 --hz 20 --interest 3 --store out/world.db`로 실행할 수 있습니다. `--workers`는 같은 월드의 통신을 분담합니다. `--shards`는 물리와 게임 규칙이 독립된 월드 수를 지정합니다. [측정 기록](docs/validation.md)에는 단일 월드 512개 연결에서 초당 약 20회 갱신, 별도 시험에서 2개 월드 총 1,024개 연결의 저장 복구 결과가 있습니다. 서버와 부하 생성기를 한 Windows PC에서 실행한 수치입니다.
+
+## 그래픽과 물리
 
 ![자체 D3D12 패스 트레이서로 그린 Atrium](docs/pathgpu.png)
 
@@ -40,7 +56,7 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 - `rt`의 `backend`로 D3D11 반사와 그림자, D3D12 컴퓨트, DXR 1.1을 선택합니다. DXR 경로는 WARP에서 검증했습니다. 실제 GPU의 DXR 성능과 동적 장면의 화질은 추가 검증이 필요합니다.
 - `geometry`로 비동기 메시 교체를 관찰하고 웹의 `meshTransfer`로 부분 요청 횟수와 바이트를 확인합니다.
 - `ccd`를 켠 구형 강체는 이동 중에 충돌 시점을 계산합니다. `sweep`은 구의 이동 경로에서 처음 만나는 물체와 접촉점을 반환합니다.
-- `server`와 `loadtest`에서 샤드별 시뮬레이션 속도, 지연, 송신 대기열의 갱신 병합 횟수를 읽을 수 있습니다. [실측값](docs/measurements-0.6.json)과 [측정 방법](docs/validation.md)을 함께 확인하세요.
+- `server`와 `loadtest`에서 샤드별 시뮬레이션 속도, 지연, 송신 대기열의 갱신 병합 횟수를 읽을 수 있습니다. [실측값](docs/measurements-0.7.json)과 [측정 방법](docs/validation.md)을 함께 확인하세요.
 
 ## 기존 예제
 
@@ -60,9 +76,9 @@ Windows, Android 네이티브 앱과 Chrome이 한 서버에 접속한 상태에
 
 ## 웹 샘플 모음 실행
 
-웹 ZIP을 푼 뒤 `index.html`이 있는 디렉터리에서 `python -m http.server 8000 --bind 127.0.0.1`을 실행하고 브라우저로 `http://127.0.0.1:8000/`을 여세요. Vesper, Northfall, Foundry, Stride, Studio를 선택할 수 있습니다. 키보드 방향키로 장면을 전환하거나 모바일에서 썸네일을 옆으로 밀어 선택하세요. 종료할 때는 터미널에서 Ctrl+C를 누릅니다.
+웹 ZIP을 푼 뒤 `index.html`이 있는 디렉터리에서 `python -m http.server 8000 --bind 127.0.0.1`을 실행하고 브라우저로 `http://127.0.0.1:8000/`을 여세요. Vesper, Northfall, Foundry, Stride, Studio, Atelier를 선택할 수 있습니다. 키보드 방향키로 장면을 전환하거나 모바일에서 썸네일을 옆으로 밀어 선택하세요. 종료할 때는 터미널에서 Ctrl+C를 누릅니다.
 
-Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examples/collection.py --out .\Games.zip`으로 다섯 게임을 생성하고 검증합니다. 개별 게임은 `web` 명령으로 내보낼 수 있습니다.
+Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examples/collection.py --out .\Games.zip`으로 여섯 장면을 생성하고 검증합니다. 개별 게임은 `web` 명령으로 내보낼 수 있습니다.
 
 ## 1. 소스에서 빌드하기
 
@@ -148,11 +164,11 @@ $room.url
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 35개와 런타임 연산 46개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 36개와 런타임 연산 46개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
 | 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |
-| 협동 | [전용 서버](src/host.cpp) · [전송 계층](cli/room.py) |
+| 협동 | [전용 서버](src/host.cpp) · [월드 상태](cli/room.py) · [접속 및 전송](cli/gateway.py) |
 | 브라우저 | [C++ 브리지](src/web.cpp) · [WebGL 2](web/gl.js) · [터치 UI](web/player.js) |
 | 오프라인 렌더링 | [경로 추적](src/trace.cpp) |
 | 렌더링 소스 | [Direct3D 11](src/renderer.cpp) · [Direct3D 12](src/pathgpu.cpp) · [래스터화](shaders/scene.hlsl) · [패스 트레이싱](shaders/path.hlsl) |

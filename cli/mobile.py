@@ -414,6 +414,7 @@ def ios(a, root, game, refs):
                 "winclient.hpp",
                 "roster.hpp",
                 "pathgpu.hpp",
+                "pathmaps.hpp",
             ):
                 continue
             shutil.copyfile(path, base / path.name)

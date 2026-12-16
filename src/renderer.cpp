@@ -411,7 +411,7 @@ struct Renderer::Impl {
         calls = triangles = 0;
         if (fullPath) {
             if (measure) transport->restartIfFull();
-            transport->draw(rays, &f, sizeof(f), changed, w.settings().integer("rayBounces", 1),
+            transport->draw(w, scene, rays, &f, sizeof(f), changed, w.settings().integer("rayBounces", 1),
                             w.settings().integer("rayAccumulate", 64), w.settings().integer("rayDenoise", 2),
                             hdr.texture.Get());
             ctx->ClearDepthStencilView(depth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);

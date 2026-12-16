@@ -9,66 +9,18 @@ import re
 import secrets
 import sys
 import time
-import zlib
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import replication
-from aiohttp import ClientSession, TCPConnector, WSMsgType, web
+from aiohttp import ClientSession, TCPConnector, web
+from gateway import Gateways, controls, encode, merge
 from spec import check, require
 from storage import Store
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 BIN = Path(__file__).resolve().parents[1] / "bin"
-
-
-def encode(x):
-    return json.dumps(x, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-
-
-def controls(msg, last, keys):
-    require(
-        type(msg) is dict and msg.keys() <= {"seq", "move", "look", "jump", "use", "buttons", "sprint"},
-        "Input only",
-    )
-    seq = msg.get("seq")
-    require(type(seq) is int and last < seq <= 2147483647, "Out-of-order input")
-    for field, maximum in (("move", 1), ("look", 360)):
-        a = msg.get(field, [0, 0])
-        require(
-            type(a) is list
-            and len(a) == 2
-            and all(type(n) in (int, float) and math.isfinite(n) and abs(n) <= maximum for n in a),
-            "Invalid axis",
-        )
-    keys_in = msg.get("buttons", [])
-    require(
-        type(keys_in) is list
-        and len(keys_in) <= 16
-        and all(isinstance(k, str) and k in keys for k in keys_in),
-        "Invalid binding",
-    )
-    for key in ("jump", "use", "sprint"):
-        require(type(msg.get(key, False)) is bool, "Invalid switch")
-    return msg
-
-
-def difference(before, after):
-    """Only patch a world with consecutive ordered WebSocket delivery."""
-    changes = {k: v for k, v in after.items() if k != "bodies" and before.get(k) != v}
-    bodies = {
-        k: {f: value for f, value in body.items() if before["bodies"].get(k, {}).get(f) != value}
-        for k, body in after["bodies"].items()
-        if before["bodies"].get(k) != body
-    }
-    return dict(
-        base=before["frame"],
-        world=changes,
-        changed=bodies,
-        drop=sorted(before["bodies"].keys() - after["bodies"].keys()),
-    )
 
 
 def expand(before, packet):
@@ -93,7 +45,6 @@ class Authority:
         self.dirty = {}
         self.saving = {}
         self.latest = None
-        self.previous = None
         self.sent = 0
         self.history = deque(maxlen=300)
         self.overruns = 0
@@ -128,115 +79,28 @@ class Authority:
         if saved:
             path.unlink()
 
-    async def socket(self, req):
-        if not self.limit:
-            raise web.HTTPNotFound()
-        origin = req.headers.get("Origin")
-        if origin and urlsplit(origin).netloc != req.host:
-            raise web.HTTPForbidden()
+    def reserve(self, token, persistent):
         if len(self.users) >= self.limit:
             raise web.HTTPServiceUnavailable(text="Room full")
-        protocols = [p.strip() for p in req.headers.get("Sec-WebSocket-Protocol", "").split(",")]
-        tokens = [p[8:] for p in protocols if re.fullmatch(r"session\.[0-9a-f]{64}", p)]
-        token = tokens[0] if tokens else secrets.token_hex(32)
         ident = hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
         if ident in self.users:
             raise web.HTTPConflict(text="Profile already present")
-        grid = replication.PROTOCOL in protocols
-        packed = grid or "haeon.pack.v1" in protocols
-        delta = packed or "haeon.delta.v1" in protocols
-        ws = web.WebSocketResponse(
-            max_msg_size=2048,
-            heartbeat=15,
-            compress=False,
-            protocols=[replication.PROTOCOL]
-            if grid
-            else ["haeon.pack.v1"]
-            if packed
-            else ["haeon.delta.v1"]
-            if delta
-            else ["haeon"]
-            if "haeon" in protocols
-            else [],
-        )
         saved = None
-        if self.store and tokens:
+        if self.store and persistent:
             saved = self.dirty.get(ident) or self.saving.get(ident) or self.store.peer(self.index, ident)
-        u = {"input": {"seq": 0}, "last": 0, "ws": ws, "joined": False}
-        u["grid"] = grid
-        u["packed"] = packed
-        u["delta"] = delta
-        u["sync"] = False
-        u["restore"] = saved
-        u["persistent"] = bool(tokens)
-        u["outbox"] = asyncio.Queue(maxsize=3)
-        writer = None
-        self.users[ident] = u
-        clock = asyncio.get_running_loop().time
-        try:
-            await ws.prepare(req)
-            await ws.send_json(
-                {
-                    "id": ident,
-                    "shard": self.index,
-                    "revision": self.game["revision"],
-                    "hz": self.hz,
-                    "resumed": bool(saved),
-                }
-            )
-            writer = asyncio.create_task(self.write_socket(u))
-            u["joined"] = True
-            async for msg in ws:
-                if msg.type != WSMsgType.TEXT:
-                    break
-                try:
-                    now = clock()
-                    require(now - u["last"] > 0.001 or u.get("burst", 0) < 8, "Input rate")
-                    u["burst"] = u.get("burst", 0) + 1 if now - u["last"] < 0.01 else 0
-                    old = u["input"]
-                    event = controls(json.loads(msg.data), old["seq"], self.game.get("bindings", {}))
-                    for k in ("use", "jump"):
-                        event[k] = event.get(k, False) or old.get(k, False)
-                    event["buttons"] = sorted(set(event.get("buttons", []) + old.get("buttons", [])))
-                    u.update(input=event, last=now)
-                except (ValueError, TypeError, OverflowError, RecursionError):
-                    await ws.close(code=1008, message=b"Invalid input")
-                    break
-        finally:
-            if self.users.get(ident) is u:
-                self.users.pop(ident, None)
-            if writer:
-                writer.cancel()
-                await asyncio.gather(writer, return_exceptions=True)
-        return ws
+        self.users[ident] = dict(
+            input={"seq": 0}, last=0, ws=True, joined=False, restore=saved, persistent=persistent
+        )
+        return dict(
+            id=ident, shard=self.index, revision=self.game["revision"], hz=self.hz, resumed=bool(saved)
+        )
 
-    @staticmethod
-    async def write_socket(user):
-        ws = user["ws"]
-        send = ws.send_bytes if user["packed"] else ws.send_str
-        try:
-            while not ws.closed:
-                packet = await user["outbox"].get()
-                async with asyncio.timeout(2):
-                    await send(packet)
-        except (TimeoutError, ConnectionError, RuntimeError):
-            await ws.close()
-
-    async def native(self, req):
-        # One outstanding request per session. Respond only after its input was simulated.
-        if not self.limit:
-            raise web.HTTPNotFound()
-        if req.headers.get("Origin") or req.content_type != "application/json":
-            raise web.HTTPForbidden()
-        token = req.headers.get("X-Haeon-Profile", "")
-        if not re.fullmatch("[a-f0-9]{64}", token):
-            raise web.HTTPForbidden()
+    async def native(self, token, persistent, doc):
         ident = hashlib.sha256((self.game["revision"] + str(self.index) + token).encode()).hexdigest()[:24]
         user = self.users.get(ident)
         if user is not None and user["ws"] is not None:
             raise web.HTTPConflict()
         try:
-            doc = await req.json()
             if doc["revision"] != self.game["revision"]:
                 raise web.HTTPConflict(text="Different game revision")
             msg = controls(doc["input"], user["input"]["seq"] if user else 0, self.game.get("bindings", {}))
@@ -248,7 +112,6 @@ class Authority:
             if len(self.users) >= self.limit:
                 raise web.HTTPServiceUnavailable()
             saved = None
-            persistent = req.headers.get("X-Haeon-Temporary") != "1"
             if self.store and persistent:
                 saved = (
                     self.dirty.get(ident) or self.saving.get(ident) or self.store.peer(self.index, ident)
@@ -270,10 +133,7 @@ class Authority:
         reply = asyncio.get_running_loop().create_future()
         user.update(reply=reply, input=msg, last=asyncio.get_running_loop().time())
         try:
-            response = await asyncio.wait_for(reply, 6)
-            return web.Response(
-                body=response, content_type="application/json", headers={"Cache-Control": "no-store"}
-            )
+            return await asyncio.wait_for(reply, 6)
         except TimeoutError:
             raise web.HTTPServiceUnavailable()
         finally:
@@ -281,6 +141,7 @@ class Authority:
 
     def metrics(self):
         recent = list(self.history)
+        edges = self.delivery.stats(self.index)
         stats = dict(
             shard=self.index,
             players=self.count,
@@ -288,7 +149,9 @@ class Authority:
             frame=self.last_frame,
             target_hz=self.hz,
             overruns=self.overruns,
-            coalesced=self.coalesced,
+            coalesced=sum(x.get("coalesced", 0) for x in edges),
+            skipped_batches=self.coalesced,
+            delivery=edges,
             window=len(recent),
         )
         if len(recent) > 1:
@@ -358,16 +221,7 @@ class Authority:
                 if self.store:
                     self.latest = {**data["world"], **checkpoint}
                     self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
-                patch = None
-                if (
-                    self.previous is not None
-                    and self.sent % 40
-                    and any(u["delta"] and u["sync"] for u in self.users.values())
-                ):
-                    patch = {**data, **difference(self.previous, data["world"])}
-                self.previous = data["world"]
                 self.sent += 1
-                views = {}
                 prepared = clock()
                 for k in participants:
                     if self.users.get(k) is not connections[k]:
@@ -394,29 +248,14 @@ class Authority:
                                 ).encode()
                             )
                         continue
-                    queue = user["outbox"]
-                    use_patch = bool(patch and user["delta"] and user["sync"])
-                    if queue.full():
-                        # Never stall simulation for a slow reader. A skipped delta invalidates the chain.
-                        while not queue.empty():
-                            queue.get_nowait()
-                        use_patch = False
-                        self.coalesced += 1
-                    ids = roster.visible[k]
-                    packet = patch if use_patch else data
-                    if user["grid"]:
-                        payload = roster.encode(packet, ids, use_patch)
-                    else:
-                        key = (ids, use_patch, user["packed"])
-                        if key not in views:
-                            text = encode({**packet, "players": roster.players(ids)})
-                            views[key] = zlib.compress(text.encode("utf8"), 1) if user["packed"] else text
-                        payload = views[key]
-                    queue.put_nowait(payload)
-                    user["sync"] = True
+                self.coalesced += self.delivery.publish(
+                    self.index, data, roster, raw, len(participants), bool(self.store), self.interest > 0
+                )
                 done = clock()
                 self.last_frame = data["world"]["frame"]
                 if participants:
+                    if not self.count:
+                        self.history.clear()
                     if done - now > 1 / self.hz:
                         self.overruns += 1
                     self.history.append(
@@ -435,32 +274,55 @@ class Authority:
             await asyncio.sleep(max(0, deadline - clock()))
 
 
+class Hub:
+    """All session ownership and simulation writes happen on one event loop."""
+
+    def __init__(self, rooms):
+        self.rooms = rooms
+
+    async def reserve(self, shard, token, persistent):
+        room = min(self.rooms, key=lambda r: len(r.users)) if shard is None else self.rooms[shard]
+        return room.reserve(token, persistent)
+
+    def join(self, shard, uid):
+        self.rooms[shard].users[uid]["joined"] = True
+
+    def input(self, shard, uid, event):
+        u = self.rooms[shard].users[uid]
+        u.update(input=merge(u["input"], event), last=asyncio.get_running_loop().time())
+
+    def leave(self, shard, uid):
+        self.rooms[shard].users.pop(uid, None)
+
+    async def native(self, shard, *args):
+        return await self.rooms[shard].native(*args)
+
+    async def config(self):
+        room = self.rooms[0]
+        return dict(
+            players=room.limit,
+            hz=room.hz,
+            online=sum(len(r.users) for r in self.rooms),
+            revision=room.game["revision"],
+            shards=[len(r.users) for r in self.rooms],
+            persistent=bool(room.store),
+            capacity=room.limit * len(self.rooms),
+        )
+
+
 async def run(job):
     cfg = json.loads((job / "config.json").read_text(encoding="utf8"))
     root = Path(cfg["root"])
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf8"))
-    allowed = set(manifest["sha256"])
     store = Store(cfg["store"], manifest["revision"], cfg["shards"]) if cfg["store"] else None
     rooms = [
         Authority(root, cfg["players"], i, store, cfg["interest"], cfg["hz"]) for i in range(cfg["shards"])
     ]
     room = rooms[0]
 
-    async def socket(req):
-        shard = req.query.get("shard")
-        if shard is None:
-            selected = min(rooms, key=lambda r: len(r.users))
-        elif re.fullmatch("[0-9]{1,3}", shard) and int(shard) < len(rooms):
-            selected = rooms[int(shard)]
-        else:
-            raise web.HTTPBadRequest(text="Unknown shard")
-        return await selected.socket(req)
-
-    async def native(req):
-        shard = req.query.get("shard", "0")
-        if not re.fullmatch("[0-9]{1,3}", shard) or int(shard) >= len(rooms):
-            raise web.HTTPBadRequest(text="Invalid shard")
-        return await rooms[int(shard)].native(req)
+    delivery = Gateways(cfg, Hub(rooms))
+    for r in rooms:
+        r.delivery = delivery
 
     async def flush():
         if store is None:
@@ -486,48 +348,12 @@ async def run(job):
         except PermissionError:
             pass  # A Windows reader can momentarily hold the prior snapshot open.
 
-    async def content(req):
-        name = req.match_info.get("file") or "index.html"
-        file = (root / name).resolve()
-        if name not in allowed or not file.is_relative_to(root):
-            raise web.HTTPNotFound()
-        return web.FileResponse(
-            file,
-            headers={
-                "Cache-Control": "no-cache",
-                "X-Content-Type-Options": "nosniff",
-                **({"Content-Type": "application/wasm"} if name.endswith(".wasm") else {}),
-            },
-        )
-
-    async def config(req):
-        return web.json_response(
-            dict(
-                players=room.limit,
-                hz=room.hz,
-                online=sum(len(r.users) for r in rooms),
-                revision=room.game["revision"],
-                shards=[len(r.users) for r in rooms],
-                persistent=bool(store),
-                capacity=room.limit * len(rooms),
-            )
-        )
-
-    app = web.Application(client_max_size=2048)
-    app.router.add_post("/input", native)
-    app.router.add_get("/room", socket)
-    app.router.add_get("/room.json", config)
-    app.router.add_get("/{file:.*}", content)
-    runner = web.AppRunner(app, access_log=None)
     tasks = []
     try:
         if room.limit:
             await asyncio.gather(*(r.start(job) for r in rooms))
             tasks = [asyncio.create_task(r.loop()) for r in rooms]
-        await runner.setup()
-        site = web.TCPSite(runner, cfg["bind"], cfg["port"])
-        await site.start()
-        host, port = runner.addresses[0][:2]
+        host, port = await delivery.start()
         tmp = job / "ready.tmp"
         tmp.write_text(
             encode(
@@ -536,6 +362,7 @@ async def run(job):
                     players=room.limit,
                     hz=room.hz,
                     session=job.name,
+                    workers=cfg.get("workers", 0),
                     shards=len(rooms),
                     capacity=room.limit * len(rooms),
                     persistent=bool(store),
@@ -546,6 +373,7 @@ async def run(job):
         tmp.replace(job / "ready.json")
         tick = 0
         while not (job / "stop").exists():
+            delivery.check()
             for task in tasks:
                 if task.done():
                     await task
@@ -564,10 +392,7 @@ async def run(job):
         finally:
             if store:
                 store.close()
-            await asyncio.gather(
-                *(u["ws"].close() for r in rooms for u in list(r.users.values()) if u["ws"] is not None),
-                return_exceptions=True,
-            )
+            await delivery.close()
             for r in rooms:
                 if r.proc and r.proc.returncode is None:
                     r.proc.stdin.close()
@@ -575,18 +400,17 @@ async def run(job):
                         await asyncio.wait_for(r.proc.wait(), 3)
                     except TimeoutError:
                         r.proc.terminate()
-            await runner.cleanup()
 
 
-async def test_room(url, count, samples, shards=1, interest=0, signal=None, tokens=None):
+async def test_room(url, count, samples, shards=1, interest=0, signal=None, tokens=None, turn_every=0):
     """Measure only our disposable local service. Wait for every input acknowledgment."""
     import statistics
     import time
     from contextlib import AsyncExitStack
 
     require(
-        2 <= count <= 512 and shards <= count <= replication.LIMIT * shards and 10 <= samples <= 1200,
-        "Use 2..512 participants, up to 512 per shard and 10..1200 updates",
+        2 <= count <= 2048 and shards <= count <= replication.LIMIT * shards and 10 <= samples <= 1200,
+        "Use 2..2048 participants, up to 512 per shard and 10..1200 updates",
     )
     async with ClientSession(connector=TCPConnector(limit=0)) as client, AsyncExitStack() as cleanup:
         sockets = []
@@ -625,7 +449,7 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
         heads = {}
         witnessed = set()
 
-        async def target(ws, player, seq, expected):
+        async def target(ws, player, seq, expected, index):
             ident = bytes.fromhex(player)
             for _ in range(250):
                 msg = await ws.receive_bytes(timeout=12)
@@ -634,6 +458,8 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                 require(base is None or heads.get(player) == base, "Missing delta")
                 frame = obj["world"].get("frame", base)
                 heads[player] = frame
+                if 1 < seq <= samples:
+                    observed[index] += 1
                 if signal and obj["world"].get("state", {}).get(signal[1]) == signal[2]:
                     witnessed.add(player)
                 # Read the local record directly. Unrelated client rows do not need parsing.
@@ -647,27 +473,37 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                         0 < count <= expected if interest else count == expected,
                         "Client disconnected",
                     )
+                    if seq == 1:
+                        first[index] = time.perf_counter()
+                    if seq == samples:
+                        last[index] = time.perf_counter()
                     return frame, len(msg), count
             raise ValueError("No acknowledgment")
 
         visible = []
+        # Exclude queued traffic during connection setup. Each peer has
+        # its own measurement interval from the first ACK to the final ACK.
+        observed = [0] * count
+        first = [0.0] * count
+        last = [0.0] * count
         costs = []
         sizes = []
         begin = time.perf_counter()
         for seq in range(1, samples + 1):
             start = time.perf_counter()
+            reverse = turn_every and ((seq - 1) // turn_every) % 2
             for i, ws in enumerate(sockets):
                 await ws.send_json(
                     dict(
                         seq=seq,
-                        move=[0, 0.2],
+                        move=[0, -0.2 if reverse else 0.2],
                         look=[0, (i * 360 / count) % 360],
-                        buttons=[signal[0]] if signal and i == 0 and seq == 1 else [],
+                        buttons=[signal[0]] if signal and i < shards and seq == 1 else [],
                     )
                 )
             reports = await asyncio.gather(
                 *(
-                    target(w, k, seq, count // shards + int(j % shards < count % shards))
+                    target(w, k, seq, count // shards + int(j % shards < count % shards), j)
                     for j, (w, k) in enumerate(zip(sockets, keys))
                 )
             )
@@ -675,6 +511,7 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
             visible.extend(n for _, _, n in reports)
             costs.append(1000 * (time.perf_counter() - start))
         seconds = time.perf_counter() - begin
+        rates = [n / max(1.0e-6, b - a) for n, a, b in zip(observed, first, last)]
         if tokens:
             # Let character inertia decay before the shutdown. Do not count these checks as timed rounds.
             for seq in range(samples + 1, samples + 9):
@@ -682,7 +519,7 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                     await ws.send_json(dict(seq=seq, move=[0, 0]))
                 await asyncio.gather(
                     *(
-                        target(ws, uid, seq, count // shards + int(j % shards < count % shards))
+                        target(ws, uid, seq, count // shards + int(j % shards < count % shards), j)
                         for j, (ws, uid) in enumerate(zip(sockets, keys))
                     )
                 )
@@ -690,12 +527,20 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
             require(len(witnessed) == count, "Not all clients observed the shared state")
         return dict(
             clients=count,
+            connections_by_shard=[len(sockets[j::shards]) for j in range(shards)],
+            confirmations_by_shard=[
+                sum(uid in witnessed for uid in keys[j::shards]) for j in range(shards)
+            ],
             mean_visible=round(statistics.mean(visible), 2),
             interest=interest,
             state_witnesses=len(witnessed),
             shards=shards,
             decoded_snapshots=decoded.cache_info().misses,
+            received=sum(observed),
+            client_hz=round(statistics.mean(rates), 3),
+            slowest_hz=round(min(rates), 3),
             rounds=samples,
+            turn_every=turn_every,
             elapsed=seconds,
             ack_hz=round(samples / seconds, 3),
             p95_round_ms=round(sorted(costs)[math.ceil(samples * 0.95) - 1], 3),
@@ -740,7 +585,10 @@ async def check_reconnect(url, store, tokens, shards, signal, samples):
                 if signal:
                     require(world["state"][signal[1]] == signal[2], "Shared state was not restored")
                 live = packet["players"][uid]
-                require(math.dist(live["look"], saved["look"]) < 0.001, "View direction was not restored")
+                require(
+                    math.dist(live["look"], saved["look"]) < 0.001,
+                    f"View direction changed before first response. Saved position {saved['at']}, velocity {saved['velocity']}, received position {live['at']}. Check respawn bounds or use --turn-every on finite levels.",
+                )
                 return math.dist(live["at"], saved["at"])
 
         # Bound the reconnect burst separately from the previous simultaneous load test.

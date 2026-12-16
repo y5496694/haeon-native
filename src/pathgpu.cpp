@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "pathgpu.hpp"
+#include "pathmaps.hpp"
 #include <windows.h>
 #include <d3d11_4.h>
 #include <d3d12.h>
@@ -84,6 +85,10 @@ struct GpuPath::Impl {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pipeline, filter;
     Resource guide, temporary;
+    Resource imageTable, texels, stagingPixels;
+    UINT mapCount = 0, mipCount = 0, mapBytes = 0, reduced = 0, textureBudget = 0;
+    size_t surfaceCount = 0;
+    bool hasAlpha = false;
     int passes = 0, bounceCount = 0, limit = 0;
     ComPtr<ID3D12DescriptorHeap> views;
     ComPtr<ID3D12Fence> fence;
@@ -165,7 +170,7 @@ struct GpuPath::Impl {
             checkHr(device.As(&rtDevice), "DXR device");
             checkHr(list.As(&rtList), "DXR command list");
         }
-        D3D12_ROOT_PARAMETER params[9]{};
+        D3D12_ROOT_PARAMETER params[11]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         for (UINT i = 1; i <= 3; i++) {
             params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
@@ -183,7 +188,11 @@ struct GpuPath::Impl {
         }
         params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[8].Constants = {1, 0, 2};
-        sig.NumParameters = 9;
+        for (UINT k = 9; k <= 10; k++) {
+            params[k].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[k].Descriptor.ShaderRegister = k - 6;
+        }
+        sig.NumParameters = 11;
         sig.pParameters = params;
         ComPtr<ID3DBlob> code, errors;
         checkHr(D3D12SerializeRootSignature(&sig, D3D_ROOT_SIGNATURE_VERSION_1, &code, &errors),
@@ -292,13 +301,44 @@ struct GpuPath::Impl {
         barrier(top.Get());
         ++builds;
     }
-    void draw(const Rays& rays, const void* view, size_t bytes, bool changed, int depth, int samples,
-              int denoise, ID3D11Texture2D* destination) {
+    // Image storage is scene-local. Keep the upload alive until the queue
+    // has copied it to GPU-local memory, including on discrete adapters.
+    void bindMaps(const World& world, const Scene& scene, UINT budget) {
+        PathMaps maps(world, scene, budget);
+        Resource table, uploadPixels;
+        upload(table, maps.table.data(), maps.table.size() * sizeof(PathMaps::Row));
+        auto bytes = maps.pixels.size() * 4;
+        upload(uploadPixels, maps.pixels.data(), bytes);
+        Resource local = buffer(bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(local.Get(), 0, uploadPixels.Get(), 0, bytes);
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {local.Get(), 0, D3D12_RESOURCE_STATE_COPY_DEST,
+                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
+        list->ResourceBarrier(1, &barrier);
+        imageTable = table;
+        texels = local;
+        stagingPixels = uploadPixels;
+        textureBudget = budget;
+        surfaceCount = scene.materials.size();
+        mapCount = maps.count;
+        mapBytes = mapCount ? UINT(bytes) : 0;
+        mipCount = maps.levels;
+        reduced = maps.reduced;
+        hasAlpha = maps.alpha;
+    }
+
+    void draw(const World& world, const Scene& scene, const Rays& rays, const void* view, size_t bytes,
+              bool changed, int depth, int samples, int denoise, ID3D11Texture2D* destination) {
         require(!rays.tris.empty() && rays.tris.size() == rays.normals.size(),
                 "No ray geometry within the current range and triangle budget");
         require(bytes == 1040 && depth >= 0 && depth <= 6 && samples >= 1 && samples <= 4096,
                 "Invalid path parameters");
         wait();
+        stagingPixels.Reset();
+        UINT budget = world.settings().integer("rayTextureMB", 256);
+        bool needMaps = !texels || textureBudget != budget || surfaceCount != scene.materials.size();
+        if (needMaps) count = 0;
         auto first = static_cast<const unsigned char*>(view);
         vector<unsigned char> frame(first, first + bytes);
         std::fill(frame.begin() + 12, frame.begin() + 16, 0); // time alone does not change a static scene
@@ -317,6 +357,7 @@ struct GpuPath::Impl {
             upload(constants, frame.data(), frame.size());
             checkHr(allocator->Reset(), "Reset path allocator");
             checkHr(list->Reset(allocator.Get(), pipeline.Get()), "Reset path list");
+            if (needMaps) bindMaps(world, scene, budget);
             if (changed || !triangles) {
                 upload(triangles, rays.tris.data(), rays.tris.size() * sizeof(RayTri));
                 upload(normals, rays.normals.data(), rays.normals.size() * sizeof(SurfaceNormals));
@@ -332,6 +373,8 @@ struct GpuPath::Impl {
             list->SetComputeRootShaderResourceView(1, triangles->GetGPUVirtualAddress());
             list->SetComputeRootShaderResourceView(2, normals->GetGPUVirtualAddress());
             list->SetComputeRootShaderResourceView(3, (hardware ? top : nodes)->GetGPUVirtualAddress());
+            list->SetComputeRootShaderResourceView(9, imageTable->GetGPUVirtualAddress());
+            list->SetComputeRootShaderResourceView(10, texels->GetGPUVirtualAddress());
             list->SetComputeRootDescriptorTable(4, views->GetGPUDescriptorHandleForHeapStart());
             list->SetComputeRootUnorderedAccessView(5, history->GetGPUVirtualAddress());
             list->SetComputeRootUnorderedAccessView(6, guide->GetGPUVirtualAddress());
@@ -371,9 +414,9 @@ GpuPath::GpuPath(ID3D11Device* d, ID3D11DeviceContext* ctx, int w, int h, const 
     : impl(std::make_unique<Impl>(d, ctx, w, h, mode)) {
 }
 GpuPath::~GpuPath() = default;
-void GpuPath::draw(const Rays& rays, const void* frame, size_t bytes, bool changed, int depth, int samples,
-                   int denoise, ID3D11Texture2D* dest) {
-    impl->draw(rays, frame, bytes, changed, depth, samples, denoise, dest);
+void GpuPath::draw(const World& world, const Scene& scene, const Rays& rays, const void* frame, size_t bytes,
+                   bool changed, int depth, int samples, int denoise, ID3D11Texture2D* dest) {
+    impl->draw(world, scene, rays, frame, bytes, changed, depth, samples, denoise, dest);
 }
 void GpuPath::restartIfFull() {
     if (impl->count >= UINT(impl->limit)) impl->count = 0;
@@ -384,6 +427,12 @@ J GpuPath::stats() const {
              {"dispatches", impl->dispatches},
              {"bounces", impl->bounceCount},
              {"denoise", impl->passes},
+             {"maps", impl->mapCount},
+             {"textureBytes", impl->mapBytes},
+             {"textureMB", impl->textureBudget},
+             {"mipLevels", impl->mipCount},
+             {"reducedMaps", impl->reduced},
+             {"alphaTest", impl->hasAlpha},
              {"dxrBuilds", impl->builds}};
 }
 } // namespace hn

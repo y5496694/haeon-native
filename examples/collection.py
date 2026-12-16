@@ -1,4 +1,4 @@
-"""Build and verify the five-game static web distribution with the engine CLI."""
+"""Build and verify the six-scene static web distribution with the engine CLI."""
 
 import argparse
 import json
@@ -15,6 +15,7 @@ SAMPLES = {
     "Foundry": "foundry",
     "Stride": "stride",
     "Studio": "studio",
+    "Atelier": "atelier",
 }
 
 

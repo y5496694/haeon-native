@@ -603,7 +603,9 @@ def dispatch(a):
             a.play = True
 
         server = dispatch(
-            argparse.Namespace(cmd="serve", project=a.project, players=a.peers, port=0, bind="127.0.0.1")
+            argparse.Namespace(
+                cmd="serve", project=a.project, players=a.peers, workers=a.workers, port=0, bind="127.0.0.1"
+            )
         )
         try:
             return replay(a, data(a.ops), server)
@@ -619,9 +621,10 @@ def dispatch(a):
         return inspect_store(a.path, a.backup)
     if cmd == "loadtest":
         require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
+        require(0 <= a.turn_every <= a.rounds, "Use 0..rounds for --turn-every")
         require(
-            1 <= a.shards <= 128 and a.shards <= a.clients <= 512,
-            "Use up to 512 clients",
+            1 <= a.shards <= 128 and max(2, a.shards) <= a.clients <= min(2048, 512 * a.shards),
+            "Use 2..2048 clients, up to 512 per shard",
         )
         import asyncio
 
@@ -633,11 +636,10 @@ def dispatch(a):
             key, field, value = a.signal
             signal = (key, field, decode(value))
             require(
-                a.shards == 1
-                and key in config.get("bindings", {})
+                key in config.get("bindings", {})
                 and field in config["state"]
                 and config["state"][field] != signal[2],
-                "Use a binding and changed state value in one shared world",
+                "Use a binding and a changed state value in each world",
             )
 
         require(not a.reconnect or a.store, "--reconnect requires a new --store")
@@ -646,6 +648,7 @@ def dispatch(a):
             cmd="serve",
             project=a.project,
             players=(a.clients + a.shards - 1) // a.shards,
+            workers=a.workers,
             shards=a.shards,
             interest=a.interest,
             hz=a.hz,
@@ -656,9 +659,12 @@ def dispatch(a):
         server = dispatch(config)
         try:
             result = asyncio.run(
-                test_room(server["url"], a.clients, a.rounds, a.shards, a.interest, signal, tokens)
+                test_room(
+                    server["url"], a.clients, a.rounds, a.shards, a.interest, signal, tokens, a.turn_every
+                )
             )
             result["hz"] = a.hz
+            result["workers"] = a.workers
         finally:
             ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
         result["server"] = ended["metrics"]["shards"]
@@ -730,6 +736,8 @@ def dispatch(a):
             )
             require(report.get("platform") == "web", "Export with web before hosting")
             require(0 <= a.port <= 65535 and 0 <= a.players <= 512, "Invalid port or player limit")
+            workers = getattr(a, "workers", 0)
+            require(not workers or a.players, "Workers require multiplayer")
             bind = ipaddress.IPv4Address(a.bind)
             require(bind.is_private or bind.is_loopback, "Use loopback or a private LAN IPv4 address")
             if a.players:
@@ -757,6 +765,7 @@ def dispatch(a):
                 job / "config.json",
                 dict(
                     bind=str(bind),
+                    workers=workers,
                     port=a.port,
                     players=a.players,
                     root=str(root),
@@ -791,7 +800,7 @@ def dispatch(a):
         root.mkdir(parents=True, exist_ok=True)
         if a.template == "highlands":
             raw = highlands(a.side, a.density, a.seed)
-        elif a.template in ("vesper", "foundry", "atrium", "studio", "stride"):
+        elif a.template in ("vesper", "foundry", "atrium", "studio", "stride", "atelier"):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
             if (example / "assets").exists():
@@ -805,7 +814,7 @@ def dispatch(a):
         write(file, raw)
         return info(game, refs)
     require(file.is_file(), "Missing " + str(file))
-    if cmd in ("patch", "asset", "undo"):
+    if cmd in ("patch", "asset", "surface", "undo"):
         with lock(root):
             raw = read(file)
             history = root / ".haeon/history"
@@ -814,6 +823,11 @@ def dispatch(a):
                 require(prev["revision"] == a.rev, "Revision conflict")
             if cmd == "patch":
                 updated = patch(raw, data(a.changes))
+            elif cmd == "surface":
+                from surfaces import install
+
+                updated = copy.deepcopy(raw)
+                material = install(root, updated, a.id, a.preset, a.resolution, a.seed, a.scale, a.replace)
             elif cmd == "undo":
                 backups = sorted(history.glob("*.json"))
                 require(backups, "No more history")
@@ -840,7 +854,12 @@ def dispatch(a):
                 write(file, updated)
                 if cmd == "undo":
                     backups[-1].unlink()
-            return dict(**info(game, refs), changed=changed, committed=not a.dry_run and changed)
+            result = dict(**info(game, refs), changed=changed, committed=not a.dry_run and changed)
+            if cmd == "surface":
+                result["surface"] = dict(
+                    id=a.id, preset=a.preset, seed=a.seed, resolution=a.resolution, material=material
+                )
+            return result
     if cmd == "send":
         a.ops = data(a.ops)
         # A broken on-disk edit should not strand a preview.
@@ -912,6 +931,7 @@ HELP = {
     "validate": "Compile and validate without launching.",
     "patch": "Apply atomic JSON Patch. Pass a JSON array, @file or - for stdin.",
     "undo": "Restore the previous committed project.",
+    "surface": "Generate seamless base color, tangent-space normal and ORM maps and assign them to a material.",
     "asset": "Import HVG, GLB, PCM16 WAV, PNG or JPEG by content hash.",
     "simulate": "Run physics and scripted inputs, headless unless rendering is requested.",
     "run": "Launch the interactive game.",
@@ -958,6 +978,14 @@ def parser():
             add("path")
             add("--backup")
             continue
+        if name in ("serve", "loadtest", "browser"):
+            add(
+                "--workers",
+                type=int,
+                choices=list(range(9)),
+                default=0,
+                help="Independent socket workers (0 for in-process delivery)",
+            )
         if name in ("serve", "loadtest"):
             add("--interest", type=float, default=0)
             add("--shards", type=int, default=1)
@@ -974,15 +1002,26 @@ def parser():
                 "--signal",
                 nargs=3,
                 metavar=("KEY", "STATE", "JSON"),
-                help="A single sender changes a state value observed by every socket",
+                help="One sender per shard changes a state value observed by that shard",
             )
             add(
                 "--reconnect",
                 action="store_true",
                 help="Save individual test profiles and validate them after a full server restart. Requires --store.",
             )
-            add("--clients", type=int, default=8)
+            add(
+                "--clients",
+                type=int,
+                default=8,
+                help="Local clients in total (2..2048, up to 512 per shard)",
+            )
             add("--rounds", type=int, default=100)
+            add(
+                "--turn-every",
+                type=int,
+                default=0,
+                help="Reverse movement every N rounds on finite levels (0 for straight travel)",
+            )
         if name == "join":
             add("url")
             add(
@@ -1037,7 +1076,16 @@ def parser():
         if name == "init":
             add(
                 "--template",
-                choices=["blank", "vesper", "foundry", "highlands", "atrium", "studio", "stride"],
+                choices=[
+                    "blank",
+                    "vesper",
+                    "foundry",
+                    "highlands",
+                    "atrium",
+                    "studio",
+                    "stride",
+                    "atelier",
+                ],
                 default="blank",
             )
             add("--title")
@@ -1052,9 +1100,18 @@ def parser():
         if name == "asset":
             add("id")
             add("file")
-        if name in ("asset", "patch", "undo"):
+        if name == "surface":
+            from surfaces import PRESETS
+
+            add("id")
+            add("--preset", choices=PRESETS, required=True)
+            add("--resolution", type=int, choices=[64, 128, 256, 512, 1024], default=256)
+            add("--seed", type=int, default=17)
+            add("--scale", type=float, default=1.0)
+            add("--replace", action="store_true")
+        if name in ("asset", "surface", "patch", "undo"):
             add("--rev", help="Expected revision from validate")
-            if name != "asset":
+            if name not in ("asset", "surface"):
                 add("--dry-run", action="store_true")
             else:
                 q.set_defaults(dry_run=False)

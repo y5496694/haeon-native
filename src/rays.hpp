@@ -10,7 +10,7 @@ struct RayTri {
     V middle() const { return a.xyz() + (e.xyz() + f.xyz()) / 3; }
 };
 struct SurfaceNormals {
-    F4 a, b, c;
+    F4 a, b, c, uvAB, uvCMaterial;
 };
 struct Rays {
     vector<SurfaceNormals> normals;
@@ -170,6 +170,8 @@ struct Rays {
                 push(material.emission);
                 push(material.metal);
                 push(material.roughness);
+                push(material.scale);
+                push(material.opacity);
                 push(tx);
             }
         }
@@ -212,10 +214,17 @@ struct Rays {
                 V p = tx * v[indices[j]].p, u = tx * v[indices[j + 1]].p - p, f = tx * v[indices[j + 2]].p - p;
                 RayTri tri{
                     {p, d.shadow ? 1.f : 0.f}, {u, float(next)}, {f, mat.metal}, {mat.base, mat.emission}};
-                if (smooth)
-                    normals.push_back({{tx.normal(v[indices[j]].n), mat.roughness},
-                                       {tx.normal(v[indices[j + 1]].n), 0},
-                                       {tx.normal(v[indices[j + 2]].n), 0}});
+                if (smooth) {
+                    const auto& a = v[indices[j]];
+                    const auto& b = v[indices[j + 1]];
+                    const auto& c = v[indices[j + 2]];
+                    float k = mat.scale;
+                    normals.push_back({{tx.normal(a.n), mat.roughness},
+                                       {tx.normal(b.n), float(mat.style)},
+                                       {tx.normal(c.n), mat.opacity},
+                                       {a.u * k, a.v * k, b.u * k, b.v * k},
+                                       {c.u * k, c.v * k, float(d.material + 1), mat.accent}});
+                }
                 if (reuse)
                     tris[order[next]] = tri;
                 else

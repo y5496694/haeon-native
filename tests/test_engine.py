@@ -220,6 +220,60 @@ class Engine(unittest.TestCase):
         self.assertGreater(m["rayNodes"], 0)
         self.assertEqual(m["rayTriangles"], 12)
 
+    def test_surface_transaction(self):
+        result = self.cli(
+            "surface", "cloth", "--preset", "weave", "--resolution", 64, "--seed", 734, "--rev", self.rev
+        )
+        self.assertTrue(result["committed"])
+        mat = result["surface"]["material"]
+        self.assertEqual(len(set(mat[k] for k in ("normal", "orm", "texture"))), 3)
+        project = json.loads((self.root / "project.json").read_text("utf8"))
+        for role in ("normal", "texture", "orm"):
+            path = self.root / project["assets"][mat[role]]
+            self.assertEqual(struct.unpack(">II", path.read_bytes()[16:24]), (64, 64))
+        self.cli("surface", "cloth", "--preset", "marble", fail=True)
+        self.cli("surface", "changed", "--preset", "glaze", "--rev", self.rev, fail=True)
+        same = self.cli(
+            "surface", "cloth", "--preset", "weave", "--resolution", 64, "--seed", 734, "--replace"
+        )
+        self.assertFalse(same["changed"])
+        self.assertEqual(result["revision"], same["revision"])
+        self.assertEqual(self.cli("undo")["revision"], self.rev)
+
+    def test_path_maps(self):
+        caps = json.loads(subprocess.check_output([*CLI, "gpu"], encoding="utf8"))["adapters"]
+        sw = next((d for d in caps if d["software"] and d["compute"]), None)
+        if not sw:
+            self.skipTest("D3D12 WARP is unavailable")
+        self.root = self.base / "Atelier"
+        self.cli("init", "--template", "atelier")
+        env = self.cli("get", "/materials/oxide/texture")["value"]
+        self.add({"world/environment": env, "materials/ceramic/color": "#ffffff99"})
+        op = dict(op="rt", enabled=True, backend="compute", textureMB=1, denoise=0, bounces=1)
+        self.sim(dict(op, textureMB=0), fail=True)
+        for mode in ["compute", "dxr"] if sw["inlineDXR"] else ["compute"]:
+            out = self.cli(
+                "capture",
+                "--driver",
+                "warp",
+                "--quality",
+                "low",
+                "--size",
+                "320x180",
+                "--out",
+                self.base / (mode + "-tex.png"),
+                "--ops",
+                "-",
+                doc=[dict(op, backend=mode)],
+            )
+            m = out["metrics"]["path"]
+            self.assertEqual(m["backend"], mode)
+            self.assertEqual(m["maps"], 12)
+            self.assertLessEqual(m["textureBytes"], 1024**2)
+            self.assertGreater(m["reducedMaps"], 0)
+            self.assertGreater(m["mipLevels"], m["maps"])
+            self.assertTrue(m["alphaTest"])
+
     def test_gpu_paths(self):
         caps = json.loads(subprocess.check_output([*CLI, "gpu"], encoding="utf8"))["adapters"]
         self.assertTrue(caps)

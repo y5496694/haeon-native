@@ -2,7 +2,7 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 35개
+## 명령 36개
 
 [광선 추적·지오메트리·캐릭터·서버·앱 빌드](advanced.md)와 [월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
@@ -26,9 +26,10 @@
 | `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
 | `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
 | `rpc` | 표준 입출력에서 JSON Lines 처리 |
-| `init DIR [--template blank/vesper/foundry/atrium/highlands]` | 비어 있는 위치에 새 프로젝트 생성 |
+| `init DIR [--template blank/vesper/foundry/atrium/highlands/studio/stride/atelier]` | 비어 있는 위치에 새 프로젝트 생성 |
 | `get DIR [POINTER] [--compiled]` | 전체 또는 일부 값 조회 |
 | `validate DIR` | 형식, 프리팹, 참조, 에셋과 리비전 검사 |
+| `surface DIR ID --preset patina` | 색상·법선·ORM PNG를 생성하고 재질에 연결. `--resolution`, `--scale`, `--seed`, `--replace`, `--rev` 지원 |
 | `asset DIR ID FILE` | 모델·이미지·PCM 음원 등록 |
 | `patch DIR CHANGES` · `undo DIR` | 변경 적용 · 최신 편집 되돌리기 |
 | `simulate DIR` | 고정 틱 플레이, 상태 수집, 조건 검사 |
@@ -51,7 +52,9 @@
 
 `loadtest`에 `--store NEW.db --reconnect`를 지정하면 임시 비밀 키를 메모리에서 생성하고 첫 부하 시험을 마친 다음 서버를 새로 시작합니다. 키는 출력하거나 파일로 저장하지 않습니다. `recovery.profiles`와 `recovery.within_cm`은 각각 복구에 성공한 프로필 수와 첫 응답의 캐릭터 위치가 DB에서 1cm 이내인 수입니다. `recovery.max_displacement`는 최대 차이(m)입니다. 이동 중이거나 추락하는 캐릭터는 재접속 직후에도 물리가 적용됩니다. [검증용 넓은 경기장](validation.md)을 사용하면 재생성으로 인한 측정 오차를 줄일 수 있습니다.
 
-`server SESSION` 응답의 `metrics.shards`와 `loadtest`의 `server`에는 샤드별 `tick_hz`, `simulation_hz`, `overruns`, `coalesced`와 처리 단계별 `*_p95_ms`가 있습니다. 최근 최대 300회 활성 갱신을 집계합니다. `total_p95_ms`는 입력부터 전송 대기열 등록까지의 값입니다. 각 클라이언트의 소켓 전송과 응답 대기는 `p95_round_ms`에 반영됩니다.
+`server SESSION` 응답의 `metrics.shards`와 `loadtest`의 `server`에는 샤드별 `tick_hz`, `simulation_hz`, `overruns`, `coalesced`와 처리 단계별 `*_p95_ms`가 있습니다. 최근 최대 300회 활성 갱신을 집계합니다. `total_p95_ms`는 입력부터 전송 대기열 등록 또는 전송 프로세스에 전달하기까지의 값입니다. 각 클라이언트의 소켓 전송과 응답 대기는 `p95_round_ms`에 반영됩니다.
+
+`--workers N`은 `serve`, `loadtest`, `browser --peers`에서 소켓 전송을 분리합니다. `loadtest`의 `client_hz`와 `slowest_hz`는 각 연결의 첫 입력 확인 이후부터 마지막 확인까지 수신율의 평균과 최솟값입니다. `ack_hz`는 모든 연결의 응답을 기다리는 초당 회차입니다. `--turn-every` 등 부하 시험 세부 조건은 [운영 가이드](advanced.md)를 참고하세요.
 
 ### JSON과 경로
 
@@ -145,7 +148,7 @@ finally:
 | `look` · `event` | `look:[피치,요]` 지정 · `event, target?`으로 이벤트 직접 호출 |
 | `pose` | `id` 모델의 관절별 모델·월드 위치와 혼합 상태 반환 |
 | `geometry` | `wait?` 기본 true. 페이지 선택, 상주 바이트, 읽기, 퇴거 통계 반환 |
-| `rt` | `enabled, backend?, bounces?, accumulate?, denoise?`로 [광선 추적](advanced.md) 전환 |
+| `rt` | `enabled, backend?, bounces?, accumulate?, denoise?, textureMB?`로 [광선 추적](advanced.md) 전환 |
 | `state` · `inspect` | 전체 상태 · `id`로 활성 엔티티 위치, 회전, 표시와 애니메이션 조회 |
 | `sweep` | `radius, origin?, direction?, distance?`로 상자·구체에 대한 구 이동 검사. 명중 시 표면 `point`, 바깥쪽 `normal`, 중심 이동 거리 `distance`를 반환 |
 | `ray` · `contacts` | `origin?, direction?, distance?`에 따른 가장 가까운 충돌 · 마지막 소단계와 해당 틱의 연속 충돌 접촉점과 법선 충격량 |

@@ -1,0 +1,382 @@
+{
+  "version": "0.7.0",
+  "platform": "Windows x64",
+  "network": {
+    "host": "loopback",
+    "scene": "Foundry",
+    "patch": "examples/arena.patch.json",
+    "signal": [
+      "F",
+      "released",
+      true
+    ],
+    "prior_060": {
+      "ok": true,
+      "clients": 512,
+      "mean_visible": 35.15,
+      "interest": 3.0,
+      "state_witnesses": 512,
+      "shards": 1,
+      "decoded_snapshots": 70383,
+      "rounds": 40,
+      "elapsed": 8.812535299977753,
+      "ack_hz": 4.539,
+      "p95_round_ms": 291.366,
+      "mean_snapshot_bytes": 9726,
+      "acknowledgments": 20480,
+      "hz": 20,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 167,
+          "frame": 498,
+          "target_hz": 20,
+          "overruns": 1,
+          "coalesced": 0,
+          "window": 166,
+          "tick_hz": 13.539,
+          "simulation_hz": 40.616,
+          "input_p95_ms": 2.472,
+          "host_p95_ms": 19.527,
+          "unpack_p95_ms": 3.148,
+          "enqueue_p95_ms": 6.611,
+          "total_p95_ms": 30.609
+        }
+      ],
+      "recovery": {
+        "profiles": 512,
+        "worlds": 1,
+        "within_cm": 512,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      }
+    },
+    "single": {
+      "ok": true,
+      "clients": 512,
+      "mean_visible": 35.59,
+      "interest": 3.0,
+      "state_witnesses": 512,
+      "shards": 1,
+      "decoded_snapshots": 74083,
+      "received": 60115,
+      "client_hz": 20.142,
+      "slowest_hz": 20.053,
+      "rounds": 40,
+      "turn_every": 0,
+      "elapsed": 6.015109900035895,
+      "ack_hz": 6.65,
+      "p95_round_ms": 183.212,
+      "mean_snapshot_bytes": 9951,
+      "acknowledgments": 20480,
+      "hz": 20,
+      "workers": 4,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 162,
+          "frame": 483,
+          "target_hz": 20,
+          "overruns": 0,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 18924,
+              "bytes": 186180853
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 17537,
+              "bytes": 170409661
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 25321,
+              "bytes": 246934665
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 15728,
+              "bytes": 155714255
+            }
+          ],
+          "window": 161,
+          "tick_hz": 20.007,
+          "simulation_hz": 60.021,
+          "input_p95_ms": 2.109,
+          "host_p95_ms": 17.362,
+          "unpack_p95_ms": 3.187,
+          "enqueue_p95_ms": 5.003,
+          "total_p95_ms": 26.341
+        }
+      ],
+      "recovery": {
+        "profiles": 512,
+        "worlds": 1,
+        "within_cm": 512,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      }
+    },
+    "extended": {
+      "ok": true,
+      "clients": 512,
+      "mean_visible": 36.22,
+      "interest": 3.0,
+      "state_witnesses": 512,
+      "shards": 1,
+      "decoded_snapshots": 247292,
+      "received": 235136,
+      "client_hz": 20.047,
+      "slowest_hz": 20.03,
+      "rounds": 160,
+      "turn_every": 20,
+      "elapsed": 23.094130899989977,
+      "ack_hz": 6.928,
+      "p95_round_ms": 166.112,
+      "mean_snapshot_bytes": 9850,
+      "acknowledgments": 81920,
+      "hz": 20,
+      "workers": 4,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 505,
+          "frame": 1512,
+          "target_hz": 20,
+          "overruns": 0,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 71728,
+              "bytes": 701832798
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 41351,
+              "bytes": 398463818
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 70751,
+              "bytes": 700214275
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 69197,
+              "bytes": 677018060
+            }
+          ],
+          "window": 300,
+          "tick_hz": 20.035,
+          "simulation_hz": 60.104,
+          "input_p95_ms": 2.214,
+          "host_p95_ms": 17.042,
+          "unpack_p95_ms": 3.469,
+          "enqueue_p95_ms": 4.801,
+          "total_p95_ms": 25.959
+        }
+      ],
+      "recovery": {
+        "profiles": 512,
+        "worlds": 1,
+        "within_cm": 512,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      }
+    },
+    "twoWorlds": {
+      "ok": true,
+      "clients": 1024,
+      "connections_by_shard": [
+        512,
+        512
+      ],
+      "confirmations_by_shard": [
+        512,
+        512
+      ],
+      "mean_visible": 37.19,
+      "interest": 3.0,
+      "state_witnesses": 1024,
+      "shards": 2,
+      "decoded_snapshots": 154177,
+      "received": 121680,
+      "client_hz": 10.122,
+      "slowest_hz": 10.032,
+      "rounds": 40,
+      "turn_every": 10,
+      "elapsed": 12.189242699998431,
+      "ack_hz": 3.282,
+      "p95_round_ms": 391.734,
+      "mean_snapshot_bytes": 9419,
+      "acknowledgments": 40960,
+      "hz": 10,
+      "workers": 4,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 167,
+          "frame": 996,
+          "target_hz": 10,
+          "overruns": 0,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 18508,
+              "bytes": 172401760
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 21085,
+              "bytes": 196270322
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 20641,
+              "bytes": 191119744
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 19797,
+              "bytes": 183245936
+            }
+          ],
+          "window": 166,
+          "tick_hz": 9.989,
+          "simulation_hz": 59.936,
+          "input_p95_ms": 2.268,
+          "host_p95_ms": 35.249,
+          "unpack_p95_ms": 4.913,
+          "enqueue_p95_ms": 5.1,
+          "total_p95_ms": 43.708
+        },
+        {
+          "shard": 1,
+          "players": 0,
+          "updates": 167,
+          "frame": 996,
+          "target_hz": 10,
+          "overruns": 0,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 19071,
+              "bytes": 179272284
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 19679,
+              "bytes": 181879162
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 20753,
+              "bytes": 192234965
+            },
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 20528,
+              "bytes": 189447547
+            }
+          ],
+          "window": 166,
+          "tick_hz": 9.994,
+          "simulation_hz": 59.965,
+          "input_p95_ms": 2.201,
+          "host_p95_ms": 39.963,
+          "unpack_p95_ms": 4.926,
+          "enqueue_p95_ms": 6.095,
+          "total_p95_ms": 50.077
+        }
+      ],
+      "recovery": {
+        "profiles": 1024,
+        "worlds": 2,
+        "within_cm": 1024,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      }
+    },
+    "browser": {
+      "frame": 156,
+      "players": 2,
+      "draws": 29,
+      "glError": 0
+    }
+  },
+  "path": {
+    "scene": "Atelier",
+    "hardware": {
+      "adapter": "Intel UHD Graphics 770",
+      "size": [
+        1280,
+        720
+      ],
+      "samples": 256,
+      "backend": "compute",
+      "maps": 12,
+      "textureMB": 64,
+      "mipLevels": 111,
+      "reducedMaps": 0,
+      "textureBytes": 7340016
+    },
+    "softwareComparison": {
+      "adapter": "Microsoft Basic Render Driver",
+      "backends": [
+        "compute",
+        "dxr"
+      ],
+      "size": [
+        320,
+        180
+      ],
+      "samples": 4,
+      "denoise": 2,
+      "bounces": 2,
+      "textureMB": 1,
+      "maps": 12,
+      "textureBytes": 1048560,
+      "mipLevels": 96,
+      "reducedMaps": 12,
+      "meanAbsoluteRGB8": [
+        0.012934027777777777,
+        0.010677083333333334,
+        0.00798611111111111
+      ],
+      "maxAbsoluteRGB8": [
+        54,
+        57,
+        59
+      ]
+    }
+  }
+}

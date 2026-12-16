@@ -35,12 +35,15 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 3. `serve WEB --players 4`의 `url`과 `session`을 보관한다. `join URL --ops "@client.json"`은 `step`, `state`, `assert`만 허용한다. 검사 경로는 `self.at`, `players`, `world.state`를 사용한다. 작업이 끝나면 `server SESSION --stop`을 실행한다. `loadtest WEB --clients 8 --rounds 100`은 별도 로컬 방에서 실행된다.
 4. `trace DIR --size 1280x720 --samples 64 --bounces 5 --timeout 600 --out reference.png`로 오프라인 결과를 만든다. `--panorama`는 2대1 출력에 사용한다. 생성된 파노라마를 `asset`으로 등록해 `/world/environment`에 연결한다. 실시간 결과는 `capture`와 `browser`로 따로 검증한다.
 
-웹 샘플 5종을 갤러리로 묶으려면 저장소 루트에서 `python examples/collection.py --out Games.zip`을 실행한다. 저장된 키와 테스트 DB는 포함하지 않는다. ZIP 안의 PLAY.md를 참고한다.
+웹 샘플 6종을 갤러리로 묶으려면 저장소 루트에서 `python examples/collection.py --out Games.zip`을 실행한다. 저장된 키와 테스트 DB는 포함하지 않는다. ZIP 안의 PLAY.md를 참고한다.
 
-## 0.6 고급 기능
+## 0.7 고급 기능
 
-[설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 35개 명령, `schema ops`에는 게임 동작과 자동화 연산 46개가 있다.
+[설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 36개 명령, `schema ops`에는 게임 동작과 자동화 연산 46개가 있다.
 
+- `init DIR --template atelier`에서 `surface DIR linen --preset weave --resolution 256 --seed 19 --scale 2`를 실행한다. 결과의 `surface.material`을 확인하고 `patch`로 엔티티 `mat`을 `linen`에 연결한다. `capture`와 `web`을 따로 검증한다. 기존 재질 교체는 `--replace --rev REV`를 쓴다.
+- `capture DIR --ops "@examples/atelier-path.json" --size 1280x720 --warmup 255 --no-hud --quality low --timeout 400 --out result.png`에서 `metrics.path.maps`, `mipLevels`, `textureBytes`, `reducedMaps`를 읽는다. `rt.textureMB`는 텍스처의 픽셀 저장 한도다. 출력에 GPU 종류와 누적 표본 수를 명시한다.
+- 서버 갱신이 늦어지면 `--workers 4`로 송신을 분리하고 같은 `--shards`, `--interest`, `--hz`에서 비교한다. 유한한 실험장에서는 `--turn-every 20`을 시험한다. 샤드별 `connections_by_shard`와 `confirmations_by_shard`를 비교하고 `client_hz`, `slowest_hz`, `skipped_batches`, `recovery`를 점검한다. 샤드를 합한 인원과 단일 월드 인원을 구분한다.
 - Windows에서 `gpu`로 `software`, `compute`, `inlineDXR`를 읽는다. `capture examples/Atrium --ops "@examples/path.json" --driver hardware --quality low --size 1280x720 --warmup 63 --no-hud --out image.png --timeout 400` 후 `metrics.path.samples`를 확인한다. `dxr`는 선택한 어댑터가 지원할 때만 사용한다.
 - `world.geometryIO`를 1~8로 설정하고 `{"op":"geometry","wait":false}`로 요청한다. `geometry`로 완료를 기다리고 `ready`와 `selected`를 검사한다. 웹에서는 `stats.meshTransfer.whole`이 0이어야 부분 전송을 확인할 수 있다.
 - `{"op":"sweep","origin":[0,2,0],"direction":[0,-1,0],"radius":0.2,"distance":5}`로 발판을 찾는다. 빠른 구형 강체는 `ccd:true`로 지정하고 `step` 후 `state`의 `physics.ccdHits`와 `physics.ccdLimited`를 점검한다.
