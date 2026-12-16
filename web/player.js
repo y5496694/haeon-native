@@ -1,4 +1,5 @@
 import {prepare} from "./core.js";
+import {raceOverlay} from "./race.js";
 import {graphics} from "./gl.js";
 const $=s=>document.getElementById(s);
 const canvas=$("world"),touch=matchMedia("(pointer:coarse)").matches||navigator.maxTouchPoints>0;
@@ -69,6 +70,7 @@ if(game.gallery){
 }
 $("label").textContent=hud.chapter||"HAEON    /    EXPLORER";
 $("chapter").textContent=hud.location||hud.chapter||game.title;
+const race=game.circuit?raceOverlay(game,$,touch):null;
 if(touch)$("touch").style.display="block";
 async function audioStart(){
     if(!window.AudioContext)return;
@@ -86,7 +88,10 @@ function mix(events){
         const node=audio.createBufferSource(),gain=audio.createGain();
         node.buffer=clips.get(key);node.loop=loop;gain.gain.value=Math.min(1,10**(db/20));
         node.connect(gain).connect(audio.destination);node.start();
-        if(loop)loops.set(key,node);
+        if(loop){
+            node.level=gain.gain;node.base=gain.gain.value;
+            loops.set(key,node);
+        }
         return false;
     });
 }
@@ -106,6 +111,19 @@ let stats;
 function render(){
     const s=run({op:"draw",...view()});
     gpu.render(s);mix(s.sounds);
+    if(race){
+        race.update(s);
+        const a=s.state;
+        for(const [key,node] of loops){
+            let gain=node.base*(s.won ? .075 : 1);
+            if(key==="motor"){
+                node.playbackRate.setTargetAtTime(Math.min(2.9,Math.max(.31,(a.rpm||950)/3000)),audio.currentTime,.026);
+                gain*=.48+.52*Math.max(0,a.load||0);
+            }else if(key==="air")gain*=Math.min(1,(a.speed||0)/172);
+            else if(key==="skid")gain*=a.scrub||0;
+            node.level.setTargetAtTime(gain,audio.currentTime,.033);
+        }
+    }
     if(s.stream.requests.length)fill(s.stream);
     if(s.geometry.ready===false)geometry(s.geometry).catch(fail);
     $("goal").textContent=s.won?(hud.ending||"완료")+(game.gallery?"   /   "+s.state.score+" PTS":""):s.objective;
@@ -113,15 +131,15 @@ function render(){
     $("toast").textContent=s.message;
     $("hint").textContent=s.prompt;
     $("aim").hidden=hud.reticle===false||s.won||s.cinematic;
-    stats={geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0,zone:packet?.zone??null};
+    stats={race:race?s.state:null,geometry:s.geometry,meshTransfer:{...transfer},frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0,zone:packet?.zone??null};
 }
 function resetInput(){keys.clear();pressed.clear();drag=null;axis=[0,0];$("stick").firstElementChild.style.transform=""}
 function turn(x,y){
-    if(game.plane)return;
+    if(game.plane||race)return;
     look[0]=Math.max(-89,Math.min(89,look[0]-y*.16));look[1]=(look[1]-x*.16)%360;
 }
 function grab(){
-    if(!game.plane&&!touch&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{});
+    if(!race&&!game.plane&&!touch&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{});
 }
 canvas.onpointerdown=e=>{
     if(e.pointerType==="mouse"){if(game.gallery&&e.button===0)pressed.add("KeyE");grab();}
@@ -153,11 +171,13 @@ for(const el of $("buttons").children){
 function toggle(){
     if(!playing)return;
     paused=!paused;resetInput();
+    if(race&&audio)(paused?audio.suspend():audio.resume()).catch(console.warn);
     if(paused){document.exitPointerLock?.();$("menu").showModal();}
     else{$("menu").close();grab();}
 }
 window.onkeydown=e=>{
     if(!playing||e.repeat)return;
+    if(race&&e.code.startsWith("Arrow"))e.preventDefault();
     if(["F1","Space","F5","F9"].includes(e.code))e.preventDefault();
     if(e.code==="KeyP"){toggle();return}
     if(e.code==="F1"){overlay=!overlay;$("hud").hidden=!overlay;return}
@@ -168,7 +188,10 @@ window.onkeydown=e=>{
     keys.add(e.code);pressed.add(e.code);
 };
 window.onkeyup=e=>keys.delete(e.code);
-window.onblur=resetInput;
+window.onblur=()=>{
+    resetInput();
+    if(race&&playing&&!paused&&!online)toggle();
+};
 $("pause").onclick=$("resume").onclick=toggle;
 $("menu").oncancel=e=>{e.preventDefault();toggle()};
 const saveKey="haeon:"+game.revision;
@@ -182,7 +205,10 @@ async function restart(snapshot){
     await fill();await readyView();
 }
 $("load").onclick=()=>{const state=localStorage.getItem(saveKey);if(state)restart(JSON.parse(state))};
-$("reset").onclick=()=>restart();
+$("reset").onclick=async()=>{
+    await restart();
+    if(race&&playing)pressed.add("KeyE");
+};
 if(online){
     $("heading").textContent="연결 중  ·  게임 진행 중";
     for(const k of ["save","load","reset"])$(k).hidden=true;
@@ -192,8 +218,13 @@ function controls(){
     const clamp=x=>Math.max(-1,Math.min(1,x));
     const move=[clamp(axis[0]+Number(keys.has("KeyD"))-Number(keys.has("KeyA"))),
                 clamp(axis[1]+Number(keys.has("KeyW"))-Number(keys.has("KeyS")))];
+    if(race){
+        move[0]=clamp(axis[0]+Number(held("KeyD")||held("ArrowRight"))-Number(held("KeyA")||held("ArrowLeft")));
+        move[1]=Number(held("KeyW")||held("ArrowUp"))-Number(held("KeyS")||held("ArrowDown"));
+    }
+    const slide=race&&race.controller(move,pressed);
     const buttons=Object.keys(game.bindings||{}).filter(k=>pressed.has("Key"+k));
-    const input={move,look,buttons,use:game.gallery?pressed.has("KeyE"):held("KeyE"),jump:held("Space"),sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
+    const input={move,look,buttons,use:game.gallery||race?pressed.has("KeyE"):held("KeyE"),jump:held("Space")||!!slide,sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
     pressed.clear();return input;
 }
 async function unpackGrid(raw){
@@ -287,19 +318,26 @@ function loop(now){
     if(online)network(now);
     else if(!paused&&acc>=1/60){
         const frames=Math.floor(acc*60);acc-=frames/60;
-        run({op:"step",...controls(),frames});
+        const input=controls();
+        // Recovery is an edge event, even when a slow display batches several ticks.
+        if(race&&input.use&&frames>1){
+            run({op:"step",...input,frames:1});
+            run({op:"step",...input,buttons:[],use:false,frames:frames-1});
+        }else run({op:"step",...input,frames});
     }else if(paused)acc=0;
     render();requestAnimationFrame(loop);
 }
 $("play").onclick=()=>{
     if(playing)return;
+    if(race&&!pressed.has("KeyG"))pressed.add("KeyE");
     playing=true;$("intro").hidden=true;$("hud").hidden=false;
     grab();audioStart().catch(console.warn);
     if(online)connect();
     last=performance.now();requestAnimationFrame(loop);
 };
 await readyView();
-$("play").disabled=false;$("play").textContent=online?"함께 플레이":"플레이";
+$("play").disabled=false;if(race)race.demo.onclick=()=>{pressed.add("KeyG");$("play").click();};
+$("play").textContent=race?"레이스 시작":online?"함께 플레이":"플레이";
 window.haeon={
     stats:()=>({...stats,glError:gpu.error()}),
     execute:async ops=>{

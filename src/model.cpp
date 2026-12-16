@@ -117,6 +117,15 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
         mat.orm = texture(pbr.at("metallicRoughnessTexture"));
         mat.emission = vec(src.at("emissiveFactor")).len();
         mat.opacity = pbr.at("baseColorFactor")[3].f(1);
+        auto label = src.str("name");
+        if (label.starts_with("Coat")) mat.style = 6;
+        if (label == "Asphalt") mat.style = 7;
+        if (label == "Cliff" || label == "Ground" || label == "Hills" || label == "Grass" || label == "Ridge" ||
+            label == "Stone")
+            mat.style = 8;
+        if (label == "Cypress" || label == "Pine" || label == "Leaf") mat.style = 9;
+        if (label == "Contact") mat.style = 10;
+        if (label == "RedLED") mat.emission = 4.6f;
         materials.push_back(mat);
     }
     for (auto& mesh : data.at("meshes").items()) {

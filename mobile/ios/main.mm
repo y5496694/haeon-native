@@ -19,7 +19,9 @@ namespace hm = hn::mobile;
     CGPoint _anchor, _look;
     float _x, _y, _pitch, _yaw;
     int _flags;
-    BOOL _live, _waiting;
+    BOOL _live, _waiting, _racing;
+    NSMutableDictionary<NSString*, AVAudioPlayer*>* _engines;
+    NSMutableDictionary<NSString*, NSNumber*>* _volumes;
     NSURLSession* _transport;
     NSURL* _remote;
     NSString* _token;
@@ -61,6 +63,12 @@ namespace hm = hn::mobile;
         [EAGLContext setCurrentContext:_context];
         hm::boot(_directory.UTF8String, file.UTF8String);
         auto keys = hm::bindings();
+        _racing = !keys.empty() && keys[0] == '#';
+        if (_racing) {
+            keys.erase(0, 1);
+            _engines = [NSMutableDictionary dictionary];
+            _volumes = [NSMutableDictionary dictionary];
+        }
         auto address = hm::endpoint();
         if (!address.empty()) {
             NSString* key = @(address.c_str());
@@ -78,6 +86,10 @@ namespace hm = hn::mobile;
             }
         }
         NSMutableArray* labels = [NSMutableArray arrayWithObjects:@"Jump", @"Use", @"↺", nil];
+        if (_racing) {
+            labels[0] = @"Slide";
+            labels[1] = @"Recover";
+        }
         for (char ch : keys)
             [labels addObject:[NSString stringWithFormat:@"%c", ch]];
         UIScrollView* bar = [[UIScrollView alloc] init];
@@ -141,6 +153,7 @@ namespace hm = hn::mobile;
             _anchor = p;
         } else {
             _right = t;
+            if (_racing) _y = 1;
             _look = p;
         }
     }
@@ -152,9 +165,13 @@ namespace hm = hn::mobile;
         if (_left == t) {
             CGFloat x = p.x - _anchor.x, y = _anchor.y - p.y, d = fmax(height * .14, hypot(x, y));
             _x = x / d;
-            _y = y / d;
+            if (!_racing) _y = y / d;
         }
         if (_right == t) {
+            if (_racing) {
+                _y = fmax(-1, fmin(1, 1 + (_look.y - p.y) / (height * .09)));
+                continue;
+            }
             _pitch -= (p.y - _look.y) * 100 / height;
             _yaw -= (p.x - _look.x) * 100 / height;
             _look = p;
@@ -165,9 +182,13 @@ namespace hm = hn::mobile;
     for (UITouch* t in touches) {
         if (_left == t) {
             _left = nil;
-            _x = _y = 0;
+            _x = 0;
+            if (!_racing) _y = 0;
         }
-        if (_right == t) _right = nil;
+        if (_right == t) {
+            _right = nil;
+            if (_racing) _y = 0;
+        }
     }
 }
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
@@ -223,12 +244,32 @@ namespace hm = hn::mobile;
         if (data.size() > 2) {
             NSData* json = [NSData dataWithBytes:data.data() length:data.size()];
             for (NSDictionary* s in [NSJSONSerialization JSONObjectWithData:json options:0 error:nil]) {
+                if (s[@"pitch"]) {
+                    for (NSString* k in _engines) {
+                        _engines[k].volume = [_volumes[k] floatValue] * [s[k] floatValue];
+                        if ([k isEqualToString:@"motor"])
+                            _engines[k].rate = fmax(.5, fmin(2, [s[@"pitch"] floatValue]));
+                    }
+                    continue;
+                }
                 NSURL* url = [NSURL fileURLWithPath:[_directory stringByAppendingPathComponent:s[@"file"]]];
                 AVAudioPlayer* p = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
                 if (p) {
                     p.volume = fmin(1, pow(10, [s[@"db"] floatValue] / 20));
                     p.numberOfLoops = [s[@"loop"] boolValue] ? -1 : 0;
                     p.delegate = self;
+                    if (_racing && p.numberOfLoops < 0) {
+                        NSString* key = s[@"id"];
+                        AVAudioPlayer* prev = _engines[key];
+                        if (prev) {
+                            [prev stop];
+                            [_voices removeObject:prev];
+                        }
+                        _engines[key] = p;
+                        _volumes[key] = @(p.volume);
+                        p.enableRate = YES;
+                        p.volume = 0;
+                    }
                     [_voices addObject:p];
                     [p play];
                 }

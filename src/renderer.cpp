@@ -310,6 +310,10 @@ struct Renderer::Impl {
         Frame f{};
         auto cam = w.camera();
         float sy = tanf(cam.fov * rad * .5f);
+        if (w.data.has("circuit")) {
+            bool preview = w.state.str("phase") == "ready" || w.won;
+            sy *= std::clamp((preview ? 1.71f : .97f) * height / width, 1.f, preview ? 3.6f : 1.85f);
+        }
         f.eyeTime = {cam.eye, w.frame / 60.f};
         f.rightTan = {cam.horizontal, sy * width / height};
         f.upTan = {cam.vertical, sy};
@@ -360,7 +364,7 @@ struct Renderer::Impl {
             auto& mesh = meshes.at(d.mesh);
             auto& mat = scene.materials.at(d.material);
             if (outline && mat.style != 5) continue;
-            if (prepass && (!mat.albedo.empty() || mat.opacity < 1)) continue;
+            if (prepass && (mat.style == 10 || !mat.albedo.empty() || mat.opacity < 1)) continue;
             ID3D11Buffer* streams[] = {mesh.vertices.Get(), instances.Get()};
             UINT sizes[] = {sizeof(Vertex), sizeof(Instance)}, offs[] = {0, 0};
             ctx->IASetVertexBuffers(0, 2, streams, sizes, offs);
@@ -430,6 +434,8 @@ struct Renderer::Impl {
         }
         if (!fullPath) upload(w, scene);
         auto f = globals(w, scene);
+        if (w.data.has("circuit") && !rt)
+            f.raySettings.y = -1.f - (w.won ? 0.f : sat(w.state.num("speed") / 230));
         if (rt)
             f.raySettings = {float(rays.nodes.size()), w.settings().num("rayRange", 40),
                              w.settings().yes("rayShadows", true) ? 1.f : 0.f,

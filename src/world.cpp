@@ -2,6 +2,7 @@
 #include <queue>
 #include "cinema.hpp"
 #include "gallery.hpp"
+#include "circuit.hpp"
 #include "plane.hpp"
 
 namespace hn {
@@ -82,6 +83,7 @@ World::World(J project, fs::path dir, const J& save) : data(std::move(project)),
         trigger("start");
     else
         sequenceStep(false);
+    if (data.has("circuit")) startRace();
     galleryStep({}, false);
 }
 fs::path World::asset(const string& key) const {
@@ -185,6 +187,7 @@ Camera World::camera() const {
     cam.forward = q * front;
     cam.horizontal = q * right;
     cam.vertical = q * up;
+    if (data.has("circuit")) raceCamera(cam);
     auto mount = entities.find(shot.str("id"));
     if (mount != entities.end() && mount->second.loaded) {
         const auto& e = mount->second;
@@ -552,6 +555,7 @@ void World::tick(Input input) {
     trigger("tick");
 }
 void World::moveAvatar(const Input& input) {
+    if (data.has("circuit")) return drive(input);
     if (data.has("plane")) return move2(input);
     bool wasGrounded = player.grounded;
     V dir = Q::axis(up, yaw * rad) * V{input.side, 0, -input.forward};

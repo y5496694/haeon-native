@@ -30,7 +30,7 @@
 | `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
 | `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
 | `rpc` | 표준 입출력에서 JSON Lines 처리 |
-| `init DIR [--template blank/vesper/foundry/atrium/highlands/studio/stride/atelier/pulse/glade/harbor]` | 비어 있는 위치에 새 프로젝트 생성 |
+| `init DIR [--template blank/vesper/foundry/atrium/highlands/studio/stride/atelier/pulse/marea/glade/harbor]` | 비어 있는 위치에 새 프로젝트 생성 |
 | `get DIR [POINTER] [--compiled]` | 전체 또는 일부 값 조회 |
 | `validate DIR` | 형식, 프리팹, 참조, 에셋과 리비전 검사 |
 | `surface DIR ID --preset patina` | 색상·법선·ORM PNG를 생성하고 재질에 연결. `--resolution`, `--scale`, `--seed`, `--replace`, `--rev` 지원 |

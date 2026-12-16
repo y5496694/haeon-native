@@ -1,0 +1,13 @@
+[
+ {
+  "op": "step",
+  "frames": 110
+ },
+ {
+  "op": "step",
+  "buttons": [
+   "G"
+  ],
+  "frames": 370
+ }
+]

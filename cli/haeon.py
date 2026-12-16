@@ -1030,6 +1030,7 @@ def dispatch(a):
             "glade",
             "harbor",
             "pulse",
+            "marea",
         ):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
@@ -1037,7 +1038,7 @@ def dispatch(a):
                 shutil.copytree(example / "art", root / "art")
             if (example / "assets").exists():
                 shutil.copytree(example / "assets", root / "assets")
-            for name in ("route.json", "blend.json", "intro.json"):
+            for name in ("route.json", "blend.json", "intro.json", "lap.json", "showcase.json"):
                 if (example / name).is_file():
                     shutil.copyfile(example / name, root / name)
         else:
@@ -1530,6 +1531,7 @@ def parser():
                     "glade",
                     "harbor",
                     "pulse",
+                    "marea",
                     "highlands",
                     "atrium",
                     "studio",

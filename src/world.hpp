@@ -101,6 +101,17 @@ class World {
     J streamInfo() const;
     bool ready(V pos) const;
     string address(V pos, int x = 0, int z = 0) const;
+    struct Track {
+        vector<V> path;
+        vector<float> arc;
+        float length = 0;
+        V point(float metres) const;
+        float bend(float metres) const;
+    } course;
+    void startRace();
+    void drive(const Input&);
+    void poseCar();
+    void raceCamera(Camera&) const;
     void galleryStep(const Input& input, bool advance);
     struct Sprite2 {
         int width = 0, height = 0, ticks = 0;

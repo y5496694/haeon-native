@@ -32,6 +32,32 @@ def validate_media(root, game, refs):
             require(cue["time"] <= s["length"], "Event after sequence")
         for cue in s.get("subtitles", []):
             require(cue["time"] < cue["until"] <= s["length"] + 1, "Invalid caption")
+    if "circuit" in game:
+        import math
+
+        c = game["circuit"]
+        ids = [c["chassis"], c["lamps"], c["contact"], *c["wheels"]]
+        require(
+            len(ids) == len(set(ids)) == 7 and "plane" not in game and "gallery" not in game,
+            "Circuit requires a chassis, lamps, contact and four wheels",
+        )
+        for i in ids:
+            movable(i)
+        require(
+            3 <= c["halfWidth"] <= 30
+            and 1 <= c["laps"] <= 99
+            and 0.05 <= c["radius"] <= 2
+            and 1 <= c["wheelbase"] <= 7
+            and 0.3 <= c["track"] <= 5,
+            "Invalid circuit dimensions",
+        )
+        points = c["path"]
+        require(len(points) >= 32, "Circuit requires at least 32 samples")
+        for a, b in zip(points, points[1:] + points[:1]):
+            require(
+                0.5 <= math.hypot(a[0] - b[0], a[2] - b[2]) <= 12,
+                "Use a closed path of samples spaced 0.5 to 12 m apart",
+            )
     if "gallery" in game:
         g = game["gallery"]
         ids = g["rigs"] + g["cells"] + g["targets"] + [g["pulse"]] + ([g["wave"]] if "wave" in g else [])

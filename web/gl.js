@@ -102,6 +102,32 @@ void main(){
         if(dot(T,T)>1.e-12 && dot(B,B)>1.e-12)n=normalize(n*nt.z+sign(du.x*dv.y-du.y*dv.x)*(normalize(T)*nt.x+normalize(B)*nt.y));
     }
     if(maps.z>0.){vec3 channels=texture(orm,tex).rgb;ao=channels.r;r*=channels.g;m*=channels.b;}
+    if(style==10){
+        vec2 t=abs(uv-.5)*2.;
+        float cover=1.-smoothstep(.57,1.,max(t.x,t.y));
+        if(pass==5){pixel=vec4(.014,.018,.026,cover*.93);return;}
+        if(cover<hash(floor(gl_FragCoord.xy))+.005)discard;
+        pixel=vec4(.024,.027,.034,1.);return;
+    }
+    if(style==7){
+        vec2 p=uv*vec2(15.5,16.);
+        float grain=noise(p*108.);
+        float streak=abs(fract(p.x/3.81+.485+noise(p.yy*.074)*.04)-.5);
+        float t=smoothstep(.05,.156,abs(streak-.22));
+        b*=(.49+grain*.49+noise(p*5.)*.52+noise(p*21.)*.14)*(.63+.37*t)*(.78+.37*noise(p*vec2(1.,.061)));
+        n=normalize(n+vec3(grain-.5,0.,noise(p*69.)-.5)*.19*min(1.,9./length(pos-eye)));
+    }
+    if(style==8||style==9){
+        vec2 p=pos.xz+pos.y*vec2(.37,.73);
+        float g=noise(p*.23)*.36+noise(p*.86)*.29+noise(p*2.82)*.21+noise(p*11.)*.14;
+        b*=.22+1.25*g;
+        if(style==8){
+            float cracks=abs(noise(p*.12+vec2(.74*g))-0.5);
+            b*=.68+.32*smoothstep(.0,.063,cracks);
+            b=mix(b,b*vec3(.46,.81,.38),smoothstep(.51,.86,g+.18*n.y));
+            n=normalize(n+.26*vec3(noise(p*2.53)-.5,noise(p*4.1)-.5,noise(p*5.)-.5));
+        }else b*=.65+.57*noise(p*12.);
+    }
     if(style==1){
         vec2 p=(abs(n.y)>.65?pos.xz:abs(n.x)>.65?pos.zy:pos.xy)*repeatUV;
         float l=noise(p*.61),g=noise(p*3.2+l),d=noise(p*21.3);
@@ -133,6 +159,18 @@ void main(){
         c+=brdf(n,v,dir,b,r,m)*colors[i]*fall*fall*6.*cone;
     }
     if(style==3)c=mix(c,min(refl,vec3(1.5)),.1+.6*pow(1.-max(0.,dot(n,v)),4.));
+    if(style==6){
+        vec3 d=reflect(-v,n);
+        vec2 q=normalize(d.xz+vec2(.00001));
+        float ridge=.018+.105*noise(q*6.+pos.xz*.015)+.071*noise(q*33.+pos.xz*.083);
+        vec2 local=pos.xz+q*13.;
+        ridge+=.21*smoothstep(.43,.68,noise(local*.92)*.45+noise(local*3.62)*.3+noise(local*8.1)*.25);
+        vec3 under=mix(vec3(.013,.016,.018),vec3(.119,.115,.106),clamp(-d.y,0.,1.));
+        vec3 env=mix(under,sky(d,0.),smoothstep(ridge-.04,ridge+.04,d.y));
+        c*=.57+.48*smoothstep(-.55,.24,d.y);
+        env+=vec3(.4)*(1.-smoothstep(.008,.024,abs(d.y+.10)));
+        c+=env*(.046+.79*pow(1.-clamp(dot(n,v),0.,1.),4.)+m*.24)*(.54+.46*vis);
+    }
     if(style==5){
         float nl=dot(n,sun);
         float band=smoothstep(toon.x-toon.y,toon.x+toon.y,nl)*smoothstep(.08,.82,vis);
@@ -155,7 +193,7 @@ void main(){
 const unit=a=>a.map(x=>x/Math.hypot(...a)),cross=(a,b)=>a.map((_,i)=>a[(i+1)%3]*b[(i+2)%3]-a[(i+2)%3]*b[(i+1)%3]);
 const linear=hex=>[1,3,5].map(i=>(parseInt(hex.slice(i,i+2),16)/255)**2.2);
 export async function graphics(canvas,mod,game,init,files){
-    const gl=canvas.getContext("webgl2",{alpha:false,antialias:game.quality==="high"});
+    const gl=canvas.getContext("webgl2",{alpha:false,antialias:game.quality==="high"||!!game.circuit&&game.quality!=="low"});
     if(!gl)throw Error("WebGL 2 is required");
     const program=gl.createProgram(),w=game.world, T=gl.TEXTURE_2D;
     for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
@@ -231,7 +269,13 @@ export async function graphics(canvas,mod,game,init,files){
             streams[j]??=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,streams[j]);
             gl.bufferData(gl.ARRAY_BUFFER,mem.subarray(p,p+n*48),gl.STREAM_DRAW);
         });
-        const tan=Math.tan(r.fov*Math.PI/360);
+        let tan=Math.tan(r.fov*Math.PI/360);
+        if(game.circuit){
+            const aspect=canvas.width/canvas.height;
+            const preview=r.state.phase==="ready"||r.state.phase==="finish";
+            // Keep the entire vehicle in the frame when rotating a phone.
+            tan*=Math.max(1,Math.min(preview?3.6:1.85,(preview?1.71:.97)/aspect));
+        }
         gl.uniform2f(loc("tangent"),tan*canvas.width/canvas.height,tan);
         for(const key of ["forward","eye","right","up"])v(key,r[key]);
         f("farClip",r.far);f("seconds",r.frame/60);
@@ -249,11 +293,12 @@ export async function graphics(canvas,mod,game,init,files){
         gl.uniform4f(loc("shadeTint"),...linear(t.shade||"#938bc4"),t.bounce??.14);
         gl.uniform4f(loc("inkColor"),...linear(t.ink||"#251d37"),t.outline??1.3);
         gl.uniform4f(loc("rimTint"),...linear(t.rimColor||"#ffe0b0"),t.rim??.42);
-        function batches(depth,outline=false){
-            i("pass",depth?1:outline?3:0);
+        function batches(depth,outline=false,contact=false){
+            i("pass",contact?5:depth?1:outline?3:0);
             r.draw.forEach(([id,mat,p,n,cast],j)=>{
                 if(depth&&!cast)return;
                 const m=init.materials[mat],b=cache[id];if(outline&&m.style!==5)return;
+                if((m.style===10)!==contact)return;
                 i("style",m.style);f("accent",m.accent);
                 if(!depth){
                     v("base",m.base);f("metal",m.metal);f("rough",m.rough);
@@ -282,6 +327,11 @@ export async function graphics(canvas,mod,game,init,files){
         gl.disable(gl.DEPTH_TEST);i("pass",2);gl.drawArrays(gl.TRIANGLES,0,3);
         gl.enable(gl.DEPTH_TEST);batches(false);
         if(t.outline!==0&&init.materials.some(m=>m.style===5))batches(false,true);
+        if(init.materials.some(m=>m.style===10)){
+            gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);batches(false,false,true);
+            gl.depthMask(true);gl.disable(gl.BLEND);
+        }
         if(gl.isContextLost())throw Error("WebGL context lost");
     }
     return {render,clear:()=>cache.forEach((_,j)=>release(j)),error:()=>gl.getError()};

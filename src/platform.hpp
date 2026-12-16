@@ -22,6 +22,7 @@ class Hud {
     string cache;
     std::map<int, HFONT> fonts;
     void print(int x, int y, string text, int size, bool center = false, bool gold = false);
+    const void* race(const World&);
     void diamond(int x, int y, int r, bool full);
 
   public:
@@ -41,6 +42,8 @@ class Sound {
 };
 class Window {
     static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
+    WORD lastPad = 0;
+    ULONGLONG pollAfter = 0;
     bool held[256]{}, edge[256]{};
     int dx = 0, dy = 0;
     bool focus = false, locked = false;

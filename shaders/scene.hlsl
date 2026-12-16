@@ -221,6 +221,36 @@ float4 MainPS(RasterData i):SV_Target{
         float3 nt=normals.Sample(wrapTex,uv).xyz*2-1;
         if(dot(t,t)>.0000000001 && dot(b,b)>.0000000001)n=normalize(n*nt.z+s*(normalize(t)*nt.x+normalize(b)*nt.y));
     }
+    if(params.z==10){
+        float2 t=abs(uv-.5)*2;
+        float edge=1-smoothstep(.65,.985,pow(pow(t.x,4)+pow(t.y,4),.25));
+        clip(edge-hash(floor(i.screen.xy))-.005);
+        return float4(.004,.005,.008,1);
+    }
+    if(params.z==7){
+        float2 p=uv*float2(15.5,16);
+        float ripple=noise(p*3.1)*.42+noise(p*11.6)*.28+noise(p*37)*.3;
+        float grain=noise(p*131);
+        float streak=abs(frac(p.x/3.81+.485+noise(p.yy*.074)*.04)-.5);
+        float tracks=smoothstep(.05,.156,abs(streak-.22));
+        float vein=1-smoothstep(.001,.018,abs(noise(p*.77+noise(p*3)*.31)-.5));
+        base*= (.51+ripple*.75+grain*.43)*(.61+.39*tracks)*(.80+.33*noise(p*float2(1,.061)));
+        base*=1-vein*.28*smoothstep(.37,.78,noise(p*.25));
+        rough=.52+.2*grain+.1*tracks;
+        float grainScale=.24*saturate(9./dist);
+        n=normalize(n+float3(grain-.5,0,noise(p*121)-.5)*grainScale);
+    }
+    if(params.z==8 || params.z==9){
+        float2 p=pos.xz+pos.y*float2(.37,.73);
+        float f=noise(p*.23)*.36+noise(p*.86)*.29+noise(p*2.82)*.21+noise(p*11.)*.14;
+        base*=.24+1.26*f;
+        if(params.z==8){
+            float crack=abs(frac(pos.y*.32+.4*noise(p*.12)+.27*f)-.5);
+            base*=.72+.28*smoothstep(.0,.058,crack);
+            base=lerp(base,base*float3(.46,.81,.38),smoothstep(.51,.86,f+.18*n.y));
+            n=normalize(n+.23*float3(noise(p*2.53)-.5,noise(p*4.1)-.5,noise(p*5.)-.5));
+        }else base*=.72+.52*noise(p*13.);
+    }
     if(params.z==1){
         float3 facing=abs(n);
         float2 p=(facing.y>max(facing.x,facing.z)?pos.xz:facing.x>facing.z?pos.zy:pos.xy)*params.w;
@@ -280,6 +310,21 @@ float4 MainPS(RasterData i):SV_Target{
         float falloff=saturate(1-len/lt.positionRange.w);
         float cone=lt.radianceCos.w< -1?1:smoothstep(lt.radianceCos.w,min(1,lt.radianceCos.w+.08),dot(-dir,lt.axis.xyz));
         color+=directBRDF(n,v,dir,base,rough,metal)*lt.radianceCos.rgb*falloff*falloff*cone*6;
+    }
+    if(params.z==6){
+        float coat=.046+.79*pow(1-saturate(dot(n,v)),4);
+        float2 q=normalize(r.xz+float2(.00001,.00001));
+        float ridge=.018+.094*noise(q*6+pos.xz*.015)+.069*noise(q*33+pos.xz*.083);
+        float2 local=pos.xz+q*13;
+        float trees=noise(local*.92)*.45+noise(local*3.62)*.3+noise(local*8.1)*.25;
+        ridge+=.21*smoothstep(.43,.68,trees);
+        float3 env=lerp(float3(.012,.015,.017),float3(.104,.103,.098),saturate(-r.y));
+        env=lerp(env,sky(r,true),smoothstep(ridge-.043,ridge+.042,r.y));
+        float horizonLine=1-smoothstep(.008,.024,abs(r.y+.10));
+        env+=float3(.41,.4,.37)*horizonLine;
+        color*=.57+.48*smoothstep(-.55,.24,r.y);
+        color+=env*(coat+metal*.25)*(.54+.46*shadow);
+        color+=sunlightCloud.rgb*pow(saturate(dot(r,sunPower.xyz)),770)*shadow*2;
     }
     if(params.z==5){
         float nl=dot(n,sunPower.xyz);
@@ -342,6 +387,19 @@ float4 ResolvePS(Quad i):SV_Target {
             [unroll] for(int x=-2;x<=2;x++)
                 glow+=bloom.SampleLevel(clampTex,uv+float2(x,y)*px*5.5,0).rgb;
         c+=glow*(grade.w/21);
+    }
+    if(raySettings.y<0){
+        float2 screenPos=uv-.5;
+        float amount=saturate(-raySettings.y-1);
+        float outside=smoothstep(.13,.37,abs(screenPos.x)+max(0,-screenPos.y)*.4);
+        if(amount>.17 && outside>0){
+            float2 march=(uv-float2(.5,.39))*amount*.027*outside;
+            float3 accum=0;
+            [unroll]for(int i=1;i<=5;i++)accum+=scene.SampleLevel(clampTex,uv-march*(i*.2),0).rgb;
+            c=lerp(c,accum*.2,.64*outside);
+        }
+        c*=1-.41*dot(screenPos,screenPos);
+        c=lerp(c*float3(.91,.985,1.08),c*float3(1.047,1,.97),smoothstep(.033,.7,luminance(c)));
     }
     c*=grade.x*(1-.36*dot(uv-.5,uv-.5));
     c=saturate((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14));

@@ -33,3 +33,56 @@ dialog h2{margin:6px 0 28px}dialog button{margin:5px}pre{position:fixed;inset:8%
 @media(pointer:fine){#touch{display:none}}
 @media(max-width:680px){footer{align-items:start;flex-direction:column;gap:6px}#intro{background:linear-gradient(60deg,#07161def,transparent 90%)}#label{font-size:10px}#play{margin-top:4vh}}
 @media(max-height:520px){#play{margin-top:4vh;padding:11px 19px}header svg{height:24px}#stick{width:96px;height:96px}#label{margin:0}#buttons button{width:52px;height:52px}#buttons button:nth-child(2){width:62px;height:62px}}
+
+/* Costa Vela */
+.circuit{font-family:Arial,"Malgun Gothic",sans-serif;color:#faffff;font-weight:700}
+.circuit #intro{background:linear-gradient(90deg,#04111ae6,#02111988 30%,transparent 66%),linear-gradient(0deg,#0209168a,transparent 34%);padding:7vh max(5.3vw,env(safe-area-inset-left))}
+.circuit header{font-size:clamp(11px,1vw,16px);letter-spacing:.29em}
+.circuit header svg{display:none}
+.circuit header:before{content:"";width:39px;height:22px;transform:skew(-22deg);background:linear-gradient(90deg,#72ffdb 22%,transparent 22%,transparent 38%,#72ffdb 38%,#72ffdb 60%,transparent 60%,transparent 76%,#e5fc59 76%)}
+.circuit header:after{content:"/    MOTORSPORT";white-space:pre}
+.circuit h1{font:italic 1000 clamp(42px,min(9.65vw,16vh),210px)/.96 Arial,sans-serif;letter-spacing:-.065em;margin:.12em 0 .055em -.05em}
+.circuit h2{font:bold clamp(15px,min(2vw,4.3vh),45px) Arial,sans-serif;letter-spacing:.39em}
+.circuit #label,.circuit #mode{color:#78ffdc;font-size:clamp(11px,1vw,17px)}
+.circuit #label:before{display:none}
+.circuit #trackInfo{white-space:pre;font-size:clamp(11px,1.1vw,20px);margin-top:2.7vh;letter-spacing:.04em}
+.circuit button{border-radius:0;font-size:14px;font-weight:800;letter-spacing:.055em}
+.circuit button:active{filter:brightness(1.22)}
+.circuit #play,.circuit #playAgain{padding:14px 23px;min-width:170px;background:#e5fc59;color:#0b1221;transform:skew(-11deg);margin-top:6vh}
+.circuit #demonstrate{padding:13px 20px;transform:skew(-11deg);margin-left:12px}
+.circuit #play:hover,.circuit #playAgain:hover{background:white}
+.circuit #playAgain{position:absolute;bottom:13%;left:5%}
+.circuit #raceGuide{position:absolute;top:4vh;right:4vw;width:min(12vw,20vh);height:min(12vw,20vh)}
+.circuit #courseMap{position:absolute;filter:drop-shadow(0 2px 5px #16232f77)}
+.circuit #hud{background:none}
+.circuit #task,.circuit #online,.circuit #toast,.circuit #aim,.circuit #hint,.circuit.finished #touch{display:none!important}
+.circuit #dials{pointer-events:none}
+.circuit #pause{right:24vw;top:4.7vh;width:32px;height:32px;z-index:2;font:600 12px Arial}
+.circuit #buttons{bottom:6vh;right:max(4vw,env(safe-area-inset-right));gap:7px}
+.circuit #buttons button{width:48px;height:48px;font-size:12px;border-radius:50%;background:#08191fa9}
+.circuit #buttons [data-key=KeyC],.circuit #buttons [data-key=KeyG],.circuit #pedalKeyE{position:fixed;top:16vh;left:5vw;width:36px;height:36px}
+.circuit #buttons [data-key=KeyG]{margin-left:42px}
+.circuit #pedalKeyE{margin-left:84px}
+.circuit #buttons #pedalKeyW{width:74px;height:92px;border-radius:16px;background:#e6ff5bdf;color:#122028;font-size:17px}
+.circuit #buttons #pedalKeyS{width:75px;height:70px;border-radius:16px}
+.circuit #buttons button:active{background:#77ffda;color:#0b1822}
+.circuit #stick{bottom:5vh;width:136px;height:82px;left:max(5vw,env(safe-area-inset-left));border-radius:50px}
+.circuit #stick div{background:#74ffdcce}
+@media(max-height:550px){
+    .circuit #intro{padding-top:5vh;padding-bottom:5vh}
+    .circuit #play,.circuit #demonstrate{margin-top:5vh;padding:10px 16px;min-width:0;font-size:12px}
+    .circuit #pause{width:26px;height:26px}
+    .circuit #buttons [data-key=KeyC],.circuit #buttons [data-key=KeyG],.circuit #pedalKeyE{top:19vh}
+    .circuit footer,.circuit #mode{font-size:10px}
+}
+@media(orientation:portrait){
+    .circuit #intro{background:linear-gradient(#06141aa6,#08111b22 44%,#061324cf);padding-bottom:8vh}
+    .circuit #intro article{margin-top:auto;margin-bottom:7vh}
+    .circuit h1{font-size:19vw}
+    .circuit #raceGuide{display:none}
+    .circuit #play,.circuit #demonstrate{padding:12px 15px;min-width:0}
+    .circuit #pause{top:11vh;right:6vw}
+    .circuit #stick{width:112px}
+    .circuit #buttons{gap:4px;max-width:58vw}
+    .circuit #buttons #pedalKeyW,.circuit #buttons #pedalKeyS{width:62px}
+}

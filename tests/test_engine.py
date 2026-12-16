@@ -154,6 +154,57 @@ class Engine(unittest.TestCase):
         )
         self.assertTrue(report["metrics"]["toonOutline"])
 
+    def test_circuit_laps_and_sectors(self):
+        self.template("marea")
+        self.assertTrue((self.root / "art" / "Marea.blend").is_file())
+        self.assertTrue((self.root / "showcase.json").is_file())
+        finish = self.cli("simulate", "--ops", "@" + str(self.root / "route.json"))
+        snap = finish["snapshot"]
+        s = snap["state"]
+        self.assertTrue(snap["won"])
+        self.assertEqual((s["phase"], s["lap"], s["hits"]), ("finish", 3, 0))
+        self.assertEqual(s["elapsed"], sum(s[f"lap{i}"] for i in range(1, 4)))
+        self.assertEqual(s["best"], min(s[f"lap{i}"] for i in range(1, 4)))
+        self.assertAlmostEqual(s["distance"], 3 * s["length"], delta=1.3)
+        self.assertEqual(sum(e["rule"] == "split" for e in finish["events"]), 6)
+        self.assertTrue(s["demo"])
+
+    def test_circuit_inputs_and_restore(self):
+        self.template("marea")
+
+        def step(ticks, **args):
+            return dict(op="step", frames=ticks, **args)
+
+        state = self.media(step(200))["snapshot"]["state"]
+        self.assertEqual(state["phase"], "ready")
+        self.assertEqual(state["distance"] if "distance" in state else 0, 0)
+        forward = step(350, move=[0, 1], buttons=["C"])
+        save = self.base / "car.json"
+        s = self.media(forward, extra=("--save", save))["snapshot"]["state"]
+        self.assertFalse(s["demo"])
+        self.assertGreater(s["speed"], 70)
+        self.assertEqual(s["camera"], 1)
+        actions = [step(16, move=[1, 1], jump=True), step(8, use=True)]
+        restored = self.media(*actions, extra=("--load", save))["snapshot"]["state"]
+        expected = self.media(forward, *actions)["snapshot"]["state"]
+        self.assertEqual(restored["penalty"], 120)
+        self.assertAlmostEqual(restored["progress"], expected["progress"], delta=0.001)
+        self.assertLess(restored["speed"], 5)
+        backward = self.media(step(165, move=[0, 1]), step(178, move=[0, -1]))["snapshot"]["state"]
+        self.assertTrue(backward["wrong"])
+        self.assertLess(backward["distance"], 0)
+        self.assertEqual(backward["sector"], 0)
+        self.assertEqual(backward["lap"], 1)
+        self.assertEqual(backward["gear"], -1)
+
+    def test_circuit_invalid_course(self):
+        self.template("marea")
+        bad = [dict(op="replace", path="/circuit/radius", value=0)]
+        self.cli("patch", "-", doc=bad, fail=True)
+        bad = [dict(op="replace", path="/circuit/path/0", value=[0, 0, 0])]
+        self.cli("patch", "-", doc=bad, fail=True)
+        self.cli("validate")
+
     def add(self, fields):
         return self.cli(
             "patch", "-", doc=[dict(op="add", path="/" + k, value=v) for k, v in fields.items()]

@@ -48,6 +48,7 @@ void World::replicate(const J& packet, const string& id) {
         sounds.push_back({a.str("asset"), a.num("db"), a.yes("loop"), {}});
     syncBodies();
     sequenceStep(false);
+    if (data.has("circuit")) poseCar();
     galleryStep({}, false);
     pump();
     stream();

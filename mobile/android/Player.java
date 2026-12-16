@@ -87,7 +87,9 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     private long previous;
     private String game,last="";
     private final List<MediaPlayer> playing=new ArrayList<>();
-    private volatile boolean failed;
+    private volatile boolean failed,racing;
+    private final Map<String,MediaPlayer> engines=new HashMap<>();
+    private final Map<String,Float> volumes=new HashMap<>();
     private int presented;
 
     private void copy(String asset,File dest) throws IOException {
@@ -150,23 +152,26 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
         int a=e.getActionMasked(),k=e.getActionIndex(),id=e.getPointerId(k);
         if(a==0||a==5){
             if(e.getX(k)<width*.46f){left=id;ax=e.getX(k);ay=e.getY(k);}
-            else{right=id;rx=e.getX(k);ry=e.getY(k);}
+            else{right=id;rx=e.getX(k);ry=e.getY(k);if(racing)y=1;}
         }
         if(a==2)for(int j=0;j<e.getPointerCount();j++){
             float u=e.getX(j),v=e.getY(j);
             if(e.getPointerId(j)==left){
-                float d=Math.max(height*.14f,(float)Math.hypot(u-ax,v-ay));x=(u-ax)/d;y=(ay-v)/d;
+                float d=Math.max(height*.14f,(float)Math.hypot(u-ax,v-ay));x=(u-ax)/d;if(!racing)y=(ay-v)/d;
             }
             if(e.getPointerId(j)==right){
+                if(racing){y=Math.max(-1f,Math.min(1f,1f+(ry-v)/(height*.09f)));continue;}
                 pitch-=(v-ry)*100/height;yaw-=(u-rx)*100/height;rx=u;ry=v;
             }
         }
-        if(a==1||a==6||a==3){if(left==id||a==3){left=-1;x=y=0;}if(right==id||a==3)right=-1;}
+        if(a==1||a==6||a==3){if(left==id||a==3){left=-1;x=0;if(!racing)y=0;}if(right==id||a==3){right=-1;if(racing)y=0;}}
         return true;
     }
     public void onSurfaceCreated(GL10 gl,EGLConfig config){
         try{
-            final String custom=open(game,new File(getFilesDir(),"save.json").getAbsolutePath());
+            String bindings=open(game,new File(getFilesDir(),"save.json").getAbsolutePath());
+            racing=bindings.startsWith("#");
+            final String custom=racing?bindings.substring(1):bindings;
             address=endpoint();
             generation++;pending=received=false;
             replay=new File(game,"startup.json").isFile();
@@ -180,7 +185,7 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
             }
             final boolean offline=address.isEmpty();
             runOnUiThread(new Runnable(){public void run(){
-                buttons.removeAllViews();if(offline)button("↺",4);button("USE",2);button("JUMP",1);
+                buttons.removeAllViews();if(offline)button("↺",4);button(racing?"RESET CAR":"USE",2);button(racing?"SLIDE":"JUMP",1);
                 for(int j=0;j<custom.length();j++)button(custom.substring(j,j+1),8<<j);
             }});
             previous=System.nanoTime();
@@ -192,10 +197,27 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
             JSONArray list=new JSONArray(raw);
             for(int j=0;j<list.length();j++){
                 JSONObject s=list.getJSONObject(j);
+                if(s.has("pitch")){
+                    for(String key:engines.keySet()){
+                        MediaPlayer engine=engines.get(key);
+                        float v=volumes.get(key)*(float)s.optDouble(key,1);
+                        engine.setVolume(v,v);
+                        if(key.equals("motor")&&android.os.Build.VERSION.SDK_INT>=23&&engine.isPlaying())
+                            engine.setPlaybackParams(engine.getPlaybackParams().setSpeed((float)s.getDouble("pitch")).setPitch((float)s.getDouble("pitch")));
+                    }
+                    continue;
+                }
                 MediaPlayer player=new MediaPlayer();
                 player.setDataSource(game+"/"+s.getString("file"));player.setLooping(s.getBoolean("loop"));
                 float volume=(float)Math.min(1,Math.pow(10,s.getDouble("db")/20));
-                player.setVolume(volume,volume);player.prepare();playing.add(player);
+                if(racing&&s.getBoolean("loop")){
+                    String id=s.getString("id");
+                    MediaPlayer old=engines.put(id,player);
+                    if(old!=null){playing.remove(old);old.release();}
+                    volumes.put(id,volume);
+                    player.setVolume(0,0);
+                }else player.setVolume(volume,volume);
+                player.prepare();playing.add(player);
                 player.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){public void onCompletion(MediaPlayer m){playing.remove(m);m.release();}});
                 player.start();
             }

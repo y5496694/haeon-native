@@ -129,6 +129,8 @@ def single_file(folder, dest):
         + ";\n"
         + text("core.js")
         + "\n"
+        + text("race.js")
+        + "\n"
         + text("gl.js")
         + "\n"
         + script

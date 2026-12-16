@@ -1,0 +1,16 @@
+[
+ {
+  "op": "step",
+  "buttons": [
+   "G"
+  ],
+  "frames": 18500
+ },
+ {
+  "op": "assert",
+  "check": {
+   "snapshot.won": true,
+   "snapshot.state.lap": 3
+  }
+ }
+]

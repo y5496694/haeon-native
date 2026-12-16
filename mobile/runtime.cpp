@@ -207,6 +207,10 @@ struct Player {
         v("up", cam.vertical);
         v("lightCenter", cam.eye + cam.forward * 18);
         float tanY = tanf(cam.fov * rad * .5f);
+        if (w->data.has("circuit")) {
+            bool preview = w->state.str("phase") == "ready" || w->won;
+            tanY *= std::clamp((preview ? 1.71f : .97f) / aspect, 1.f, preview ? 3.6f : 1.85f);
+        }
         glUniform2f(loc("tangent"), tanY * aspect, tanY);
         f("farClip", cam.farPlane);
         f("seconds", w->frame / 60.f);
@@ -385,6 +389,26 @@ string frame(int width, int height, double seconds, float side, float forward, f
         prefix = (p.client.zone < 0 ? string("ONLINE") : ("WORLD " + std::to_string(p.client.zone + 1))) +
                  "  /  " + std::to_string(w.remote.fields().size()) + "     ";
     }
+    if (w.data.has("circuit")) {
+        auto& s = w.state;
+        auto time = [](int ticks) {
+            return std::to_string(ticks / 3600) + ":" + std::to_string(100 + ticks / 60 % 60).substr(1) + "." +
+                   std::to_string(100 + (ticks % 60) * 100 / 60).substr(1);
+        };
+        if (w.won)
+            return "FINISH     " + time(s.integer("elapsed")) + "     BEST     " + time(s.integer("best"));
+        if (s.str("phase") == "ready")
+            return "MAREA    /    LEFT: STEER     RIGHT: GAS    /    DRAG DOWN: BRAKE     G: DEMO";
+        if (s.str("phase") == "count")
+            return "COSTA VELA     /     " + std::to_string((s.integer("count") + 49) / 50);
+        string suffix = s.yes("wrong")                                ? "   WRONG WAY"
+                        : s.integer("speed") > s.integer("guide") + 6 ? "   BRAKE"
+                                                                      : "";
+        return (s.yes("auto") ? string("DEMO   ") : string("")) + "LAP " + std::to_string(s.integer("lap")) +
+               "/" + std::to_string(w.data.at("circuit").integer("laps")) + "    " +
+               time(s.integer("current")) + "     " + std::to_string(s.integer("speed")) + " KM/H    " +
+               (s.integer("gear") < 0 ? "R" : std::to_string(s.integer("gear"))) + suffix;
+    }
     if (w.won && w.data.has("gallery"))
         return prefix + "COMPLETE   /   " + std::to_string(w.state.integer("score")) + " PTS";
     if (w.won) return prefix + w.data.at("hud").str("ending", "Complete");
@@ -418,14 +442,24 @@ void save() {
     if (active && !active->online) writeJson(active->savePath, active->w->snapshot());
 }
 string bindings() {
-    return active ? active->keys : "";
+    if (!active) return "";
+    return active->w->data.has("circuit") ? "#" + active->keys : active->keys;
 }
 string audio() {
     if (!active) return "[]";
     auto& w = *active->w;
     J list = J::list();
     for (auto& s : w.sounds)
-        list.push(J{{"file", w.data.at("assets").str(s.asset)}, {"loop", s.loop}, {"db", s.db}});
+        list.push(
+            J{{"file", w.data.at("assets").str(s.asset)}, {"loop", s.loop}, {"db", s.db}, {"id", s.asset}});
+    if (w.data.has("circuit")) {
+        auto& s = w.state;
+        float mix = w.won ? .075f : 1.f;
+        list.push(J{{"pitch", std::clamp(s.num("rpm", 950) / 3000.f, .32f, 2.9f)},
+                    {"motor", mix * (.48f + .52f * sat(s.num("load")))},
+                    {"skid", mix * s.num("scrub")},
+                    {"air", mix * sat(s.num("speed") / 172)}});
+    }
     w.sounds.clear();
     return list.dump();
 }

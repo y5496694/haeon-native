@@ -1,0 +1,69 @@
+[
+ {
+  "op": "step",
+  "frames": 90
+ },
+ {
+  "op": "step",
+  "frames": 750,
+  "buttons": [
+   "G"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 450,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 360,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 162,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 708,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 354,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 438,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 168,
+  "buttons": [
+   "C"
+  ]
+ },
+ {
+  "op": "step",
+  "frames": 900,
+  "buttons": [
+   "C"
+  ]
+ }
+]

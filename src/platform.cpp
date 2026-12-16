@@ -2,6 +2,8 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <mmsystem.h>
+#include <xinput.h>
+#pragma comment(lib, "xinput9_1_0.lib")
 #include <cstring>
 #include <sstream>
 
@@ -128,6 +130,176 @@ void Hud::diamond(int x, int y, int r, bool full) {
     DeleteObject(pen);
     DeleteObject(brush);
 }
+// Race instruments are drawn at the output resolution, independent of scene supersampling.
+const void* Hud::race(const World& w) {
+    const auto& s = w.state;
+    const auto& route = w.course;
+    auto phase = s.str("phase");
+    bool ready = phase == "ready", summary = w.won;
+    float W = width / scale, mid = W * .5f;
+    const COLORREF snow = RGB(248, 251, 253), aqua = RGB(103, 255, 214), yellow = RGB(238, 255, 94),
+                   coal = RGB(13, 20, 27), red = RGB(255, 80, 52);
+    auto x = [&](float v) { return LONG(roundf(v * scale)); };
+    auto text = [&](float left, float top, const string& str, int px, COLORREF tint, int alignment = 0,
+                    bool italic = false) {
+        int k = px + 1000 + (italic ? 500 : 0);
+        if (!fonts.contains(k))
+            fonts[k] = CreateFontW(-std::max(10L, x(float(px))), 0, 0, 0, px >= 18 ? 800 : 600, italic, FALSE,
+                                   FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                   ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
+        auto old = SelectObject(dc, fonts[k]);
+        auto label = wide(str);
+        SIZE b{};
+        GetTextExtentPoint32W(dc, label.c_str(), int(label.size()), &b);
+        int p = x(left) - alignment * b.cx / 2;
+        if (tint != coal) {
+            SetTextColor(dc, RGB(3, 8, 12));
+            TextOutW(dc, p + 1, x(top) + 2, label.c_str(), int(label.size()));
+        }
+        SetTextColor(dc, tint);
+        TextOutW(dc, p, x(top), label.c_str(), int(label.size()));
+        SelectObject(dc, old);
+    };
+    auto block = [&](float l, float t, float r, float b, COLORREF tint, float slant = 0) {
+        POINT pts[] = {{x(l + slant), x(t)}, {x(r + slant), x(t)}, {x(r), x(b)}, {x(l), x(b)}};
+        auto brush = CreateSolidBrush(tint);
+        auto a = SelectObject(dc, brush), q = SelectObject(dc, GetStockObject(NULL_PEN));
+        Polygon(dc, pts, 4);
+        SelectObject(dc, a);
+        SelectObject(dc, q);
+        DeleteObject(brush);
+    };
+    auto path = [&](vector<POINT>& xy, COLORREF c, float size) {
+        auto pen = CreatePen(PS_SOLID, std::max(1L, x(size)), c);
+        auto a = SelectObject(dc, pen);
+        Polyline(dc, xy.data(), int(xy.size()));
+        SelectObject(dc, a);
+        DeleteObject(pen);
+    };
+    auto clock = [](int ticks) {
+        if (!ticks) return string("--:--.---");
+        auto ms = ticks * 1000LL / 60;
+        return std::to_string(ms / 60000) + ":" + std::to_string(100 + ms / 1000 % 60).substr(1) + "." +
+               std::to_string(1000 + ms % 1000).substr(1);
+    };
+    int laps = w.data.at("circuit").integer("laps");
+    if (ready || summary) {
+        for (int j = 0; j < 3; j++)
+            block(67 + j * 15, 69, 76 + j * 15, 94, j == 2 ? yellow : aqua, 11);
+        text(129, 73, "H A E O N     /     M O T O R S P O R T", 15, snow);
+        if (ready) {
+            text(63, 219, "01      /      SOLO TIME ATTACK", 18, aqua);
+            text(51, 250, "MAREA", 112, snow, 0, true);
+            text(66, 376, "C O S T A    V E L A", 30, snow);
+            text(68, 433, "VENTO GT       /       1.90 KM       /       " + std::to_string(laps) + " LAPS", 17,
+                 snow);
+            block(63, 512, 297, 572, yellow, 14);
+            text(182, 530, "W    /    DRIVE     >>", 22, coal, 1, true);
+            text(66, 601, "G    /    WATCH DEMO", 15, snow);
+            text(67, 748,
+                 "W S   THROTTLE / BRAKE      A D   STEER      SPACE   SLIDE      C   CAMERA      E   RECOVER",
+                 15, snow);
+        } else {
+            text(61, 186, s.yes("demo") ? "DEMO     /     COSTA VELA" : "COSTA VELA     /     TIME ATTACK", 18,
+                 aqua);
+            text(57, 219, "FINISH", 89, snow, 0, true);
+            text(68, 344, "TOTAL    " + clock(s.integer("elapsed")), 36, snow);
+            for (int i = 0; i < std::min(5, laps); i++) {
+                int t = s.integer("lap" + std::to_string(i + 1));
+                text(70, 420 + 43.f * i,
+                     "0" + std::to_string(i + 1) + "       " + clock(t) +
+                         (t == s.integer("best") ? "     BEST" : ""),
+                     23, t == s.integer("best") ? yellow : snow);
+            }
+            text(69, 707, "R     /     RACE AGAIN", 22, aqua);
+        }
+    } else {
+        block(44, 38, 49, 116, aqua, 8);
+        text(71, 37, "L A P", 15, aqua);
+        text(68, 57, "0" + std::to_string(s.integer("lap")), 55, snow, 0, true);
+        text(141, 82, "/  0" + std::to_string(laps), 22, snow, 0, true);
+        text(66, 127, "COSTA  VELA", 15, snow);
+        text(W - 46, 34, clock(s.integer("current")), 39, snow, 2, true);
+        text(W - 46, 85, "BEST     " + clock(s.integer("best")), 18, aqua, 2);
+        text(W - 46, 112, "TOTAL    " + clock(s.integer("elapsed")), 16, snow, 2);
+        block(mid - 173, 44, mid + 173, 48, coal);
+        block(mid - 173, 44, mid - 173 + 346 * s.num("progress") / route.length, 48, aqua);
+        for (int a = 1; a < 3; a++)
+            block(mid - 173 + a * 115, 41, mid - 171 + a * 115, 51, snow);
+        text(mid, 61,
+             s.yes("auto") ? "D E M O     /     G   TO DRIVE"
+                           : "S E C T O R    0" + std::to_string(1 + s.integer("sector")),
+             14, snow, 1);
+        // North-up minimap, derived from the physical centreline.
+        V lo = route.path.front(), hi = lo;
+        for (auto v : route.path)
+            for (int j : {0, 2}) {
+                lo[j] = std::min(lo[j], v[j]);
+                hi[j] = std::max(hi[j], v[j]);
+            }
+        V center = (hi + lo) * .5f;
+        float zoom = 168.f / std::max(hi.x - lo.x, hi.z - lo.z);
+        auto map = [&](V p) {
+            return POINT{x(141 + (p.x - center.x) * zoom), x(662 + (p.z - center.z) * zoom)};
+        };
+        vector<POINT> xy, activePath;
+        for (size_t j = 0; j < route.path.size(); j += 3) {
+            auto pt = map(route.path[j]);
+            xy.push_back(pt);
+            if (route.arc[j] <= s.num("progress")) activePath.push_back(pt);
+        }
+        xy.push_back(xy.front());
+        path(xy, coal, 8);
+        path(xy, snow, 3);
+        if (activePath.size() > 1) path(activePath, aqua, 4);
+        auto a = map(w.player.feet);
+        float h = s.num("heading");
+        vector<POINT> arrow;
+        for (float angle : {h - 2.48f, h, h + 2.48f})
+            arrow.push_back({a.x + x(sinf(angle) * 10), a.y - x(cosf(angle) * 10)});
+        path(arrow, coal, 11);
+        path(arrow, yellow, 6);
+        float sx = W - 155;
+        for (int j = 0; j < 45; j++) {
+            float ang = (j * 5.65f - 214) * rad;
+            float r = 109;
+            vector<POINT> tick;
+            for (float d : {r - (j % 5 == 0 ? 19 : 11), r})
+                tick.push_back({x(sx + cosf(ang) * d), x(669 + sinf(ang) * d)});
+            path(tick, j * 188 < s.num("rpm") ? (j > 37 ? red : aqua) : RGB(105, 123, 127), 4);
+        }
+        int gear = s.integer("gear");
+        text(sx, 609, std::to_string(s.integer("speed")), 76, snow, 1, true);
+        text(sx, 691, "K M / H", 14, snow, 1);
+        block(sx - 21, 719, sx + 12, 756, yellow, 8);
+        text(sx, 723, gear < 0 ? "R" : std::to_string(gear), 28, coal, 1, true);
+        if (phase == "count" || w.frame - s.integer("start") < 49)
+            text(mid, 185, phase == "count" ? std::to_string((s.integer("count") + 49) / 50) : "GO", 103,
+                 yellow, 1, true);
+        else if (s.yes("wrong"))
+            text(mid, 163, "WRONG WAY    /    E", 31, yellow, 1, true);
+        else if (w.frame - s.integer("lapFrame", -500) < 145)
+            text(mid, 153, "LAP    " + clock(s.integer("last")), 36, aqua, 1, true);
+        else if (w.frame - s.integer("splitFrame", -500) < 92)
+            text(mid, 153, "SPLIT    " + clock(s.integer("split")), 29, aqua, 1, true);
+        if (s.integer("speed") > s.integer("guide") + 6)
+            text(mid, 231, "BRAKE     " + std::to_string(s.integer("guide")), 23, yellow, 1, true);
+        if (!w.caption().empty()) text(mid, 716, w.caption(), 17, snow, 1);
+    }
+    if (w.paused) text(mid, 347, "P A U S E      /      P", 36, snow, 1);
+    GdiFlush();
+    for (int y = 0; y < height; ++y) {
+        float edge = sat(1 - std::min(y, height - y) / (245.f * scale));
+        for (int i = 0; i < width; ++i) {
+            auto& pixel = bits[y * width + i];
+            int lum = int(std::max({pixel & 255u, (pixel >> 8) & 255u, (pixel >> 16) & 255u}));
+            float gradient = ready || summary ? .9f * (1 - smooth(i / (width * .61f))) : edge * edge * .51f;
+            int a = std::max(lum > 8 ? std::min(255, lum * 2) : 0, int(255 * gradient));
+            pixel = (pixel & 0xffffffu) | (uint32_t(a) << 24);
+        }
+    }
+    return bits;
+}
 const void* Hud::draw(const World& w) {
     auto& h = w.data.at("hud");
     string msg = w.caption();
@@ -139,10 +311,12 @@ const void* Hud::draw(const World& w) {
         auto& e = w.entities.at(target.text());
         if (e.loaded && e.visible) id += e.id;
     }
+    if (w.data.has("circuit") && !w.won) id += std::to_string(w.frame);
     if (id == cache) return nullptr;
     cache = id;
     std::memset(bits, 0, size_t(width) * height * 4);
     if (!w.hud) return bits;
+    if (w.data.has("circuit")) return race(w);
     auto u = [&](float a) { return int(a * scale + .5f); };
     int mid = width / 2;
     if (w.won) {
@@ -288,6 +462,17 @@ struct Sound::Mixer {
                 auto& e = it->event;
                 auto& clip = clips.at(e.asset);
                 float gain = powf(10.f, e.db * .05f), pan = 0;
+                float rate = 1;
+                if (w.data.has("circuit") && e.loop) {
+                    if (e.asset == "motor") {
+                        rate = std::clamp(w.state.num("rpm", 950) / 3000, .31f, 2.9f);
+                        gain *= .48f + .52f * sat(w.state.num("load"));
+                    } else if (e.asset == "air")
+                        gain *= sat(w.state.num("speed") / 172);
+                    else if (e.asset == "skid")
+                        gain *= w.state.num("scrub");
+                    if (w.won) gain *= .075f;
+                }
                 if (!e.entity.empty()) {
                     auto& source = w.entity(e.entity);
                     if (!source.loaded) {
@@ -308,7 +493,7 @@ struct Sound::Mixer {
                     buf[2 * i] += gain * clip.samples[sample] * sqrtf(sat((1 - pan) * .5f));
                     buf[2 * i + 1] +=
                         gain * clip.samples[sample + clip.channels - 1] * sqrtf(sat((1 + pan) * .5f));
-                    it->cursor += clip.rate / 44100.0;
+                    it->cursor += clip.rate * rate / 44100.0;
                 }
                 if (it->cursor >= total && !e.loop)
                     it = voices.erase(it);
@@ -444,6 +629,32 @@ Input Window::readInput(World& w) {
     Input keys{float(held['D'] - held['A']), float(held['W'] - held['S']), held[VK_SHIFT], pressed(VK_SPACE),
                pressed('E')};
     if (pressed(VK_LBUTTON) && w.data.has("gallery")) keys.use = true;
+    if (w.data.has("circuit")) {
+        keys.side = std::clamp(keys.side + float(held[VK_RIGHT] - held[VK_LEFT]), -1.f, 1.f);
+        keys.forward = std::clamp(keys.forward + float(held[VK_UP] - held[VK_DOWN]), -1.f, 1.f);
+        keys.jump = held[VK_SPACE];
+        XINPUT_STATE pad{};
+        auto now = GetTickCount64();
+        if (focus && now >= pollAfter) {
+            if (XInputGetState(0, &pad) == ERROR_SUCCESS) {
+                auto& p = pad.Gamepad;
+                float stick = p.sThumbLX / 32768.f;
+                stick = std::copysign(sat((fabsf(stick) - .13f) / .87f), stick);
+                if (fabsf(stick) > fabsf(keys.side)) keys.side = stick;
+                float pedal = (int(p.bRightTrigger) - int(p.bLeftTrigger)) / 255.f;
+                if (!keys.forward && fabsf(pedal) > .05f) keys.forward = pedal;
+                WORD down = p.wButtons & ~lastPad;
+                keys.jump |= bool(p.wButtons & XINPUT_GAMEPAD_A);
+                keys.use |= bool(down & XINPUT_GAMEPAD_B);
+                if (down & XINPUT_GAMEPAD_Y) keys.buttons.push_back("C");
+                if (down & XINPUT_GAMEPAD_X) keys.buttons.push_back("G");
+                lastPad = p.wButtons;
+            } else {
+                lastPad = 0;
+                pollAfter = now + 1000;
+            }
+        }
+    }
     for (auto& [letter, action] : w.data.at("bindings").fields())
         if (letter.size() == 1 && pressed((unsigned char)letter[0])) keys.buttons.push_back(letter);
     return keys;

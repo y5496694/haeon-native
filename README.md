@@ -4,14 +4,15 @@
 
 A 2D and 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
 
-![PULSE rendered by Haeon Native](docs/pulse.png)
+![MAREA / Costa Vela](docs/marea.png)
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 2D·3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.11.0** · [Blender 제작·PULSE·컷신·카툰·2D](docs/authoring.md) · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.12.0** · [MAREA 해안 레이싱과 차량 제작](docs/marea.md) · [Blender 제작·PULSE·컷신·카툰·2D](docs/authoring.md) · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
+| MAREA 해안 레이싱 | `.\haeon.cmd run examples/Marea --quality high` · W 출발 · G 시범 주행 |
 | PULSE 광학 훈련장 | `.\haeon.cmd run examples/Pulse` |
 | 블렌더 원본과 프로젝트 복제 | `.\haeon.cmd init .\Field --template pulse` |
 | 컬렉션 일괄 갱신 | `.\haeon.cmd blender .\Field` |
