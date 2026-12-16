@@ -9,6 +9,7 @@ Windows x64에서 직접 빌드한 C++ 플레이어와 호스트, WebAssembly, C
 | 교차 플레이 | Android 에뮬레이터에서 F 터치 → 서버에 지지대 해제 → 강체 충돌. Android 보고서의 입력 순번 18에서 released, 19에서 impact 확인. Windows에서 응답 315회 뒤 3인과 두 상태를 확인. [Chrome 화면](coop-browser.png)은 같은 3인과 실험 완료를 표시했고 WebGL 오류 0 |
 | 캐릭터 | Stride에서 48개 후보를 비교해 Walk → Run → Stand 선택. 마지막 Smile 가중치 1. 저장과 불러오기 후 위치·가중치 일치. Chrome 태블릿 뷰포트에서도 144틱, WebGL 오류 0 |
 | Android | API 35, x86_64 가상 기기, 1136×640에서 실제 APK 설치. Stride 144틱의 앱 내부 리플레이와 일반 APK의 Run 터치 확인. Vesper 리플레이에서 549틱에 승리. 일반 앱에서 백그라운드 복귀 후 드래그로 이동하고 저장된 z가 22.400에서 20.204로 변함 |
+| 웹 ZIP | PC와 휴대폰 크기에서 메뉴를 확인했습니다. Chrome의 390×844 뷰포트에서 다섯 장면의 초기 렌더링에 성공했고 Northfall은 25개 타일을 불러왔습니다. |
 | 네이티브 빌드 | Vesper와 Stride의 디버그 APK에 ARM64, x86_64 바이너리와 JNI 포함. iOS는 오프라인 및 서버 접속 프로젝트의 소스·리소스와 Info.plist를 검사 |
 
 ![동일한 월드의 Android 클라이언트](coop-native.png)

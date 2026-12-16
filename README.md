@@ -42,6 +42,12 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 Windows, Android 네이티브 앱과 Chrome이 한 서버에 접속한 상태에서 Android가 지지대를 해제했습니다. [재현 절차와 앱 빌드](docs/advanced.md)에 `--connect` 설정을 정리했습니다. [검증 기록](docs/validation.md)에는 단일 월드에 512개 WebSocket 연결을 열고 한 입력의 전달 여부를 검사한 결과와 서버 재시작 후 512개 프로필의 복구 결과가 있습니다. GPU를 사용하는 플레이어 512명의 성능은 측정하지 않았습니다. iOS는 Xcode 빌드 소스를 내보냈으며 Mac과 실기기 검증이 남아 있습니다.
 
+## 웹 샘플 모음 실행
+
+웹 ZIP을 푼 뒤 `index.html`이 있는 디렉터리에서 `python -m http.server 8000 --bind 127.0.0.1`을 실행하고 브라우저로 `http://127.0.0.1:8000/`을 여세요. Vesper, Northfall, Foundry, Stride, Studio를 선택할 수 있습니다. 키보드 방향키로 장면을 전환하거나 모바일에서 썸네일을 옆으로 밀어 선택하세요. 종료할 때는 터미널에서 Ctrl+C를 누릅니다.
+
+Windows SDK 또는 WebAssembly를 빌드한 소스 트리에서는 `python examples/collection.py --out .\Games.zip`으로 다섯 게임을 생성하고 검증합니다. 개별 게임은 `web` 명령으로 내보낼 수 있습니다.
+
 ## 1. 소스에서 빌드하기
 
 Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Windows SDK의 `fxc.exe`, CMake 3.24 이상, Python 3.11 이상을 준비합니다. 로컬 프로젝트 편집과 네이티브 실행에는 Python 표준 라이브러리만 사용합니다. PowerShell에서 이 저장소의 루트로 이동해 실행합니다.

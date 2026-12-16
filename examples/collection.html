@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10171c">
+<title>Haeon Native · 플레이</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10171c;color:#fff;font:16px/1.45 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all}
+.wrap{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;justify-content:space-between;gap:48px;isolation:isolate;position:relative;overflow:hidden;padding:clamp(22px,4vw,66px) 6vw}
+#cover,.shade{position:absolute;inset:0;z-index:-2;height:100%;width:100%;object-fit:cover;object-position:center}
+.shade{z-index:-1;background:linear-gradient(0deg,#081319 1%,#081319ea 13%,transparent 65%,#08131966),linear-gradient(90deg,#081319eb,#0813197a 39%,transparent 76%)}
+header,.brand,.meta,.choice,footer,.bar{display:flex;align-items:center}
+header,footer,.bar{justify-content:space-between}
+.brand{gap:14px;font-weight:750;letter-spacing:.14em}
+svg{display:block;flex:none}
+.meta,.category,footer,.bar{font:600 12px/1.4 monospace;letter-spacing:.13em}
+.meta,.category,.mark{color:#b5f4d3}
+.meta{gap:10px}
+.meta:before{content:'';width:7px;height:7px;background:#b5f4d3;border-radius:50%}
+h1{font-size:clamp(52px,8.4vw,168px);line-height:1;margin:12px 0 22px;letter-spacing:-.07em;font-weight:625}
+p{margin:0;font-size:clamp(16px,1.6vw,26px);font-weight:550;letter-spacing:-.04em}
+#hint{font-size:14px;opacity:.8;margin-top:10px;letter-spacing:0}
+.choice{display:inline-flex;gap:28px;background:#b5f4d3;color:#0a2522;text-decoration:none;font-size:16px;font-weight:750;padding:15px 25px;border-radius:5px;margin-top:32px}
+.choice:hover{background:#dcffed}
+:focus-visible{outline:3px solid white;outline-offset:5px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:1.2vw;margin:18px 0 0;padding:4px}
+button{font:inherit;text-align:left;color:inherit;cursor:pointer;position:relative;background:#142a36;padding:0;aspect-ratio:2.25;overflow:hidden;border-radius:5px;border:0}
+button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .24s}
+button:hover img{transform:scale(1.05)}
+button:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#020b14ef,#05101b2b 95%)}
+button span{position:absolute;z-index:2;bottom:9%;left:7%;letter-spacing:-.025em;font-size:clamp(15px,1.45vw,27px);font-weight:650}
+button[aria-pressed=true]{outline:2px solid #b5f4d3;outline-offset:2px}
+button[aria-pressed=true] span{color:#b5f4d3}
+button:focus-visible{outline:3px solid white}
+footer{color:#b9c3ca;letter-spacing:.055em;margin-top:18px;font-weight:400}
+@media(max-width:750px){
+.wrap{gap:32px;padding:25px 6vw}
+.brand{font-size:13px;gap:9px}
+.meta{font-size:10px}
+#cover{object-position:50% center}
+#cover[data-game=Stride]{object-position:40% center}
+#cover[data-game=Studio]{object-position:42% center}
+.shade{background:linear-gradient(0deg,#081319 3%,#081319ed 20%,#08131980 55%,#0813191c 80%,#081319a0)}
+nav{display:flex;gap:13px;overflow:auto;scroll-snap-type:x mandatory;padding:6px 6vw;scrollbar-width:none;margin:10px -6vw 0}
+button{flex:0 0 38vw;aspect-ratio:1.6;scroll-snap-align:center}
+#hint{font-size:13px}
+footer{font-size:10px}
+.choice{padding:12px 20px;margin-top:23px}
+h1{font-size:clamp(42px,15vw,87px)}
+}
+@media(max-height:550px) and (orientation:landscape){
+.wrap{padding:16px 5vw;gap:10px}
+h1{font-size:48px;margin:5px 0 10px}
+.choice{padding:10px 18px;margin-top:13px}
+nav{margin-top:6px;display:grid;gap:10px;padding:4px;margin-inline:0}
+button{aspect-ratio:2.4}
+footer{display:none}
+#hint{font-size:12px;margin-top:6px}
+}
+@media(prefers-reduced-motion:reduce){button img{transition:none}}
+</style>
+<div class="wrap">
+<img id="cover" src="covers/Vesper.png" alt="">
+<div class="shade"></div>
+<header>
+<div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" fill="currentColor" class="mark" aria-hidden="true"><path d="M1 6 8 2v12l14-8v8L1 26zM22 18l7-4v10l-7 4z"/></svg>HAEON NATIVE</div>
+<span class="meta">WEBGL 2</span>
+</header>
+<main aria-live="polite">
+<div id="type" class="category"></div>
+<h1 id="title"></h1>
+<p id="summary"></p>
+<p id="hint"></p>
+<a id="start" class="choice" href="Vesper/">플레이<svg width="23" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 10h20m-8-8 8 8-8 8"/></svg></a>
+</main>
+<section>
+<div class="bar"><span>SCENES</span><span id="number"></span></div>
+<nav id="menu" aria-label="장면 선택"></nav>
+<footer><span>HAEON • __VERSION__</span><span>KEYBOARD / TOUCH</span></footer>
+</section>
+</div>
+<script>
+const entries=[
+ ["Vesper","ADVENTURE","해 질 녘의 유적에서 빛의 조각 세 개를 모으세요.","WASD 이동 · 마우스로 둘러보기 · 왼쪽과 오른쪽 화면 드래그"],
+ ["Northfall","WORLD STREAMING","산등성이를 따라 스케리 고개를 건너세요.","이동하면 주변의 지형과 수목을 불러옵니다."],
+ ["Foundry","RIGID BODY PHYSICS","지지대를 놓아 47개 강체의 움직임을 관찰하세요.","F 지지대 해제 · R 초기화"],
+ ["Stride","MOTION MATCHING","로봇의 걸음과 표정을 바꿔 보세요.","F 걷기 · G 달리기 · H 정지 · J 미소 · K 눈 깜박임"],
+ ["Studio","ANIMATION & GEOMETRY","로봇 팔을 움직이고 구조물에 다가가 보세요.","F 들어 올리기 · G 뻗기 · H 휴식"]
+];
+const el=id=>document.getElementById(id);
+let active=Math.max(0,entries.findIndex(x=>x[0]===location.hash.slice(1)));
+function select(i,scroll=false){
+ active=(i+entries.length)%entries.length;
+ const [name,kind,desc,hint]=entries[active];
+ el('title').textContent=name;
+ el("cover").dataset.game=name;
+ el("cover").src="covers/"+name+".png";
+ el('type').textContent=kind;
+ el('summary').textContent=desc;
+ el('hint').textContent=hint;
+ el('number').textContent="0"+(active+1)+" / 05";
+ el('start').href=name+"/";
+ el('start').setAttribute('aria-label',name+" 플레이");
+ [...el('menu').children].forEach((b,n)=>b.setAttribute('aria-pressed',n===active));
+ if(scroll){
+   const b=el('menu').children[active];
+   b.scrollIntoView({block:"nearest",inline:"center"});
+   history.replaceState(null,"","#"+name);
+ }
+}
+entries.forEach(([name],i)=>{
+ const b=document.createElement("button"),label=document.createElement("span"),img=new Image();
+ img.src="covers/"+name+".png";img.alt="";label.textContent=name;
+ b.append(img,label);b.onclick=()=>select(i,true);el("menu").append(b);
+});
+select(active);
+document.onkeydown=e=>{
+ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+   e.preventDefault();select(active+(e.key==="ArrowRight"?1:-1),true);
+   el('menu').children[active].focus({preventScroll:true});
+ }
+};
+</script>
+</html>

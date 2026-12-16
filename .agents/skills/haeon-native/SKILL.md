@@ -35,6 +35,8 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 3. `serve WEB --players 4`의 `url`과 `session`을 보관한다. `join URL --ops "@client.json"`은 `step`, `state`, `assert`만 허용한다. 검사 경로는 `self.at`, `players`, `world.state`를 사용한다. 작업이 끝나면 `server SESSION --stop`을 실행한다. `loadtest WEB --clients 8 --rounds 100`은 별도 로컬 방에서 실행된다.
 4. `trace DIR --size 1280x720 --samples 64 --bounces 5 --timeout 600 --out reference.png`로 오프라인 결과를 만든다. `--panorama`는 2대1 출력에 사용한다. 생성된 파노라마를 `asset`으로 등록해 `/world/environment`에 연결한다. 실시간 결과는 `capture`와 `browser`로 따로 검증한다.
 
+웹 샘플 5종을 갤러리로 묶으려면 저장소 루트에서 `python examples/collection.py --out Games.zip`을 실행한다. 저장된 키와 테스트 DB는 포함하지 않는다. ZIP 안의 PLAY.md를 참고한다.
+
 ## 0.5 고급 기능
 
 [설정과 빌드 옵션](../../../docs/advanced.md)을 참고한다. `schema cli`에는 34개 명령, `schema ops`에는 게임 동작과 자동화 연산 45개가 있다.
