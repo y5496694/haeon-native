@@ -86,6 +86,78 @@ class Engine(unittest.TestCase):
         self.root = self.base / "Studio"
         self.cli("init", "--template", "studio")
 
+    def test_blend_space_clock_and_root(self):
+        self.root = self.base / "Stride"
+        self.cli("init", "--template", "stride")
+        save = self.base / "blend.save"
+        pose = dict(op="pose", id="bot")
+        inspect = dict(op="inspect", id="bot")
+        mix = dict(op="blend", id="bot", input=[0.5, 0.5])
+        first = self.sim(
+            dict(op="place", id="bot", at=[0, 0, 0], rot=[0, 0, 0]),
+            mix,
+            dict(op="step", frames=12),
+            pose,
+            inspect,
+            flags=("--save", save),
+        )
+        self.assertEqual(first["snapshot"]["state"], dict(plants=1, foot="L"))
+        p, actor = first["results"]
+        self.assertAlmostEqual(p["phase"], 0.25)
+        self.assertEqual([w["weight"] for w in p["anim"]["blend"]["weights"]], [0.5, 0.5])
+        for k in (0, 2):
+            self.assertAlmostEqual(actor["at"][k], 0.1, places=5)
+            self.assertAlmostEqual(p["joints"][3]["world"][k], 0.1, places=5)
+        second = self.sim(pose, dict(op="step", frames=24), pose, inspect, flags=("--load", save))
+        self.assertEqual(second["results"][0], p)
+        self.assertEqual(second["snapshot"]["state"], dict(plants=2, foot="R"))
+        self.assertAlmostEqual(second["results"][1]["phase"], 0.75)
+        for k in (0, 2):
+            self.assertAlmostEqual(second["results"][2]["at"][k], 0.3, places=5)
+        samples = self.sim(
+            mix,
+            dict(op="step", frames=12),
+            pose,
+            dict(mix, input=[-0.25, 1.25]),
+            pose,
+            inspect,
+            dict(mix, input=[100, 0], drive=False),
+            pose,
+            dict(op="step", frames=96),
+            inspect,
+        )
+        a, b, stationary, c, after = samples["results"]
+        self.assertAlmostEqual(a["phase"], b["phase"])
+        self.assertNotEqual(a["joints"][7]["localToModel"], b["joints"][7]["localToModel"])
+        self.assertEqual(len(b["anim"]["blend"]["weights"]), 3)
+        self.assertAlmostEqual(sum(v["weight"] for v in b["anim"]["blend"]["weights"]), 1)
+        self.assertEqual(c["clip"], "Right")
+        self.assertEqual(stationary["at"], after["at"])
+        self.assertEqual(samples["snapshot"]["state"]["plants"], 5)
+        route = self.cli("simulate", "--ops", "@" + str(self.root / "blend.json"))
+        self.assertEqual(route["snapshot"]["state"], dict(foot="L", plants=3))
+        run = self.sim(dict(op="step", buttons=["L"], frames=37), pose)
+        self.assertEqual(run["snapshot"]["state"]["plants"], 2)
+
+    def test_invalid_blend_authoring(self):
+        self.root = self.base / "Stride"
+        self.cli("init", "--template", "stride")
+        for field, value in [
+            ("faces", [[0, 1, 2]]),
+            ("faces", [[0, 1, 9]]),
+            ("points/0/clip", "missing"),
+            ("markers/0/phase", 0.9),
+            ("markers/1/phase", 1),
+        ]:
+            self.cli(
+                "patch",
+                "-",
+                doc=[dict(op="replace", path="/entities/bot/blendSpace/" + field, value=value)],
+                fail=True,
+            )
+        self.sim(dict(op="blend", id="bot", input=[0, 0], phase=2), fail=True)
+        self.sim(dict(op="blend", id="wall", input=[0, 0]), fail=True)
+
     def test_motion_matching_morph_and_restore(self):
         self.root = self.base / "Stride"
         self.cli("init", "--template", "stride")

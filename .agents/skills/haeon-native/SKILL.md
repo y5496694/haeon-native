@@ -1,6 +1,6 @@
 ---
 name: haeon-native
-description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, GLB 모션 매칭과 얼굴 모프, 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
+description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, 샤드 장애 복구, GLB 모션 매칭과 블렌드 스페이스, 얼굴 모프, 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
 ---
 
 # Haeon Native
@@ -51,9 +51,13 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 
 - `virtualize SRC.obj --out MODEL.hvg --leaf 256` 후 `asset DIR ID MODEL.hvg`로 등록한다. `kind:virtual` 엔티티에 asset과 mat을 지정한다. `warp`와 `geometry`를 번갈아 원거리와 근거리 화면에서 페이지 교체와 삼각형 수를 확인한다. 루트 수보다 작은 예산은 허용하지 않는다.
 - 캐릭터는 `init DIR --template studio`로 먼저 검증한다. `pose`의 노드 인덱스와 부모를 확인한 뒤 `clip`, `layer`, `ik`를 적용한다. 모델 공간 목표와 `joints[tip].localToModel`을 비교한다. 그래프의 when 조건, fade 틱, 마스크 root와 weight를 명시한다.
+- `init DIR --template stride` 뒤 `simulate DIR --ops "@DIR/blend.json"`으로 혼합 보행을 검사한다. `pose.phase`와 `pose.anim.blend.weights`, `inspect.at`, `snapshot.state.plants`를 비교한다. 예제의 70번째 틱에서 plants는 3, foot은 L이다. 규칙에는 `{"op":"blend","id":"bot","input":[0.5,0.5]}`를 쓴다. `drive:false`는 제자리 재생이다. 마커는 0 이상 1 미만의 위상 순으로 배치하고 이벤트 규칙에 모델 ID를 target으로 둔다.
 - `init DIR --template stride`로 이동과 표정이 들어간 원본 GLB 프로젝트를 만든다. `simulate DIR --ops "@DIR/route.json"`에서 `pose`의 `anim.match.candidates`와 `morphs`, `inspect`의 `at`을 확인한다. `match`의 velocity와 future는 모델 로컬 좌표다. `morph`는 노드와 타깃 인덱스를 지정하고 weight 생략으로 해제한다.
 - `serve WEB --players 4 --store out/test.db`의 URL로 `run DIR --connect URL --updates 30 --profile out/agent.profile`을 실행해 Windows 네이티브 응답을 확인한다. Android와 iOS도 빌드 시 `--connect URL --shard 0`을 받는다. 에뮬레이터에서 호스트의 루프백은 `10.0.2.2`다. 검증한 서버 주소만 사용하고 프로필을 공개하지 않는다.
 - `android DIR --abi x86_64 --bundle dev.example.check1 --out qa.apk --ops "@DIR/route.json" --emulator emulator-5554 --report qa.json --capture qa.png`처럼 명시적인 가상 기기와 새 패키지명을 쓴다. 실제 일련번호와 CPU를 확인한다. 온라인 시험에는 `--ops` 대신 `--connect`를 쓴다.
+- 영속 서버에는 `--durability periodic`을 기본으로 쓴다. 응답 전 커밋은 `--durability wal`, 커밋마다 디스크 동기화까지 기다리려면 `--durability sync`를 쓴다. 실행 중에는 `server SESSION --checkpoint`의 `checkpoint.frames`를 확인한 뒤 별도 경로에 백업한다. `--restarts`는 샤드마다 60초 기준이며 0이면 자동 복구를 끈다.
+- 복구 시험은 `loadtest`에 `--fault-round 4 --rounds 15 --turn-every 4 --store out/new.db --durability wal --reconnect`를 추가한다. 폐기할 시험용 월드만 사용한다. `server[0].probe`의 네 비교 결과와 `resumed_sessions`, `last_recovery_ms`, `recovery.within_cm`을 확인한다. 샤드의 C++ 프로세스 복구와 서버 전체 재접속은 별개로 보고한다.
+- 여러 월드를 동시에 시험할 때는 `--parallel-shards`로 샤드별 클라이언트 생성기를 분리한다. `drivers`는 부하 프로세스 수, `workers`는 서버의 전송 프로세스 수다. `acknowledgments`와 `clients × rounds`를 비교하고 `skipped_batches`, `overruns`를 함께 보고한다. 여러 월드의 연결 수를 한 월드의 수치로 해석하지 않는다.
 - `loadtest WEB --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true`는 Foundry 공유 월드 검사용이다. `state_witnesses`, `ack_hz`, `p95_round_ms`와 `mean_snapshot_bytes`를 기록한다. 연결 수와 실제 플레이 성능을 구분한다. 복구 검사는 Foundry 복사본에 `patch DIR "@examples/arena.patch.json"`을 적용하고 다시 웹 빌드한 후 `--store out/new.db --reconnect`를 추가한다. `recovery.profiles`와 `recovery.within_cm`을 입력 인원과 비교하고 `storage`로 백업한다.
 - Windows 광선 추적은 `{"op":"rt","enabled":true}` 또는 `patch DIR "@examples/reflections.patch.json"`으로 활성화한다. `metrics.rt`와 `rayTriangles`, `omittedTriangles`, `bvhRefits`를 기록한다. 캡처와 벤치마크에서 드라이버, 품질과 내부 해상도가 같은지 확인한다.
 - `serve WEB --players 16 --shards 4 --store out/world.db --interest 60` 후 `join URL --shard 0 --profile out/local.profile --ops "@client.json"`을 사용한다. 다른 서버에 이 키를 재사용하지 않는다. `storage out/world.db --backup out/copy.db`로 사본을 만들고 동일한 게임 리비전과 샤드 수로 복구 시험을 진행한다. `loadtest`에 운영 DB를 쓰지 않는다. `browser WEB --device landscape --peers 2 --out local.png`로 실제 브라우저 복제를 확인한다.

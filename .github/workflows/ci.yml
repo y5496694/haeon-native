@@ -43,6 +43,10 @@ jobs:
           .\haeon.cmd web examples/Studio --out build/StudioWeb
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node tests/web_geometry.mjs build/StudioWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd web examples/Stride --out build/StrideWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/web_blend.mjs build/StrideWeb
       - name: Validate browser export and cooperative simulation
         shell: pwsh
         run: |
@@ -95,3 +99,6 @@ jobs:
           cmake --build build-host --target mobile_gles -j 3
           EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 build-host/mobile_gles build/check/game build/save.json
           python3 -c "import json; d=json.load(open('build/haeon-report.json')); assert d['ok'] and d['snapshot']['won']"
+          python3 cli/haeon.py ios examples/Stride --ops @examples/Stride/blend.json --out build/stride-test
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 build-host/mobile_gles build/stride-test/game build/stride-save.json
+          python3 -c "import json; d=json.load(open('build/haeon-report.json')); assert d['ok'] and d['snapshot']['state']==dict(plants=3,foot='L')"

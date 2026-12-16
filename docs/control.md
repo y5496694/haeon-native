@@ -18,7 +18,7 @@
 | `web DIR --out DIR` | 브라우저 배포 폴더와 SHA-256 목록 생성 |
 | `browser WEB --device phone --play --out FILE.png` | 웹 리플레이, 터치 검사, 캡처 |
 | `serve WEB --players 4` | HTTP 제공 및 협동 세션 생성. 0은 싱글플레이 |
-| `server SESSION [--stop]` | 로컬 서버 상태 조회와 종료 |
+| `server SESSION [--checkpoint 또는 --stop]` | 로컬 서버 상태, 영속 월드 커밋 또는 종료 |
 | `join URL --ops OPS` | 서버에 플레이 입력 전송 및 공유 상태 검사 |
 | `loadtest WEB --clients 8 --rounds 100` | 로컬 전용 방 다중 접속 시험 |
 | `trace DIR --out FILE.png` | CPU 패스 트레이싱. `--panorama`로 환경 맵 생성 |
@@ -51,6 +51,12 @@
 - `loadtest WEB --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true`는 한 연결만 F를 입력합니다. 모든 연결이 상태 변화를 관찰하지 못하면 실패합니다. `--signal`의 마지막 인수는 JSON 값입니다.
 
 `loadtest`에 `--store NEW.db --reconnect`를 지정하면 임시 비밀 키를 메모리에서 생성하고 첫 부하 시험을 마친 다음 서버를 새로 시작합니다. 키는 출력하거나 파일로 저장하지 않습니다. `recovery.profiles`와 `recovery.within_cm`은 각각 복구에 성공한 프로필 수와 첫 응답의 캐릭터 위치가 DB에서 1cm 이내인 수입니다. `recovery.max_displacement`는 최대 차이(m)입니다. 이동 중이거나 추락하는 캐릭터는 재접속 직후에도 물리가 적용됩니다. [검증용 넓은 경기장](validation.md)을 사용하면 재생성으로 인한 측정 오차를 줄일 수 있습니다.
+
+`serve`와 `loadtest`에 `--restarts 0..10`과 `--durability periodic|wal|sync`를 지정합니다. `wal`과 `sync`에는 `--store`가 필요합니다. `server SESSION --checkpoint`가 반환한 `checkpoint.frames`는 커밋이 끝난 샤드별 번호입니다. `storage DB --backup NEW.db`로 복원용 사본을 만드세요.
+
+`loadtest --parallel-shards`는 샤드당 부하 생성 프로세스를 하나씩 사용합니다. `drivers`, `connections_by_shard`, `confirmations_by_shard`, `acknowledgments`에서 분배와 처리 건수를 확인합니다. `--workers`는 서버의 전송 프로세스 설정입니다.
+
+`loadtest --fault-round N`은 N번째 입력에서 첫 번째 시뮬레이션 프로세스를 강제 종료합니다. `server[0].probe`의 `same_frame`, `same_roster`, `same_state`, `same_bodies`를 검사합니다. `restarts`는 누적 교체 횟수이고 `restart_limit`은 60초당 허용 횟수입니다. `commit_p95_ms`는 응답 전 저장 단계의 시간입니다. `periodic`에서는 주기 저장 시간을 포함하지 않습니다. `durable_frame`은 마지막 커밋으로 확인한 프레임입니다.
 
 `server SESSION` 응답의 `metrics.shards`와 `loadtest`의 `server`에는 샤드별 `tick_hz`, `simulation_hz`, `overruns`, `coalesced`와 처리 단계별 `*_p95_ms`가 있습니다. 최근 최대 300회 활성 갱신을 집계합니다. `total_p95_ms`는 입력부터 전송 대기열 등록 또는 전송 프로세스에 전달하기까지의 값입니다. 각 클라이언트의 소켓 전송과 응답 대기는 `p95_round_ms`에 반영됩니다.
 
@@ -117,7 +123,7 @@ finally:
     p.wait()
 ```
 
-## 게임 규칙과 자동화에서 공통인 동작 23개
+## 게임 규칙과 자동화에서 공통인 동작 24개
 
 형식은 `{"op":"동작", ...}`입니다. 아래 `?`는 옵션입니다.
 
@@ -129,6 +135,7 @@ finally:
 | `objective` · `message` | `text`로 목표 교체 · `seconds?` 동안 메시지 표시 |
 | `emit` · `after` · `cancel` | `event` 즉시 실행 · `frames` 후 예약 · 예약 취소. 같은 이름은 최신 예약 한 개를 유지 |
 | `layer` | `id, clip?, root?, weight?, rate?, additive?, loop?`로 마스크 혼합과 해제 |
+| `blend` | `id, input, phase?, drive?`로 `blendSpace` 안의 위치 지정. `input`은 2개 숫자, `phase`는 0~1 |
 | `match` | `id, velocity, future?, drive?, fade?`로 모션 데이터베이스 검색과 루트 이동 적용 |
 | `morph` | `id, node, index, weight?, fade?`로 표정 목표 가중치 지정. weight 생략 시 클립으로 복귀 |
 | `ik` | `id, root, mid, tip, target, pole?, weight?`로 두 뼈 체인 조절 |

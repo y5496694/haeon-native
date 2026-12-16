@@ -61,6 +61,8 @@ struct Room {
             initial.body.grounded = false;
             initial.inside = J::obj();
             initial.prompt = "";
+            w.message = save.str("notice");
+            w.messageUntil = save.integer("noticeUntil");
             initial.pitch = w.settings().at("look")[0].f();
             initial.yaw = w.settings().at("look")[1].f();
         }
@@ -76,13 +78,21 @@ struct Room {
         std::set<int> occupied;
         for (auto& [_, peer] : peers)
             occupied.insert(peer.slot);
+        // During a hot restart, surviving peers retain their spawn slots.
+        // A new login has no slot reservation, even if it resumed a disk profile.
+        const auto& reserved = packet.at("slots");
+        for (auto& [id, number] : reserved.fields()) {
+            int preferred = packet.at("slots").integer(id, -1);
+            require(users.has(id) && preferred >= 0 && preferred < 512 && occupied.insert(preferred).second,
+                    "Invalid reserved player slot");
+        }
         int slot = 0;
         for (auto& [id, msg] : users.fields()) {
             if (!peers.contains(id)) {
                 auto& p = peers[id] = initial;
                 while (occupied.contains(slot))
                     ++slot;
-                p.slot = slot++;
+                p.slot = reserved.has(id) ? reserved.integer(id) : slot++;
                 auto& starts = w.settings().at("playerSpawns");
                 if (starts.size())
                     p.spawn = p.body.feet = vec(starts[p.slot % starts.size()]);
@@ -136,6 +146,11 @@ struct Room {
         J privateState;
         if (compact && packet.yes("persist")) {
             privateState = J::obj();
+            privateState["notice"] = w.message;
+            privateState["noticeUntil"] = w.messageUntil;
+            auto& slots = privateState["hostSlots"] = J::list();
+            for (auto& [id, p] : peers)
+                slots.push(p.slot);
             for (auto name :
                  {"inside", "fired", "timers", "touching", "spawn", "at", "look", "velocity", "grounded"})
                 if (snapshot.has(name)) privateState[name] = snapshot.at(name);

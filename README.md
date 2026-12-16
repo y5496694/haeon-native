@@ -8,7 +8,7 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.7.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.8.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
@@ -26,7 +26,19 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
-## 0.7의 새 기능
+## 0.8의 새 기능
+
+`Stride`에서 L 키를 누르면 걷기와 옆걸음 클립을 같은 보행 주기에 맞춰 대각선으로 이동합니다. [두 방향을 잇는 경로](examples/Stride/blend.json)를 실행하면 각 클립의 가중치와 관절 위치, 발을 디딘 횟수가 JSON에 담깁니다.
+
+```powershell
+.\haeon.cmd simulate examples/Stride --ops "@examples/Stride/blend.json"
+.\haeon.cmd web examples/Stride --out .\StrideWeb
+.\haeon.cmd browser .\StrideWeb --device tablet --ops "@examples/Stride/blend.json" --out .\stride.png
+```
+
+영속 서버는 C++ 시뮬레이션 프로세스가 중단되면 마지막으로 처리한 상태에서 해당 월드를 복구합니다. `loadtest --fault-round`로 장애가 발생한 회차의 입력을 다시 처리해 결과를 대조할 수 있습니다. `--durability`로 저장 시점을 선택하고 `server SESSION --checkpoint`로 실행 중인 서버의 저장을 요청할 수 있습니다. [조작법과 한계](docs/advanced.md) 및 [512명 단일 월드와 2,048명 멀티월드 복구 시험](docs/validation.md)을 참고하세요.
+
+## 재질 제작과 렌더링
 
 ![Atelier의 구리 산화막과 청색 유약, 대리석 표면](docs/atelier.png)
 
@@ -64,7 +76,7 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 장면은 Windows에서 [반사 설정](examples/reflections.patch.json)을 적용해 촬영했습니다. HLSL이 삼각형과 광선의 교차를 계산합니다. `examples/Studio`에서는 GLB 스킨, 상태 전환, 역운동학과 카메라 거리에 따른 메시 페이지 교체를 확인할 수 있습니다.
 
-`examples/Stride`는 GLB 관절의 자세와 속도, 다음 0.6초의 이동 경로를 비교합니다. F로 걷기, G로 달리기, H로 정지, J와 K로 미소와 눈 깜박임을 시험하세요. 에이전트는 아래 명령으로 같은 동작을 재현하고 위치와 표정 가중치를 읽을 수 있습니다.
+`examples/Stride`는 GLB 관절의 자세와 속도, 다음 0.6초의 이동 경로를 비교합니다. F로 걷기, G로 달리기, H로 정지, J와 K로 미소와 눈 깜박임, L로 대각선 보행을 시험하세요. 에이전트는 아래 명령으로 같은 동작을 재현하고 위치와 표정 가중치를 읽을 수 있습니다.
 
 ```powershell
 .\haeon.cmd simulate examples/Stride --ops "@examples/Stride/route.json"

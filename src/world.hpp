@@ -35,12 +35,21 @@ struct Input {
     bool sprint = false, jump = false, use = false;
     vector<string> buttons{};
 };
+// A shared normalized clock keeps clips of different lengths in phase.
+inline double blendPhase(const J& control, int elapsed) {
+    double period = control.at("period").real(), phase = control.at("phase").real();
+    require(period >= 1 && phase >= 0 && phase < 1, "Invalid blend clock");
+    return phase + double(elapsed) / period;
+}
 struct MotionBank;
 class World {
     std::map<string, std::shared_ptr<MotionBank>> banks;
     MotionBank& motionBank(const Entity&);
     void match(Entity&, const J&);
     void driveMotion(Entity&);
+    void blendSpace(Entity&, const J&);
+    void driveBlend(Entity&);
+    void blendEvents();
     void addEntities(const J& dict, const string& cell);
     void addColliders(Entity& e, const J& spec, V position, Q rotation);
     void animate(Entity& e);

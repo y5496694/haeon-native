@@ -1,0 +1,45 @@
+[
+  {
+    "op": "blend",
+    "id": "bot",
+    "input": [
+      0.5,
+      0.5
+    ]
+  },
+  {
+    "op": "step",
+    "frames": 36
+  },
+  {
+    "op": "pose",
+    "id": "bot"
+  },
+  {
+    "op": "inspect",
+    "id": "bot"
+  },
+  {
+    "op": "blend",
+    "id": "bot",
+    "input": [
+      -0.25,
+      1.25
+    ]
+  },
+  {
+    "op": "step",
+    "frames": 34
+  },
+  {
+    "op": "pose",
+    "id": "bot"
+  },
+  {
+    "op": "inspect",
+    "id": "bot"
+  },
+  {
+    "op": "state"
+  }
+]

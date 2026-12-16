@@ -4,7 +4,11 @@
 namespace hn {
 static constexpr float dt = 1.f / 60;
 static Q quaternion(const J& raw, V fallback) {
-    return raw.size() == 4 ? Q{vec(raw), raw[3].f()}.unit() : Q::euler(fallback);
+    if (raw.size() != 4) return Q::euler(fallback);
+    // Preserve the solver's exact single-precision values across a hot restart.
+    // Renormalizing a unit quaternion here can change the next contact manifold.
+    Q q{vec(raw), raw[3].f()};
+    return fabsf(dot(q.v, q.v) + q.w * q.w - 1.f) < 1e-6f ? q : q.unit();
 }
 World::World(J project, fs::path dir, const J& save) : data(std::move(project)), folder(std::move(dir)) {
     require(data.integer("format") == 1, "Unsupported scene format");
@@ -207,6 +211,10 @@ void World::animate(Entity& e) {
             break;
         }
     }
+    if (e.anim.has("blend")) {
+        driveBlend(e);
+        return;
+    }
     if (e.anim.has("match")) {
         driveMotion(e);
         return;
@@ -369,6 +377,8 @@ void World::action(const J& a, int depth) {
             } else
                 e.anim["ik"][root] = a;
         }
+    } else if (op == "blend") {
+        blendSpace(entity(id), a);
     } else if (op == "match") {
         match(entity(id), a);
     } else if (op == "clip") {
@@ -382,8 +392,9 @@ void World::action(const J& a, int depth) {
                                {"loop", e.anim.yes("loop", true)}};
         else
             e.anim.erase("from");
-        if (e.anim.has("match")) e.anim["anchor"] = e.pos.json();
+        if (e.anim.has("match") || e.anim.has("blend")) e.anim["anchor"] = e.pos.json();
         e.anim.erase("match");
+        e.anim.erase("blend");
         e.anim.erase("offset");
         e.anim["rate"] = a.num("rate", 1);
         e.anim["loop"] = a.yes("loop", true);
@@ -405,6 +416,7 @@ void World::action(const J& a, int depth) {
         require(!e.spec->has("motion") && (e.colliders.empty() || e.dynamic >= 0),
                 "Cannot place static geometry or scripted motion");
         e.anim.erase("match");
+        e.anim.erase("blend");
         e.anim.erase("offset");
         e.anim.erase("anchor");
         e.pos = vec(a.at("at"));
@@ -428,6 +440,7 @@ void World::action(const J& a, int depth) {
         auto& e = entity(id);
         require(e.loaded && e.colliders.empty() && !e.spec->has("motion"), "Cannot navigate " + id);
         e.anim.erase("match");
+        e.anim.erase("blend");
         e.anim.erase("offset");
         e.anim.erase("anchor");
         travel[id] = J{{"speed", a.num("speed")},
@@ -480,6 +493,7 @@ void World::tick(Input input) {
     pump();
     if (!ready(player.feet)) return;
     ++frame;
+    blendEvents();
     vector<string> due;
     for (auto& [name, deadline] : timers.fields())
         if (deadline.real() <= frame) due.push_back(name);
@@ -508,7 +522,7 @@ void World::tick(Input input) {
     touching = std::move(current);
     stream();
     for (auto& [id, e] : entities)
-        if (e.loaded) animate(e);
+        if (e.loaded && !e.anim.has("blend")) animate(e);
     updateTravel();
     sensors(input.use);
     trigger("tick");

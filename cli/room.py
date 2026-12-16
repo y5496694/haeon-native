@@ -15,12 +15,12 @@ from pathlib import Path
 import replication
 from aiohttp import ClientSession, TCPConnector, web
 from gateway import Gateways, controls, encode, merge
+from hosting import Simulation
 from spec import check, require
 from storage import Store
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
-BIN = Path(__file__).resolve().parents[1] / "bin"
 
 
 def expand(before, packet):
@@ -37,7 +37,7 @@ def expand(before, packet):
 
 
 class Authority:
-    def __init__(self, root, limit, index, store, interest, hz):
+    def __init__(self, root, limit, index, store, interest, hz, cfg):
         self.hz = hz
         self.index = index
         self.store = store
@@ -55,29 +55,29 @@ class Authority:
         self.limit = limit
         self.users = {}
         self.count = 0
-        self.proc = None
-        self.ready = {}
         self.game = json.loads((root / "game.json").read_text(encoding="utf8"))
+        self.durability = cfg.get("durability", "periodic") if store else "memory"
+        self.commit_before_send = self.durability in ("sync", "wal")
+        self.sim = Simulation(
+            root,
+            index,
+            self.game["revision"],
+            cfg.get("restarts", 3),
+            cfg.get("fault_round", 0) if index == 0 else 0,
+        )
+        self.retain = bool(self.store or self.sim.limit)
+        self.durable_frame = None
+        self.commits = 0
 
     async def start(self, job):
         saved = self.store.world(self.index) if self.store else None
-        path = job / f"restore-{self.index}.json"
+        await self.sim.start(job, saved)
         if saved:
-            path.write_text(saved, encoding="utf8")
-        host = BIN / ("HaeonHost.exe" if sys.platform == "win32" else "HaeonHost")
-        self.proc = await asyncio.create_subprocess_exec(
-            str(host),
-            str(self.root),
-            *([str(path)] if saved else []),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            limit=8 * 1024 * 1024,
-        )
-        self.ready = json.loads(await asyncio.wait_for(self.proc.stdout.readline(), 45))
-        require(self.ready.get("revision") == self.game["revision"], "Host failed to load game")
+            self.last_frame = self.durable_frame = self.sim.save["frame"]
 
-        if saved:
-            path.unlink()
+    def saved(self, frame):
+        self.durable_frame = frame
+        self.commits += 1
 
     def reserve(self, token, persistent):
         if len(self.users) >= self.limit:
@@ -153,12 +153,16 @@ class Authority:
             skipped_batches=self.coalesced,
             delivery=edges,
             window=len(recent),
+            durability=self.durability,
+            durable_frame=self.durable_frame,
+            commits=self.commits,
+            **self.sim.metrics(),
         )
         if len(recent) > 1:
             duration = recent[-1][0] - recent[0][0]
             stats["tick_hz"] = round((len(recent) - 1) / max(1e-6, duration), 3)
             stats["simulation_hz"] = round((recent[-1][1] - recent[0][1]) / max(1e-6, duration), 3)
-            for idx, name in enumerate(("input", "host", "unpack", "enqueue", "total"), 2):
+            for idx, name in enumerate(("input", "host", "unpack", "commit", "enqueue", "total"), 2):
                 values = sorted(s[idx] for s in recent)
                 stats[name + "_p95_ms"] = round(1000 * values[math.ceil(0.95 * len(values)) - 1], 3)
         return stats
@@ -190,39 +194,34 @@ class Authority:
                 participants[k] = msg
                 u["input"].update(use=False, jump=False, buttons=[])
             if participants or self.count:
-                self.proc.stdin.write(
-                    (
-                        encode(
-                            dict(
-                                players=participants,
-                                frames=60 // self.hz,
-                                restore=restores,
-                                persist=bool(self.store),
-                                binary=True,
-                                interest=self.interest,
-                            )
-                        )
-                        + "\n"
-                    ).encode()
+                command = dict(
+                    players=participants,
+                    frames=60 // self.hz,
+                    restore=restores,
+                    persist=self.retain,
+                    binary=True,
+                    interest=self.interest,
                 )
                 submitted = clock()
-                await self.proc.stdin.drain()
-                line = await asyncio.wait_for(self.proc.stdout.readline(), 20)
-                require(line and not line.startswith(b'{"error"'), "Simulation stopped")
-                data = json.loads(line)
-                n = data.pop("bytes")
-                require(0 <= n <= 8388608, "Excessive host roster")
-                raw = await asyncio.wait_for(self.proc.stdout.readexactly(n), 10)
+                data, raw = await self.sim.advance(command, connections)
                 received = clock()
-                roster = replication.Roster(
-                    data, raw, len(participants), bool(self.store), self.interest > 0
-                )
-                checkpoint = data.pop("checkpoint", None)
+                roster = replication.Roster(data, raw, len(participants), self.retain, self.interest > 0)
+                private = data.pop("checkpoint", None)
+                if self.retain:
+                    self.sim.remember(data["world"], private, roster, connections)
                 if self.store:
-                    self.latest = {**data["world"], **checkpoint}
+                    self.latest = self.sim.save
                     self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
-                self.sent += 1
                 prepared = clock()
+                # No socket sees this frame until the world and persistent profiles have
+                # been committed in the same transaction when synchronous mode is enabled.
+                if self.commit_before_send:
+                    await self.store.save([(self.index, self.latest, self.dirty)])
+                    self.saved(self.latest["frame"])
+                    self.dirty = {}
+                    self.latest = None
+                committed = clock()
+                self.sent += 1
                 for k in participants:
                     if self.users.get(k) is not connections[k]:
                         continue
@@ -249,7 +248,7 @@ class Authority:
                             )
                         continue
                 self.coalesced += self.delivery.publish(
-                    self.index, data, roster, raw, len(participants), bool(self.store), self.interest > 0
+                    self.index, data, roster, raw, len(participants), self.retain, self.interest > 0
                 )
                 done = clock()
                 self.last_frame = data["world"]["frame"]
@@ -265,7 +264,8 @@ class Authority:
                             submitted - now,
                             received - submitted,
                             prepared - received,
-                            done - prepared,
+                            committed - prepared,
+                            done - committed,
                             done - now,
                         )
                     )
@@ -314,9 +314,14 @@ async def run(job):
     cfg = json.loads((job / "config.json").read_text(encoding="utf8"))
     root = Path(cfg["root"])
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf8"))
-    store = Store(cfg["store"], manifest["revision"], cfg["shards"]) if cfg["store"] else None
+    store = (
+        Store(cfg["store"], manifest["revision"], cfg["shards"], cfg.get("durability", "periodic"))
+        if cfg["store"]
+        else None
+    )
     rooms = [
-        Authority(root, cfg["players"], i, store, cfg["interest"], cfg["hz"]) for i in range(cfg["shards"])
+        Authority(root, cfg["players"], i, store, cfg["interest"], cfg["hz"], cfg)
+        for i in range(cfg["shards"])
     ]
     room = rooms[0]
 
@@ -329,12 +334,22 @@ async def run(job):
             return
         records = []
         for r in rooms:
-            if r.latest is not None:
+            if not r.commit_before_send and r.latest is not None:
                 r.saving, r.dirty = r.dirty, {}
                 records.append((r.index, r.latest, r.saving))
                 r.latest = None
         if records:
-            await asyncio.to_thread(store.commit, records)
+            try:
+                await store.save(records)
+            except Exception:
+                for idx, world, peers in records:
+                    r = rooms[idx]
+                    if r.latest is None:
+                        r.latest = world
+                    r.dirty = {**peers, **r.dirty}
+                raise
+            for idx, world, _ in records:
+                rooms[idx].saved(world["frame"])
         for r in rooms:
             r.saving = {}
 
@@ -366,6 +381,8 @@ async def run(job):
                     shards=len(rooms),
                     capacity=room.limit * len(rooms),
                     persistent=bool(store),
+                    durability=cfg.get("durability", "periodic") if store else "memory",
+                    restarts=cfg.get("restarts", 3),
                 )
             ),
             encoding="utf8",
@@ -379,30 +396,34 @@ async def run(job):
                     await task
             await asyncio.sleep(0.1)
             tick += 1
-            if tick % 10 == 0:
-                publish()
+            pending = list(job.glob("checkpoint-*.request")) if store else []
+            if tick % 10 == 0 or pending:
                 await flush()
+                if store:
+                    await store.checkpoint()
+                publish()
+                for request in pending:
+                    reply = request.with_suffix(".tmp")
+                    reply.write_text(encode(dict(frames=[r.durable_frame for r in rooms])), encoding="utf8")
+                    reply.replace(request.with_suffix(".reply"))
+                    request.unlink(missing_ok=True)
     finally:
         for r in rooms:
             r.stopping = True
         await asyncio.gather(*tasks, return_exceptions=True)
-        publish()
         try:
             await flush()
+            publish()
         finally:
             if store:
                 store.close()
             await delivery.close()
-            for r in rooms:
-                if r.proc and r.proc.returncode is None:
-                    r.proc.stdin.close()
-                    try:
-                        await asyncio.wait_for(r.proc.wait(), 3)
-                    except TimeoutError:
-                        r.proc.terminate()
+            await asyncio.gather(*(r.sim.close() for r in rooms))
 
 
-async def test_room(url, count, samples, shards=1, interest=0, signal=None, tokens=None, turn_every=0):
+async def test_room(
+    url, count, samples, shards=1, interest=0, signal=None, tokens=None, turn_every=0, lane=None
+):
     """Measure only our disposable local service. Wait for every input acknowledgment."""
     import statistics
     import time
@@ -412,28 +433,25 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
         2 <= count <= 2048 and shards <= count <= replication.LIMIT * shards and 10 <= samples <= 1200,
         "Use 2..2048 participants, up to 512 per shard and 10..1200 updates",
     )
-    async with ClientSession(connector=TCPConnector(limit=0)) as client, AsyncExitStack() as cleanup:
+    async with (
+        ClientSession(connector=TCPConnector(limit=0)) as client,
+        AsyncExitStack() as connections,
+        AsyncExitStack() as cleanup,
+    ):
         sockets = []
         keys = []
 
         async def connect(j):
-            ws = await cleanup.enter_async_context(
+            ws = await connections.enter_async_context(
                 client.ws_connect(
-                    url + "room?shard=" + str(j % shards),
+                    url + "room?shard=" + str(lane if lane is not None else j % shards),
                     protocols=[replication.PROTOCOL] + (["session." + tokens[j]] if tokens else []),
                     max_msg_size=8388608,
                 )
             )
             return ws, (await ws.receive_json(timeout=12))["id"]
 
-        for start in range(0, count, 48):
-            for ws, key in await asyncio.gather(
-                *(connect(j) for j in range(start, min(count, start + 48)))
-            ):
-                sockets.append(ws)
-                keys.append(key)
-
-        # Peers on one shard receive identical bytes. Decode each distinct snapshot once
+        # Peers may share part or all of the payload. Decode each distinct snapshot once
         # while still reading and checking every connection's individual acknowledgment.
         from functools import lru_cache
 
@@ -449,17 +467,19 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
         heads = {}
         witnessed = set()
 
-        async def target(ws, player, seq, expected, index):
+        async def listen(ws, player, index):
+            nonlocal confirmed
+            expected = count // shards + int(index % shards < count % shards)
+            acknowledged = 0
+            final = samples + 8 if tokens else samples
             ident = bytes.fromhex(player)
-            for _ in range(250):
+            while acknowledged < final:
                 msg = await ws.receive_bytes(timeout=12)
                 obj, players = decoded(msg)
                 base = obj.get("base")
                 require(base is None or heads.get(player) == base, "Missing delta")
                 frame = obj["world"].get("frame", base)
                 heads[player] = frame
-                if 1 < seq <= samples:
-                    observed[index] += 1
                 if signal and obj["world"].get("state", {}).get(signal[1]) == signal[2]:
                     witnessed.add(player)
                 # Read the local record directly. Unrelated client rows do not need parsing.
@@ -467,18 +487,54 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                 while off >= 0 and off % replication.PLAYER.size:
                     off = players.find(ident, off + 1)
                 require(off >= 0, "Missing local player")
-                count = len(players) // replication.PLAYER.size
-                if int.from_bytes(players[off + 12 : off + 16], "little") >= seq:
-                    require(
-                        0 < count <= expected if interest else count == expected,
-                        "Client disconnected",
-                    )
-                    if seq == 1:
-                        first[index] = time.perf_counter()
-                    if seq == samples:
-                        last[index] = time.perf_counter()
-                    return frame, len(msg), count
-            raise ValueError("No acknowledgment")
+                count_visible = len(players) // replication.PLAYER.size
+                if 0 < acknowledged < samples:
+                    observed[index] += 1
+                ack = int.from_bytes(players[off + 12 : off + 16], "little")
+                if ack == acknowledged:
+                    continue
+                require(ack == acknowledged + 1 and ack == waiting, "Unexpected acknowledgment")
+                require(
+                    0 < count_visible <= expected if interest else count_visible == expected,
+                    "Client disconnected",
+                )
+                acknowledged = ack
+                if ack == 1:
+                    first[index] = time.perf_counter()
+                if ack == samples:
+                    last[index] = time.perf_counter()
+                if ack <= samples:
+                    sizes.append(len(msg))
+                    visible.append(count_visible)
+                confirmed += 1
+                if confirmed == count:
+                    complete.set()
+
+        # Keep reading during the connection ramp and while slower peers catch
+        # up. Waiting until everyone has joined can exhaust the first sockets.
+        readers = []
+        failures = []
+        complete = asyncio.Event()
+        waiting = confirmed = 0
+
+        def finished(task):
+            if not task.cancelled() and (exc := task.exception()) is not None:
+                failures.append(exc)
+                complete.set()
+
+        async def stop_readers():
+            for task in readers:
+                task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            await asyncio.gather(*(ws.close() for ws in sockets), return_exceptions=True)
+
+        async def await_round():
+            if failures:
+                raise failures[0]
+            await asyncio.wait_for(complete.wait(), timeout=30)
+            if failures:
+                raise failures[0]
+            require(confirmed == count, "Incomplete acknowledgment round")
 
         visible = []
         # Exclude queued traffic during connection setup. Each peer has
@@ -488,9 +544,28 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
         last = [0.0] * count
         costs = []
         sizes = []
+        cleanup.push_async_callback(stop_readers)
+        for start in range(0, count, 48):
+            if failures:
+                raise failures[0]
+            for ws, key in await asyncio.gather(
+                *(connect(j) for j in range(start, min(count, start + 48)))
+            ):
+                task = asyncio.create_task(listen(ws, key, len(sockets)))
+                task.add_done_callback(finished)
+                readers.append(task)
+                sockets.append(ws)
+                keys.append(key)
+
+        # Keep the first group reading during the last group's connection burst.
+        spans = []
+        if lane is not None:
+            await asyncio.to_thread(_barrier.wait, 60)
         begin = time.perf_counter()
         for seq in range(1, samples + 1):
             start = time.perf_counter()
+            complete.clear()
+            waiting, confirmed = seq, 0
             reverse = turn_every and ((seq - 1) // turn_every) % 2
             for i, ws in enumerate(sockets):
                 await ws.send_json(
@@ -501,31 +576,26 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
                         buttons=[signal[0]] if signal and i < shards and seq == 1 else [],
                     )
                 )
-            reports = await asyncio.gather(
-                *(
-                    target(w, k, seq, count // shards + int(j % shards < count % shards), j)
-                    for j, (w, k) in enumerate(zip(sockets, keys))
-                )
-            )
-            sizes.extend(b for _, b, _ in reports)
-            visible.extend(n for _, _, n in reports)
-            costs.append(1000 * (time.perf_counter() - start))
+            await await_round()
+            end = time.perf_counter()
+            costs.append(1000 * (end - start))
+            if lane is not None:
+                spans.append((start, end))
+                await asyncio.to_thread(_barrier.wait, 30)
         seconds = time.perf_counter() - begin
         rates = [n / max(1.0e-6, b - a) for n, a, b in zip(observed, first, last)]
         if tokens:
             # Let character inertia decay before the shutdown. Do not count these checks as timed rounds.
             for seq in range(samples + 1, samples + 9):
+                complete.clear()
+                waiting, confirmed = seq, 0
                 for ws in sockets:
                     await ws.send_json(dict(seq=seq, move=[0, 0]))
-                await asyncio.gather(
-                    *(
-                        target(ws, uid, seq, count // shards + int(j % shards < count % shards), j)
-                        for j, (ws, uid) in enumerate(zip(sockets, keys))
-                    )
-                )
+                await await_round()
         if signal:
             require(len(witnessed) == count, "Not all clients observed the shared state")
         return dict(
+            **({"spans": spans} if lane is not None else {}),
             clients=count,
             connections_by_shard=[len(sockets[j::shards]) for j in range(shards)],
             confirmations_by_shard=[
@@ -547,6 +617,90 @@ async def test_room(url, count, samples, shards=1, interest=0, signal=None, toke
             mean_snapshot_bytes=round(statistics.mean(sizes)),
             acknowledgments=count * samples,
         )
+
+
+def _prepare_driver(barrier):
+    global _barrier
+    _barrier = barrier
+
+
+def _run_driver(*args):
+    try:
+        return asyncio.run(test_room(*args))
+    except BaseException:
+        _barrier.abort()
+        raise
+
+
+def parallel_load(url, count, rounds, shards, interest, signal, tokens, turn_every):
+    """One independent loop per world, with one shared round boundary."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from threading import BrokenBarrierError
+
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(shards)
+    with ProcessPoolExecutor(
+        max_workers=shards, mp_context=ctx, initializer=_prepare_driver, initargs=(barrier,)
+    ) as pool:
+        jobs = [
+            pool.submit(
+                _run_driver,
+                url,
+                len(range(i, count, shards)),
+                rounds,
+                1,
+                interest,
+                signal,
+                tokens[i::shards] if tokens else None,
+                turn_every,
+                i,
+            )
+            for i in range(shards)
+        ]
+        try:
+            parts = [job.result() for job in jobs]
+        except BrokenBarrierError as err:
+            for job in jobs:
+                problem = job.exception()
+                if problem and not isinstance(problem, BrokenBarrierError):
+                    raise problem from err
+            raise ValueError("Load drivers timed out at a round boundary") from err
+
+    # perf_counter shares a monotonic clock across processes. Each round is the
+    # interval from the first driver sending to the last driver confirming.
+    spans = [
+        (min(p["spans"][i][0] for p in parts), max(p["spans"][i][1] for p in parts)) for i in range(rounds)
+    ]
+    elapsed = spans[-1][1] - spans[0][0]
+    durations = sorted(1000 * (end - start) for start, end in spans)
+
+    def total(key):
+        return sum(p[key] for p in parts)
+
+    def mean(key):
+        return sum(p[key] * p["clients"] for p in parts) / count
+
+    return dict(
+        clients=count,
+        rounds=rounds,
+        interest=interest,
+        turn_every=turn_every,
+        shards=shards,
+        connections_by_shard=[p["clients"] for p in parts],
+        confirmations_by_shard=[p["state_witnesses"] for p in parts],
+        mean_visible=round(mean("mean_visible"), 2),
+        state_witnesses=total("state_witnesses"),
+        decoded_snapshots=total("decoded_snapshots"),
+        received=total("received"),
+        client_hz=round(mean("client_hz"), 3),
+        slowest_hz=min(p["slowest_hz"] for p in parts),
+        elapsed=elapsed,
+        ack_hz=round(rounds / elapsed, 3),
+        p95_round_ms=round(durations[math.ceil(rounds * 0.95) - 1], 3),
+        mean_snapshot_bytes=round(mean("mean_snapshot_bytes")),
+        acknowledgments=total("acknowledgments"),
+    )
 
 
 async def check_reconnect(url, store, tokens, shards, signal, samples):

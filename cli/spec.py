@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
@@ -27,6 +27,7 @@ ACTIONS = {
     "sound": "asset:id db?:num loop?:bool",
     "clip": "id:id clip:str fade?:ticks rate?:pos loop?:bool",
     "layer": "id:id clip?:str root?:joint rate?:pos weight?:unit additive?:bool loop?:bool",
+    "blend": "id:id input:v2 phase?:unit drive?:bool",
     "match": "id:id velocity:v3 future?:v3 drive?:bool fade?:ticks",
     "morph": "id:id node:joint index:joint weight?:num fade?:ticks",
     "ik": "id:id root:joint mid:joint tip:joint target:v3 pole?:v3 weight?:unit",
@@ -68,7 +69,7 @@ OPS = {
 WORLD = """geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
-ENTITY = """motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
+ENTITY = """blendSpace:blendSpace motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
 near:nonneg far:pos body:body ccd:bool mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
 area:v3 count:count seed:int instances:instances mesh:shape scales:v2 resolution:res frequency:pos island:bool
 lifetime:pos drift:v3 color:color range:pos angle:fov energy:nonneg asset:id db:num play:bool loop:bool clip:str"""
@@ -76,6 +77,9 @@ MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scal
 unlit:bool wind:nonneg amplitude:nonneg shallow:color moss:unit"""
 HUD = "chapter:str objective:str location:str help:str compass:bool reticle:bool ending:str targets:ids count:hudcount counter:id"
 TYPES = {
+    "blendSpace": "points:blendPoints faces:blendFaces markers:markers",
+    "blendPoint": "at:v2 clip:str",
+    "marker": "phase:unit event:id",
     "motionSet": "root:joint joints:bones clips:clipNames stride:ticks poseWeight:nonneg velocityWeight:nonneg trajectoryWeight:pos",
     "transition": "when:state clip:str fade:ticks rate:pos loop:bool",
     "landscape": "side:tiles density:density seed:int",
@@ -91,6 +95,9 @@ TYPES = {
     "shape": "kind:geo size:size sides:sides tip:nonneg resolution:res frequency:pos island:bool seed:int",
 }
 REQUIRED = {
+    "blendSpace": "points faces",
+    "blendPoint": "at clip",
+    "marker": "phase event",
     "motionSet": "root joints clips",
     "transition": "clip",
     "landscape": "side density seed",
@@ -112,6 +119,10 @@ MAPS = {
     "checks": "test",
 }
 LISTS = {
+    "blendPoints": ("blendPoint", 3, 256),
+    "blendFaces": ("blendFace", 1, 512),
+    "blendFace": ("joint", 3, 3),
+    "markers": ("marker", 0, 128),
     "spawns": ("v3", 1, 512),
     "bones": ("joint", 1, 32),
     "clipNames": ("str", 1, 128),
@@ -489,6 +500,29 @@ def compile_project(root, raw):
             model = refs[d["asset"]]
             require(set(cfg["clips"]) <= set(model["animations"]), "Missing motion clip")
             require(max([cfg["root"], *cfg["joints"]]) < len(model["morphCounts"]), "Invalid motion joint")
+        if "blendSpace" in d:
+            require("motionSet" in d, label + " needs motionSet for root extraction")
+            space = d["blendSpace"]
+            samples = space["points"]
+            require(
+                all(s["clip"] in refs[d["asset"]]["animations"] for s in samples),
+                label + " unknown blend clip",
+            )
+            require(
+                len(set(tuple(s["at"]) for s in samples)) == len(samples), label + " duplicate blend point"
+            )
+            used = set()
+            for indices in space["faces"]:
+                require(max(indices) < len(samples), label + " invalid blend face")
+                used.update(indices)
+                (x, y), (u, v), (a, b) = [samples[i]["at"] for i in indices]
+                require(abs((u - x) * (b - y) - (v - y) * (a - x)) > 1e-9, label + " degenerate blend face")
+            require(len(used) == len(samples), label + " unreferenced blend point")
+            phases = [m["phase"] for m in space.get("markers", [])]
+            require(
+                phases == sorted(phases) and all(p < 1 for p in phases),
+                label + " markers must be ordered in [0,1)",
+            )
         for transition in d.get("animator", []):
             require(
                 kind == "model" and transition["clip"] in refs[d["asset"]]["animations"],
@@ -580,6 +614,8 @@ def compile_project(root, raw):
                 require(names[a["id"]].get("body") == "rigid", key + " expects a rigid body")
             if a["op"] in ("ik", "layer", "morph"):
                 require(names[a["id"]]["kind"] == "model", "Rig action requires a model")
+            if a["op"] == "blend":
+                require("blendSpace" in names[a["id"]], "Missing blendSpace")
             if a["op"] == "match":
                 require("motionSet" in names[a["id"]], "Missing motionSet")
             if a["op"] == "morph":

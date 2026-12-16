@@ -1,5 +1,6 @@
 """One independent world per shard, committed together with its active players."""
 
+import asyncio
 import json
 import sqlite3
 from contextlib import closing
@@ -9,15 +10,17 @@ from spec import require
 
 
 class Store:
-    def __init__(self, path, revision, shards):
+    def __init__(self, path, revision, shards, durability="periodic"):
+        self.write_lock = asyncio.Lock()
         self.path = Path(path).resolve()
         self.path.parent.mkdir(exist_ok=True, parents=True)
         # A separate SQLite file holds a process-scoped lease. No stale lock on process exit.
         self.lease = sqlite3.connect(str(self.path) + ".writer", timeout=0)
         self.lease.execute("BEGIN EXCLUSIVE")
         self.db = sqlite3.connect(self.path, check_same_thread=False)
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=FULL")
+        mode = self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        require(mode.lower() == "wal", "Storage requires SQLite write-ahead logging")
+        self.db.execute("PRAGMA synchronous=NORMAL" if durability == "wal" else "PRAGMA synchronous=FULL")
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, revision TEXT, shards INTEGER);
         CREATE TABLE IF NOT EXISTS worlds(shard INTEGER PRIMARY KEY, frame INTEGER, stamp INTEGER, state TEXT);
@@ -31,6 +34,21 @@ class Store:
                 "Store requires matching game revision and shard count",
             )
         self.reader = sqlite3.connect(self.path)
+        # Keep ordinary WAL checkpoints off the snapshot delivery path. A larger
+        # automatic checkpoint remains as a fallback if housekeeping falls behind.
+        self.maintenance = None
+        if durability == "wal":
+            self.db.execute("PRAGMA wal_autocheckpoint=16384")
+            self.maintenance = sqlite3.connect(self.path, check_same_thread=False, timeout=0)
+            self.maintenance.execute("PRAGMA synchronous=NORMAL")
+
+    async def checkpoint(self):
+        if self.maintenance is not None:
+
+            def run():
+                self.maintenance.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+
+            await asyncio.to_thread(run)
 
     def world(self, shard):
         row = self.reader.execute("SELECT state FROM worlds WHERE shard=?", (shard,)).fetchone()
@@ -41,6 +59,10 @@ class Store:
             "SELECT state FROM peers WHERE shard=? AND uid=?", (shard, uid)
         ).fetchone()
         return json.loads(row[0]) if row else None
+
+    async def save(self, records):
+        async with self.write_lock:
+            await asyncio.to_thread(self.commit, records)
 
     def commit(self, records):
         def encode(data):
@@ -58,6 +80,8 @@ class Store:
                 )
 
     def close(self):
+        if self.maintenance is not None:
+            self.maintenance.close()
         self.reader.close()
         self.db.close()
         self.lease.close()

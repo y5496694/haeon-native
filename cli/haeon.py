@@ -621,6 +621,10 @@ def dispatch(a):
         return inspect_store(a.path, a.backup)
     if cmd == "loadtest":
         require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
+        require(
+            0 <= a.fault_round <= a.rounds and (not a.fault_round or a.restarts > 0),
+            "Fault round requires a restart allowance and a valid input round",
+        )
         require(0 <= a.turn_every <= a.rounds, "Use 0..rounds for --turn-every")
         require(
             1 <= a.shards <= 128 and max(2, a.shards) <= a.clients <= min(2048, 512 * a.shards),
@@ -628,7 +632,12 @@ def dispatch(a):
         )
         import asyncio
 
-        from room import check_reconnect, test_room
+        from room import check_reconnect, parallel_load, test_room
+
+        require(
+            not a.parallel_shards or (2 <= a.shards <= 8 and a.clients >= 2 * a.shards),
+            "--parallel-shards needs 2..8 shards with at least two clients each",
+        )
 
         signal = None
         if a.signal:
@@ -649,6 +658,9 @@ def dispatch(a):
             project=a.project,
             players=(a.clients + a.shards - 1) // a.shards,
             workers=a.workers,
+            durability=a.durability,
+            restarts=a.restarts,
+            fault_round=a.fault_round,
             shards=a.shards,
             interest=a.interest,
             hz=a.hz,
@@ -658,16 +670,26 @@ def dispatch(a):
         )
         server = dispatch(config)
         try:
-            result = asyncio.run(
-                test_room(
-                    server["url"], a.clients, a.rounds, a.shards, a.interest, signal, tokens, a.turn_every
-                )
-            )
+            args = (server["url"], a.clients, a.rounds, a.shards, a.interest, signal, tokens, a.turn_every)
+            result = parallel_load(*args) if a.parallel_shards else asyncio.run(test_room(*args))
+            result["drivers"] = a.shards if a.parallel_shards else 1
             result["hz"] = a.hz
             result["workers"] = a.workers
         finally:
             ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
         result["server"] = ended["metrics"]["shards"]
+        if a.fault_round:
+            probe = result["server"][0]["probe"]
+            require(
+                probe
+                and probe["same_frame"]
+                and probe["same_state"]
+                and probe["same_roster"]
+                and probe["same_bodies"],
+                "Simulation replay disagreed with the discarded result",
+            )
+            result["fault_round"] = a.fault_round
+            config.fault_round = 0
         if tokens:
             server = dispatch(config)
             try:
@@ -699,6 +721,20 @@ def dispatch(a):
         check(a.session, "id")
         job = BIN / "rooms" / a.session
         info_file = read(job / "ready.json")
+        checkpoint = None
+        if getattr(a, "checkpoint", False):
+            require(
+                not a.stop and info_file.get("persistent") and not (job / "closed").exists(),
+                "Checkpoint requires an active persistent session without --stop",
+            )
+            request = job / ("checkpoint-" + uuid.uuid4().hex + ".request")
+            reply = request.with_suffix(".reply")
+            request.touch(exist_ok=False)
+            try:
+                checkpoint = wait_file(reply, 12)
+            finally:
+                request.unlink(missing_ok=True)
+                reply.unlink(missing_ok=True)
         if a.stop:
             (job / "stop").touch()
             end = time.monotonic() + 8
@@ -708,6 +744,7 @@ def dispatch(a):
         metrics = job / "metrics.json"
         return dict(
             **info_file,
+            checkpoint=checkpoint,
             closed=(job / "closed").exists(),
             metrics=read(metrics) if metrics.exists() else None,
         )
@@ -736,6 +773,11 @@ def dispatch(a):
             )
             require(report.get("platform") == "web", "Export with web before hosting")
             require(0 <= a.port <= 65535 and 0 <= a.players <= 512, "Invalid port or player limit")
+            durability = getattr(a, "durability", "periodic")
+            require(
+                durability == "periodic" or getattr(a, "store", None),
+                "--durability wal or sync requires --store",
+            )
             workers = getattr(a, "workers", 0)
             require(not workers or a.players, "Workers require multiplayer")
             bind = ipaddress.IPv4Address(a.bind)
@@ -766,6 +808,9 @@ def dispatch(a):
                 dict(
                     bind=str(bind),
                     workers=workers,
+                    durability=durability,
+                    restarts=getattr(a, "restarts", 3),
+                    fault_round=getattr(a, "fault_round", 0),
                     port=a.port,
                     players=a.players,
                     root=str(root),
@@ -805,7 +850,9 @@ def dispatch(a):
             raw = read(example / "project.json")
             if (example / "assets").exists():
                 shutil.copytree(example / "assets", root / "assets")
-            shutil.copyfile(example / "route.json", root / "route.json")
+            for name in ("route.json", "blend.json"):
+                if (example / name).is_file():
+                    shutil.copyfile(example / name, root / name)
         else:
             raw = blank(a.title or root.name)
         if a.title:
@@ -997,7 +1044,31 @@ def parser():
                 help="Authoritative snapshots per second",
             )
             add("--store")
+            add(
+                "--restarts",
+                type=int,
+                choices=list(range(11)),
+                default=3,
+                help="Per-shard C++ host restart budget per minute. Zero disables recovery.",
+            )
+            add(
+                "--durability",
+                choices=["periodic", "wal", "sync"],
+                default="periodic",
+                help="With --store, save periodically or commit before delivery with SQLite NORMAL (wal) or FULL (sync)",
+            )
         if name == "loadtest":
+            add(
+                "--parallel-shards",
+                action="store_true",
+                help="Use one synchronized load process per world for 2..8 shards",
+            )
+            add(
+                "--fault-round",
+                type=int,
+                default=0,
+                help="Recreate the disposable first host before publishing input round N. Zero disables the test.",
+            )
             add(
                 "--signal",
                 nargs=3,
@@ -1033,6 +1104,11 @@ def parser():
             continue
         if name == "server":
             add("session")
+            add(
+                "--checkpoint",
+                action="store_true",
+                help="Commit pending changes in a running persistent server and report durable frame numbers",
+            )
             add("--stop", action="store_true")
             continue
         if name == "browser":

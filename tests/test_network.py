@@ -66,6 +66,181 @@ async def scenario(url):
 
 
 class Multiplayer(unittest.TestCase):
+    def test_host_recovery_and_sync(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            result = cli(
+                "loadtest",
+                self.game,
+                "--clients",
+                16,
+                "--shards",
+                2,
+                "--rounds",
+                15,
+                "--fault-round",
+                4,
+                "--hz",
+                10,
+                "--signal",
+                "F",
+                "released",
+                "true",
+                "--store",
+                Path(scratch) / "game.db",
+                "--durability",
+                "sync",
+                "--reconnect",
+                "--turn-every",
+                4,
+            )
+            first, second = result["server"]
+            self.assertEqual(first["restarts"], 1)
+            self.assertEqual(first["resumed_sessions"], 8)
+            self.assertEqual(second["restarts"], 0)
+            self.assertIsNone(second["probe"])
+            for key in ("same_frame", "same_state", "same_roster", "same_bodies"):
+                self.assertTrue(first["probe"][key], first["probe"])
+            for stats in (first, second):
+                self.assertEqual(stats["frame"], stats["durable_frame"])
+                self.assertGreater(stats["commits"], 0)
+            self.assertEqual(result["recovery"]["within_cm"], 16)
+
+    def test_blend_replication(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            web = Path(scratch) / "stride"
+            db = Path(scratch) / "stride.db"
+            cli("web", BASE / "examples/Stride", "--out", web)
+
+            def start():
+                return cli("serve", web, "--players", 2, "--store", db, "--durability", "wal")
+
+            def check_state(world):
+                ctl = world["clips"]["bot"]["anim"]["blend"]
+                self.assertEqual([r["clip"] for r in ctl["weights"]], ["Walk", "Right"])
+                age = world["frame"] - ctl["start"]
+                self.assertEqual(world["state"]["plants"], (age + 12) // 24)
+                return age
+
+            async def observe(url):
+                async with ClientSession() as session:
+                    async with session.ws_connect(url + "room") as a, session.ws_connect(url + "room") as b:
+                        await a.receive_json()
+                        await b.receive_json()
+                        await a.send_json(dict(seq=1, buttons=["L"]))
+                        msg = await wait(a, lambda r: r["world"]["state"]["plants"] >= 2)
+                        frame = msg["world"]["frame"]
+                        other = await wait(b, lambda r: r["world"]["frame"] == frame)
+                        self.assertEqual(other["world"], msg["world"])
+                        return check_state(msg["world"])
+
+            srv = start()
+            try:
+                elapsed = asyncio.run(observe(srv["url"]))
+            finally:
+                cli("server", srv["session"], "--stop")
+            srv = start()
+            try:
+                restored = cli("join", srv["url"])
+                self.assertGreater(check_state(restored["world"]), elapsed)
+            finally:
+                cli("server", srv["session"], "--stop")
+
+    def test_checkpoint(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            db = Path(scratch) / "game.db"
+            backup = Path(scratch) / "backup.db"
+            profile = Path(scratch) / "one.profile"
+            srv = cli("serve", self.game, "--players", 2, "--store", db)
+            try:
+                step = cli(
+                    "join",
+                    srv["url"],
+                    "--profile",
+                    profile,
+                    "--ops",
+                    json.dumps([dict(op="step", buttons=["F"])]),
+                )
+                report = cli("server", srv["session"], "--checkpoint")
+                saved = report["checkpoint"]["frames"][0]
+                self.assertGreaterEqual(saved, step["world"]["frame"])
+                cli("storage", db, "--backup", backup)
+                world = cli("storage", backup)["worlds"][0]
+                self.assertEqual(world["players"], 1)
+                self.assertGreaterEqual(world["frame"], saved)
+            finally:
+                cli("server", srv["session"], "--stop")
+            srv = cli("serve", self.game, "--players", 2, "--store", backup)
+            try:
+                second = cli("join", srv["url"], "--profile", profile)
+                self.assertTrue(second["resumed"])
+                self.assertTrue(second["world"]["state"]["released"])
+            finally:
+                cli("server", srv["session"], "--stop")
+
+    def test_sync_interrupted_supervisor(self):
+        self.interrupt_supervisor("sync")
+
+    def test_wal_interrupted_supervisor(self):
+        self.interrupt_supervisor("wal")
+
+    def interrupt_supervisor(self, mode):
+        import time
+
+        async def submit(url, **fields):
+            async with ClientSession() as http:
+                async with http.get(url + "room.json") as r:
+                    rev = (await r.json())["revision"]
+                async with http.post(
+                    url + "input",
+                    headers={"X-Haeon-Profile": "a" * 64},
+                    json=dict(revision=rev, input=dict(seq=1, **fields)),
+                ) as r:
+                    self.assertEqual(r.status, 200)
+                    return await r.json()
+
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            job = Path(scratch)
+            db = job / "game.db"
+            cfg = dict(
+                root=str(self.game),
+                players=2,
+                workers=0,
+                bind="127.0.0.1",
+                port=0,
+                shards=1,
+                hz=10,
+                interest=0,
+                store=str(db),
+                durability=mode,
+                restarts=3,
+            )
+            (job / "config.json").write_text(json.dumps(cfg), encoding="utf8")
+            with subprocess.Popen([sys.executable, "-B", str(BASE / "cli/room.py"), str(job)]) as proc:
+                try:
+                    ready = job / "ready.json"
+                    deadline = time.monotonic() + 30
+                    while not ready.exists():
+                        self.assertIsNone(proc.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.02)
+                    url = json.loads(ready.read_text(encoding="utf8"))["url"]
+                    first = asyncio.run(submit(url, buttons=["F"], look=[9, 21]))
+                finally:
+                    proc.kill()
+                    proc.wait(timeout=10)
+            self.assertFalse((job / "closed").exists())
+            world = cli("storage", db)["worlds"][0]
+            self.assertGreaterEqual(world["frame"], first["world"]["frame"])
+            srv = cli("serve", self.game, "--players", 2, "--store", db, "--durability", mode)
+            try:
+                second = asyncio.run(submit(srv["url"]))
+                self.assertTrue(second["resumed"])
+                self.assertEqual(first["id"], second["id"])
+                self.assertEqual(second["players"][first["id"]]["look"], [9, 21])
+                self.assertTrue(second["world"]["state"]["released"])
+            finally:
+                cli("server", srv["session"], "--stop")
+
     def test_persistent_shards(self):
         with tempfile.TemporaryDirectory(dir=self.game.parent) as tmp:
             path = Path(tmp)
@@ -183,6 +358,28 @@ class Multiplayer(unittest.TestCase):
         finally:
             cli("server", srv["session"], "--stop")
 
+    def test_no_disk_recovery(self):
+        r = cli(
+            "loadtest",
+            self.game,
+            "--clients",
+            6,
+            "--rounds",
+            10,
+            "--fault-round",
+            3,
+            "--signal",
+            "F",
+            "released",
+            "true",
+        )
+        stats = r["server"][0]
+        self.assertEqual(r["drivers"], 1)
+        self.assertEqual(r["acknowledgments"], 60)
+        self.assertEqual(stats["resumed_sessions"], 6)
+        self.assertIsNone(stats["durable_frame"])
+        self.assertEqual(stats["commits"], 0)
+
     def test_uneven_distribution(self):
         with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
             r = cli(
@@ -202,8 +399,11 @@ class Multiplayer(unittest.TestCase):
                 "true",
                 "--store",
                 Path(scratch) / "worlds.db",
+                "--parallel-shards",
                 "--reconnect",
             )
+            self.assertEqual(r["drivers"], 3)
+            self.assertEqual(r["acknowledgments"], 170)
             self.assertEqual(r["connections_by_shard"], [6, 6, 5])
             self.assertEqual(r["confirmations_by_shard"], [6, 6, 5])
             self.assertEqual(r["recovery"]["profiles"], 17)

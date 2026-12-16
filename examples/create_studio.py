@@ -12,7 +12,7 @@ from haeon import blank
 from virtual import build
 
 
-def rig(file):
+def rig(file, lateral=False):
     binary = bytearray()
     views = []
     streams = []
@@ -173,7 +173,11 @@ def rig(file):
         for blink, smile in [(0, 0), (0, 0.6), (1, 1), (0, 1), (0, 0)]:
             keys.extend([[0], [0], [blink], [smile], [0], [0]])
         track(clip, 4, "weights", [0, 0.38, 0.46, 0.55, 1], keys, "SCALAR", "CUBICSPLINE")
-    for name, pace, length, angle in [("Walk", 1, 0.8, 0.58), ("Run", 2.25, 0.56, 0.93)]:
+    locomotion = [("Walk", 1, 0.8, 0.58), ("Run", 2.25, 0.56, 0.93)]
+    if lateral:
+        locomotion.extend([("Left", -1, 0.8, 0.43), ("Right", 1, 0.8, 0.43)])
+    for name, pace, length, angle in locomotion:
+        side_step = name in ("Left", "Right")
         clip = dict(name=name, channels=[], samplers=[])
         keys = [i * length / 24 for i in range(25)]
         phase = [t / length * math.tau for t in keys]
@@ -182,7 +186,10 @@ def rig(file):
             3,
             "translation",
             keys,
-            [[0, 0.03 * math.sin(2 * a) ** 2, t * pace] for a, t in zip(phase, keys)],
+            [
+                [t * pace if side_step else 0, 0.03 * math.sin(2 * a) ** 2, 0 if side_step else t * pace]
+                for a, t in zip(phase, keys)
+            ],
             "VEC3",
         )
         for side in range(2):
@@ -195,7 +202,12 @@ def rig(file):
                     node,
                     "rotation",
                     keys,
-                    [[math.sin(v / 2), 0, 0, math.cos(v / 2)] for v in values],
+                    [
+                        [0, 0, math.sin(-pace * v / 2), math.cos(v / 2)]
+                        if side_step and node < 7
+                        else [math.sin(v / 2), 0, 0, math.cos(v / 2)]
+                        for v in values
+                    ],
                     "VEC4",
                 )
         track(
@@ -312,13 +324,13 @@ def studio(folder):
 
 def stride(folder):
     (folder / "assets").mkdir(parents=True, exist_ok=True)
-    rig(folder / "assets/arm.glb")
+    rig(folder / "assets/arm.glb", lateral=True)
     game = blank("Stride / Motion search")
     game["world"].update(
         spawn=[0, 0.05, 5.5], look=[-9, 0], sun=[0.6, 0.7, 0.35], ambient="#b7ceee", fog=0.013
     )
     game["assets"] = dict(arm="assets/arm.glb")
-    game["hud"]["objective"] = "F   WALK       G   RUN       H   HOLD       J   SMILE       K   BLINK"
+    game["hud"]["objective"] = "F  WALK    G  RUN    H  HOLD    J  SMILE    K  BLINK    L  DIAGONAL"
     game["materials"].update(
         navy=dict(color="#193045", roughness=0.66),
         line=dict(color="#4eedff", glow=1.8),
@@ -333,6 +345,20 @@ def stride(folder):
         at=[-2.4, 0.02, -1.1],
         rot=[0, 52, 0],
         clip="Stand",
+        blendSpace=dict(
+            points=[
+                dict(clip=name, at=xy)
+                for name, xy in [
+                    ("Stand", [0, 0]),
+                    ("Walk", [0, 1]),
+                    ("Run", [0, 2.25]),
+                    ("Left", [-1, 0]),
+                    ("Right", [1, 0]),
+                ]
+            ],
+            faces=[[0, 1, 3], [1, 2, 3], [0, 4, 1], [1, 4, 2]],
+            markers=[dict(phase=0.25, event="footL"), dict(phase=0.75, event="footR")],
+        ),
         motionSet=dict(root=3, joints=[5, 6, 7, 8, 2], clips=["Stand", "Walk", "Run"], stride=3),
     )
     items["wall"] = dict(kind="box", mat="glass", at=[0, 3, -4], size=[42, 8, 0.5])
@@ -347,7 +373,15 @@ def stride(folder):
         items["border" + str(i)] = dict(
             kind="box", mat="line", at=[0, 0.005, -1.3 + i * 2.6], size=[52, 0.009, 0.029]
         )
-    game["bindings"] = dict(F="walk", G="run", H="stop", J="joy", K="blink")
+    game["bindings"] = dict(F="walk", G="run", H="stop", J="joy", K="blink", L="diagonal")
+    game["state"] = dict(plants=0, foot="none")
+    game["rules"]["diagonal"] = dict(on="diagonal", actions=[dict(op="blend", id="bot", input=[0.5, 0.5])])
+    for side in ("L", "R"):
+        game["rules"]["plant" + side] = dict(
+            on="foot" + side,
+            target="bot",
+            actions=[dict(op="add", key="plants", value=1), dict(op="set", key="foot", value=side)],
+        )
     for name, speed in [("walk", 1), ("run", 2.25), ("stop", 0)]:
         game["rules"][name] = dict(
             on=name, actions=[dict(op="match", id="bot", velocity=[0, 0, speed], fade=9)]
@@ -363,6 +397,18 @@ def stride(folder):
         game["rules"]["end" + name] = dict(
             on="end" + name, actions=[dict(op="morph", id="bot", node=4, index=index)]
         )
+    blend = [
+        dict(op="blend", id="bot", input=[0.5, 0.5]),
+        dict(op="step", frames=36),
+        dict(op="pose", id="bot"),
+        dict(op="inspect", id="bot"),
+        dict(op="blend", id="bot", input=[-0.25, 1.25]),
+        dict(op="step", frames=34),
+        dict(op="pose", id="bot"),
+        dict(op="inspect", id="bot"),
+        dict(op="state"),
+    ]
+    (folder / "blend.json").write_text(json.dumps(blend, indent=2) + "\n", encoding="utf8")
     route = []
     for button, frames in [("F", 60), ("G", 60), ("H", 15), ("J", 9)]:
         route.extend(

@@ -76,6 +76,22 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick,
                 }
             }
     };
+    if (anim.has("blend")) {
+        auto& ctl = anim.at("blend");
+        auto& rows = ctl.at("weights");
+        double phase = blendPhase(ctl, tick - ctl.integer("start"));
+        float t = float(phase - std::floor(phase));
+        float total = 0;
+        for (auto& row : rows.items()) {
+            float w = row.num("weight");
+            auto layer = sample(row.str("clip"), t * row.num("seconds"), true);
+            if (total == 0)
+                base = std::move(layer);
+            else
+                blend(layer, -1, w / (total + w), false);
+            total += w;
+        }
+    }
     auto& prev = anim.at("from");
     float fade = anim.num("fade") / 60;
     if (fade > time && prev.object()) {
@@ -90,8 +106,8 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick,
                      layer.yes("loop", true)),
               root, layer.num("weight", 1), layer.yes("additive"));
     }
-    if (anim.has("match")) {
-        int root = anim.at("match").integer("root");
+    if (anim.has("match") || anim.has("blend")) {
+        int root = anim.at(anim.has("blend") ? "blend" : "match").integer("root");
         base.at(root).p.x = nodes.at(root).p.x;
         base.at(root).p.z = nodes.at(root).p.z;
     }
@@ -167,7 +183,12 @@ J Scene::skeleton(World& w, const string& id) const {
                       {"parent", model.nodes[i].parent},
                       {"localToModel", pose[i].p.json()},
                       {"world", (e.transform() * pose[i].p).json()}});
-    return {{"id", id},       {"clip", e.clip},   {"elapsed", w.frame - e.clipStart},
-            {"anim", e.anim}, {"joints", joints}, {"morphs", shapes}};
+    J result = {{"id", id},       {"clip", e.clip},   {"elapsed", w.frame - e.clipStart},
+                {"anim", e.anim}, {"joints", joints}, {"morphs", shapes}};
+    if (e.anim.has("blend")) {
+        double phase = blendPhase(e.anim.at("blend"), w.frame - e.clipStart);
+        result["phase"] = phase - std::floor(phase);
+    }
+    return result;
 }
 } // namespace hn
