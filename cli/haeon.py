@@ -635,13 +635,22 @@ def dispatch(a):
     if cmd == "storage":
         from storage import inspect_store
 
-        return inspect_store(a.path, a.backup)
+        return inspect_store(a.path, a.backup, a.compare)
     if cmd == "loadtest":
         require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
+        require(not a.mirror or not Path(a.mirror).exists(), "Load testing requires a new mirror")
+        require(
+            0 <= a.failover_round <= a.rounds
+            and (not a.failover_round or (a.mirror and not a.fault_round)),
+            "Use --failover-round with --mirror and a valid round, separately from --fault-round",
+        )
         require(
             0 <= a.fault_round <= a.rounds and (not a.fault_round or a.restarts > 0),
             "Fault round requires a restart allowance and a valid input round",
         )
+        require(not a.failover_stage or a.failover_round, "--failover-stage requires --failover-round")
+        stage = a.failover_stage or "after"
+        require(stage != "between" or a.durability != "sync", "Between-store test requires WAL")
         require(0 <= a.turn_every <= a.rounds, "Use 0..rounds for --turn-every")
         require(
             1 <= a.shards <= 128 and max(2, a.shards) <= a.clients <= min(2048, 512 * a.shards),
@@ -680,6 +689,9 @@ def dispatch(a):
             durability=a.durability,
             restarts=a.restarts,
             fault_round=a.fault_round,
+            mirror=a.mirror,
+            failover_round=a.failover_round,
+            failover_stage=stage,
             shards=a.shards,
             interest=a.interest,
             hz=a.hz,
@@ -699,6 +711,22 @@ def dispatch(a):
         finally:
             ended = dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
         result["server"] = ended["metrics"]["shards"]
+        if a.mirror:
+            result["coordinator"] = status = ended["coordinator"]
+            if a.failover_round:
+                require(
+                    status["switches"] == 1
+                    and status["reason"] == "exit"
+                    and status["exit_code"] == 87
+                    and status["pid"] != status["previous_pid"]
+                    and status["resumed"] == a.clients
+                    and status["replayed" if stage == "before" else "deduplicated"] > 0
+                    and (stage != "between" or status["repaired"]),
+                    "Coordinator did not recover all live connections",
+                )
+                result["failover_stage"] = stage
+                result["failover_round"] = a.failover_round
+                config.failover_round = 0
         if a.fault_round:
             probe = result["server"][0]["probe"]
             require(
@@ -719,6 +747,11 @@ def dispatch(a):
                 )
             finally:
                 dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+        if a.mirror:
+            from storage import inspect_store
+
+            result["comparison"] = inspect_store(a.store, compare=a.mirror)["comparison"]
+            require(result["comparison"]["equal"], "Stores diverged")
         return result
     if cmd == "join":
         import asyncio
@@ -794,6 +827,22 @@ def dispatch(a):
         job = BIN / "rooms" / a.session
         info_file = read(job / "ready.json")
         checkpoint = None
+        if getattr(a, "switch", False):
+            require(
+                not a.stop
+                and not a.checkpoint
+                and info_file.get("mirrored")
+                and not (job / "closed").exists(),
+                "Switch requires an active mirrored server and no other action",
+            )
+            request = job / ("switch-" + uuid.uuid4().hex + ".request")
+            reply = request.with_suffix(".reply")
+            request.touch(exist_ok=False)
+            try:
+                wait_file(reply, 60)
+            finally:
+                request.unlink(missing_ok=True)
+                reply.unlink(missing_ok=True)
         if getattr(a, "checkpoint", False):
             require(
                 not a.stop and info_file.get("persistent") and not (job / "closed").exists(),
@@ -809,7 +858,7 @@ def dispatch(a):
                 reply.unlink(missing_ok=True)
         if a.stop:
             (job / "stop").touch()
-            end = time.monotonic() + 8
+            end = time.monotonic() + (22 if info_file.get("mirrored") else 8)
             while time.monotonic() < end and not (job / "closed").exists():
                 time.sleep(0.05)
             require((job / "closed").exists(), "Shutdown not acknowledged")
@@ -817,6 +866,7 @@ def dispatch(a):
         return dict(
             **info_file,
             checkpoint=checkpoint,
+            coordinator=wait_file(job / "standby.json", 2) if info_file.get("mirrored") else None,
             closed=(job / "closed").exists(),
             metrics=read(metrics) if metrics.exists() else None,
         )
@@ -909,6 +959,15 @@ def dispatch(a):
                 not roaming or (store and shards >= 2), "Roaming requires --store and two or more shards"
             )
             require(not triggers or roaming, "Portals require --roaming")
+            mirror = None
+            if getattr(a, "mirror", None):
+                from storage import pair_paths
+
+                require(store and a.players, "Mirroring requires --store and multiplayer")
+                mirror = pair_paths(store, a.mirror)[1]
+                require(not mirror.is_relative_to(root), "Mirror must be outside game directory")
+                mirror = str(mirror)
+                durability = "sync" if durability == "sync" else "wal"
             if roaming and durability == "periodic":
                 durability = "wal"
             write(
@@ -928,10 +987,13 @@ def dispatch(a):
                     shards=shards,
                     hz=getattr(a, "hz", 20),
                     store=store,
+                    mirror=mirror,
+                    failover_round=getattr(a, "failover_round", 0),
+                    failover_stage=getattr(a, "failover_stage", "after"),
                     interest=interest,
                 ),
             )
-            return start_service(job, "room.py")
+            return start_service(job, "standby.py" if mirror else "room.py")
         return dict(files=len(report["sha256"]), revision=report["revision"])
     root = Path(a.project).resolve()
     file = root / "project.json"
@@ -1157,6 +1219,7 @@ def parser():
         if name == "storage":
             add("path")
             add("--backup")
+            add("--compare", help="Check both databases and compare logical row hashes")
             continue
         if name in ("serve", "loadtest", "browser"):
             add(
@@ -1178,6 +1241,10 @@ def parser():
             )
             add("--store")
             add(
+                "--mirror",
+                help="Second SQLite store and a local standby coordinator. Uses wal by default, or specify sync for full flushes.",
+            )
+            add(
                 "--restarts",
                 type=int,
                 choices=list(range(11)),
@@ -1191,6 +1258,17 @@ def parser():
                 help="With --store, save periodically or commit before delivery with SQLite NORMAL (wal) or FULL (sync)",
             )
         if name == "loadtest":
+            add(
+                "--failover-round",
+                type=int,
+                default=0,
+                help="Exit the disposable coordinator during round N. Requires --mirror.",
+            )
+            add(
+                "--failover-stage",
+                choices=["before", "between", "after"],
+                help="Exit before saving, after writing only the first WAL file, or after both commits (default).",
+            )
             add(
                 "--parallel-shards",
                 action="store_true",
@@ -1237,6 +1315,11 @@ def parser():
             continue
         if name == "server":
             add("session")
+            add(
+                "--switch",
+                action="store_true",
+                help="Promote the local standby coordinator with live sockets",
+            )
             add(
                 "--checkpoint",
                 action="store_true",

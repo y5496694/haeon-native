@@ -225,6 +225,8 @@ try {
 | `wal` | 매 갱신에서 월드와 영속 프로필을 SQLite WAL에 커밋한 후 전송합니다. SQLite `synchronous=NORMAL`로 동작합니다. 프로세스 종료 후 복원할 수 있으나 전원 차단으로 최근 기록을 잃을 수 있습니다. |
 | `sync` | 매 갱신에서 SQLite `synchronous=FULL` 커밋 후 전송합니다. 저장 장치에 동기화를 요청하므로 느린 디스크에서 갱신 속도가 떨어질 수 있습니다. |
 
+[조정 프로세스 교체와 저장소 비교](standby.md)는 `--store`와 `--mirror`를 함께 지정하면 사용할 수 있습니다.
+
 `server SESSION --checkpoint`로 변경분 저장을 요청하면 `checkpoint.frames`에 샤드 순서대로 마지막 커밋 프레임이 담깁니다. 아직 저장되지 않은 샤드는 null입니다. 명령은 SQLite 커밋을 확인합니다. 모든 샤드를 같은 틱에서 멈추거나 별도 백업을 만들지는 않습니다. 서비스 백업은 `storage DB --backup NEW.db`를 사용합니다.
 
 ```powershell

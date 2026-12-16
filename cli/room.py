@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import mimetypes
+import os
 import re
 import secrets
 import sys
@@ -60,6 +61,9 @@ class Authority:
         self.game = json.loads((root / "game.json").read_text(encoding="utf8"))
         self.durability = cfg.get("durability", "periodic") if store else "memory"
         self.commit_before_send = self.durability in ("sync", "wal")
+        self.mirrored = bool(cfg.get("mirror"))
+        self.failover_stage = cfg.get("failover_stage", "after")
+        self.failover_round = cfg.get("failover_round", 0) if index == 0 and self.mirrored else 0
         self.realm = None
         self.tick_lock = asyncio.Lock()
         nodes = cfg.get("nodes")
@@ -85,7 +89,7 @@ class Authority:
         self.durable_frame = frame
         self.commits += 1
 
-    def reserve(self, token, persistent):
+    def reserve(self, token, persistent, link=None):
         if len(self.users) >= self.limit:
             raise web.HTTPServiceUnavailable(text="Room full")
         ident = (
@@ -99,13 +103,13 @@ class Authority:
         if self.store and persistent:
             saved = self.dirty.get(ident) or self.saving.get(ident) or self.store.peer(self.index, ident)
         self.users[ident] = dict(
-            input={"seq": 0}, last=0, ws=True, joined=False, restore=saved, persistent=persistent
+            input={"seq": 0}, last=0, ws=True, joined=False, restore=saved, persistent=persistent, link=link
         )
         return dict(
             id=ident, shard=self.index, revision=self.game["revision"], hz=self.hz, resumed=bool(saved)
         )
 
-    async def native(self, token, persistent, doc):
+    async def native(self, token, persistent, doc, link=None):
         ident = (
             profile_id(self.game["revision"], token)
             if self.realm
@@ -130,6 +134,13 @@ class Authority:
                 saved = (
                     self.dirty.get(ident) or self.saving.get(ident) or self.store.peer(self.index, ident)
                 )
+            if self.mirrored and not persistent:
+                # Temporary HTTP sessions can only resume inside this supervisor lifetime.
+                saved = self.store.temporary(self.index, ident)
+                if saved and saved.get("_link", "").split(".")[0] != link.split(".")[0]:
+                    saved = None
+            if link and saved and saved.get("_link") == link and saved["ack"] == msg["seq"]:
+                msg = {"seq": saved["ack"]}
             user = dict(
                 ws=None,
                 grid=False,
@@ -145,7 +156,7 @@ class Authority:
         if user["reply"] is not None:
             raise web.HTTPConflict()
         reply = asyncio.get_running_loop().create_future()
-        user.update(reply=reply, input=msg, last=asyncio.get_running_loop().time())
+        user.update(reply=reply, link=link, input=msg, last=asyncio.get_running_loop().time())
         try:
             return await asyncio.wait_for(reply, 6)
         except TimeoutError:
@@ -196,6 +207,7 @@ class Authority:
         now = clock()
         connections = {}
         participants = {}
+        links = {}
         for k, u in list(self.users.items()):
             if u["ws"] is None and u["reply"] is None and now - u["last"] > 3:
                 self.users.pop(k, None)
@@ -210,6 +222,7 @@ class Authority:
                 u["restore"] = None
             if u["persistent"]:
                 tracked.add(k)
+            links[k] = u.get("link")
             connections[k] = u
             participants[k] = msg
             u["input"].update(use=False, jump=False, buttons=[])
@@ -231,12 +244,30 @@ class Authority:
                 self.sim.remember(data["world"], private, roster, connections)
             if self.store:
                 self.latest = self.sim.save
-                self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
+                if self.mirrored:
+                    temporary = {}
+                    for k in participants:
+                        table = self.dirty if k in tracked else temporary
+                        table[k] = dict(roster.checkpoint(k), _link=links[k])
+                else:
+                    self.dirty.update((k, roster.checkpoint(k)) for k in tracked)
             prepared = clock()
             # No socket sees this frame until the world and persistent profiles have
             # been committed in the same transaction when synchronous mode is enabled.
             if self.commit_before_send:
-                await self.store.save([(self.index, self.latest, self.dirty)])
+                record = (self.index, self.latest, self.dirty)
+                # Only the disposable loopback loadtest can set this trigger.
+                crash = self.failover_round and any(
+                    m["seq"] >= self.failover_round for m in participants.values()
+                )
+                if crash and self.failover_stage == "before":
+                    os._exit(87)
+                await self.store.save(
+                    [(*record, temporary) if self.mirrored else record],
+                    first_only=bool(crash and self.failover_stage == "between"),
+                )
+                if crash:
+                    os._exit(87)
                 self.saved(self.latest["frame"])
                 self.dirty = {}
                 self.latest = None
@@ -308,15 +339,15 @@ class Hub:
             return self.realm.active(uid) or room
         return room
 
-    async def reserve(self, shard, token, persistent):
+    async def reserve(self, shard, token, persistent, link=None):
         room = min(self.rooms, key=lambda r: len(r.users)) if shard is None else self.rooms[shard]
         if self.realm:
             async with self.realm.moves:
                 uid = profile_id(room.game["revision"], token)
                 selected = self.realm.route(uid, room)
                 async with selected.tick_lock:
-                    return selected.reserve(token, persistent)
-        return room.reserve(token, persistent)
+                    return selected.reserve(token, persistent, link)
+        return room.reserve(token, persistent, link)
 
     def join(self, shard, uid):
         self.resolve(shard, uid).users[uid]["joined"] = True
@@ -349,8 +380,8 @@ class Hub:
         )
 
 
-async def run(job):
-    cfg = json.loads((job / "config.json").read_text(encoding="utf8"))
+async def run(job, cfg=None, transport=None):
+    cfg = cfg or json.loads((job / "config.json").read_text(encoding="utf8"))
     root = Path(cfg["root"])
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf8"))
     store = (
@@ -360,6 +391,7 @@ async def run(job):
             cfg["shards"],
             cfg.get("durability", "periodic"),
             cfg.get("roaming", False),
+            cfg.get("mirror"),
         )
         if cfg["store"]
         else None
@@ -373,7 +405,7 @@ async def run(job):
     realm = Realm(rooms, store, cfg.get("portals", [])) if cfg.get("roaming") else None
     for r in rooms:
         r.realm = realm
-    delivery = Gateways(cfg, Hub(rooms))
+    delivery = transport or Gateways(cfg, Hub(rooms))
     for r in rooms:
         r.delivery = delivery
 
@@ -422,32 +454,31 @@ async def run(job):
     try:
         if room.limit:
             await asyncio.gather(*(r.start(job) for r in rooms))
-            tasks = [asyncio.create_task(r.loop()) for r in rooms]
-        host, port = await delivery.start()
-        tmp = job / "ready.tmp"
-        tmp.write_text(
-            encode(
-                dict(
-                    url=f"http://{host}:{port}/",
-                    roaming=bool(realm),
-                    revision=manifest["revision"],
-                    nodes=len(cfg.get("nodes", [])),
-                    players=room.limit,
-                    hz=room.hz,
-                    session=job.name,
-                    workers=cfg.get("workers", 0),
-                    shards=len(rooms),
-                    capacity=room.limit * len(rooms),
-                    persistent=bool(store),
-                    durability=cfg.get("durability", "periodic") if store else "memory",
-                    restarts=cfg.get("restarts", 3),
-                )
-            ),
-            encoding="utf8",
+        info = dict(
+            roaming=bool(realm),
+            revision=manifest["revision"],
+            nodes=len(cfg.get("nodes", [])),
+            players=room.limit,
+            hz=room.hz,
+            session=job.name,
+            workers=cfg.get("workers", 0),
+            shards=len(rooms),
+            capacity=room.limit * len(rooms),
+            persistent=bool(store),
+            durability=cfg.get("durability", "periodic") if store else "memory",
+            restarts=cfg.get("restarts", 3),
+            mirrored=bool(transport),
         )
-        tmp.replace(job / "ready.json")
+        if transport:
+            await transport.activate(Hub(rooms), info)
+        else:
+            host, port = await delivery.start()
+            tmp = job / "ready.tmp"
+            tmp.write_text(encode(dict(info, url=f"http://{host}:{port}/")), encoding="utf8")
+            tmp.replace(job / "ready.json")
+        tasks = [asyncio.create_task(r.loop()) for r in rooms if r.limit]
         tick = 0
-        while not (job / "stop").exists():
+        while not (job / "stop").exists() and not (transport and (job / "retire").exists()):
             delivery.check()
             for task in tasks:
                 if task.done():

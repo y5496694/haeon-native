@@ -1,0 +1,520 @@
+{
+  "version": "0.10.0",
+  "host": "Windows x64 loopback",
+  "fixture": "Foundry + examples/arena.patch.json",
+  "durability": "wal",
+  "failover": [
+    {
+      "ok": true,
+      "clients": 512,
+      "rounds": 30,
+      "interest": 3.0,
+      "turn_every": 0,
+      "shards": 2,
+      "connections_by_shard": [
+        256,
+        256
+      ],
+      "confirmations_by_shard": [
+        256,
+        256
+      ],
+      "mean_visible": 29.33,
+      "state_witnesses": 512,
+      "decoded_snapshots": 32051,
+      "received": 24401,
+      "client_hz": 9.079,
+      "slowest_hz": 9.058,
+      "elapsed": 5.466607699985616,
+      "ack_hz": 5.488,
+      "p95_round_ms": 234.612,
+      "mean_snapshot_bytes": 9566,
+      "acknowledgments": 15360,
+      "drivers": 2,
+      "hz": 10,
+      "workers": 4,
+      "nodes": 0,
+      "roaming": true,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 42,
+          "frame": 408,
+          "target_hz": 10,
+          "overruns": 1,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 16493,
+              "bytes": 152140652
+            }
+          ],
+          "window": 41,
+          "durability": "wal",
+          "durable_frame": 408,
+          "commits": 42,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 10.16,
+          "simulation_hz": 60.96,
+          "input_p95_ms": 0.635,
+          "host_p95_ms": 22.813,
+          "unpack_p95_ms": 1.909,
+          "commit_p95_ms": 22.665,
+          "enqueue_p95_ms": 8.333,
+          "total_p95_ms": 53.807
+        },
+        {
+          "shard": 1,
+          "players": 0,
+          "updates": 43,
+          "frame": 408,
+          "target_hz": 10,
+          "overruns": 2,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 256,
+              "coalesced": 0,
+              "packets": 16503,
+              "bytes": 152944281
+            }
+          ],
+          "window": 42,
+          "durability": "wal",
+          "durable_frame": 408,
+          "commits": 43,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 10.165,
+          "simulation_hz": 60.989,
+          "input_p95_ms": 0.503,
+          "host_p95_ms": 25.209,
+          "unpack_p95_ms": 1.22,
+          "commit_p95_ms": 41.926,
+          "enqueue_p95_ms": 1.143,
+          "total_p95_ms": 60.308
+        }
+      ],
+      "coordinator": {
+        "active": "mirror",
+        "pid": 26060,
+        "previous_pid": 9136,
+        "standby_pid": 11508,
+        "switches": 1,
+        "reason": "exit",
+        "exit_code": 87,
+        "last_ms": 340.575,
+        "resumed": 512,
+        "deduplicated": 137,
+        "replayed": 375,
+        "repaired": true
+      },
+      "failover_stage": "between",
+      "failover_round": 15,
+      "recovery": {
+        "profiles": 512,
+        "worlds": 2,
+        "within_cm": 512,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      },
+      "comparison": {
+        "equal": true,
+        "primary": "7158b1aeeb83008e82c59f3de0a8c1634f33737460b09c30afaad92cc0ad8dd1",
+        "mirror": "7158b1aeeb83008e82c59f3de0a8c1634f33737460b09c30afaad92cc0ad8dd1"
+      }
+    },
+    {
+      "ok": true,
+      "clients": 1024,
+      "rounds": 30,
+      "interest": 3.0,
+      "turn_every": 0,
+      "shards": 2,
+      "connections_by_shard": [
+        512,
+        512
+      ],
+      "confirmations_by_shard": [
+        512,
+        512
+      ],
+      "mean_visible": 32.87,
+      "state_witnesses": 1024,
+      "decoded_snapshots": 95129,
+      "received": 73472,
+      "client_hz": 9.061,
+      "slowest_hz": 9.035,
+      "elapsed": 8.174986700003501,
+      "ack_hz": 3.67,
+      "p95_round_ms": 464.298,
+      "mean_snapshot_bytes": 9456,
+      "acknowledgments": 30720,
+      "drivers": 2,
+      "hz": 10,
+      "workers": 4,
+      "nodes": 0,
+      "roaming": true,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 60,
+          "frame": 624,
+          "target_hz": 10,
+          "overruns": 2,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 49259,
+              "bytes": 452684454
+            }
+          ],
+          "window": 59,
+          "durability": "wal",
+          "durable_frame": 624,
+          "commits": 60,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 10.063,
+          "simulation_hz": 60.379,
+          "input_p95_ms": 1.17,
+          "host_p95_ms": 40.878,
+          "unpack_p95_ms": 4.708,
+          "commit_p95_ms": 54.66,
+          "enqueue_p95_ms": 10.366,
+          "total_p95_ms": 96.336
+        },
+        {
+          "shard": 1,
+          "players": 0,
+          "updates": 59,
+          "frame": 612,
+          "target_hz": 10,
+          "overruns": 4,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 48552,
+              "bytes": 444980426
+            }
+          ],
+          "window": 58,
+          "durability": "wal",
+          "durable_frame": 612,
+          "commits": 59,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 10.014,
+          "simulation_hz": 60.084,
+          "input_p95_ms": 2.129,
+          "host_p95_ms": 49.14,
+          "unpack_p95_ms": 5.134,
+          "commit_p95_ms": 61.044,
+          "enqueue_p95_ms": 10.792,
+          "total_p95_ms": 128.478
+        }
+      ],
+      "coordinator": {
+        "active": "mirror",
+        "pid": 31664,
+        "previous_pid": 28520,
+        "standby_pid": 19788,
+        "switches": 1,
+        "reason": "exit",
+        "exit_code": 87,
+        "last_ms": 543.886,
+        "resumed": 1024,
+        "deduplicated": 512,
+        "replayed": 512,
+        "repaired": true
+      },
+      "failover_stage": "between",
+      "failover_round": 15,
+      "recovery": {
+        "profiles": 1024,
+        "worlds": 2,
+        "within_cm": 1024,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      },
+      "comparison": {
+        "equal": true,
+        "primary": "19d2d161ab43dfa0ce76f935a83082a343e3b01e81eb1591f734cdfc291dd037",
+        "mirror": "19d2d161ab43dfa0ce76f935a83082a343e3b01e81eb1591f734cdfc291dd037"
+      }
+    },
+    {
+      "ok": true,
+      "clients": 2048,
+      "rounds": 24,
+      "interest": 3.0,
+      "turn_every": 0,
+      "shards": 4,
+      "connections_by_shard": [
+        512,
+        512,
+        512,
+        512
+      ],
+      "confirmations_by_shard": [
+        512,
+        512,
+        512,
+        512
+      ],
+      "mean_visible": 35.24,
+      "state_witnesses": 2048,
+      "decoded_snapshots": 303408,
+      "received": 122705,
+      "client_hz": 5.208,
+      "slowest_hz": 5.178,
+      "elapsed": 11.941422800009605,
+      "ack_hz": 2.01,
+      "p95_round_ms": 735.528,
+      "mean_snapshot_bytes": 9964,
+      "acknowledgments": 49152,
+      "drivers": 4,
+      "hz": 10,
+      "workers": 6,
+      "nodes": 0,
+      "roaming": true,
+      "server": [
+        {
+          "shard": 0,
+          "players": 0,
+          "updates": 53,
+          "frame": 1608,
+          "target_hz": 10,
+          "overruns": 52,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 77366,
+              "bytes": 732115581
+            }
+          ],
+          "window": 52,
+          "durability": "wal",
+          "durable_frame": 1608,
+          "commits": 53,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 5.36,
+          "simulation_hz": 32.162,
+          "input_p95_ms": 2.719,
+          "host_p95_ms": 84.564,
+          "unpack_p95_ms": 11.179,
+          "commit_p95_ms": 231.102,
+          "enqueue_p95_ms": 15.036,
+          "total_p95_ms": 266.083
+        },
+        {
+          "shard": 1,
+          "players": 0,
+          "updates": 53,
+          "frame": 1596,
+          "target_hz": 10,
+          "overruns": 52,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 76440,
+              "bytes": 711424364
+            }
+          ],
+          "window": 52,
+          "durability": "wal",
+          "durable_frame": 1596,
+          "commits": 53,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 5.417,
+          "simulation_hz": 32.503,
+          "input_p95_ms": 2.672,
+          "host_p95_ms": 78.097,
+          "unpack_p95_ms": 11.853,
+          "commit_p95_ms": 214.434,
+          "enqueue_p95_ms": 8.825,
+          "total_p95_ms": 267.08
+        },
+        {
+          "shard": 2,
+          "players": 0,
+          "updates": 53,
+          "frame": 1602,
+          "target_hz": 10,
+          "overruns": 51,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 76392,
+              "bytes": 723606036
+            }
+          ],
+          "window": 52,
+          "durability": "wal",
+          "durable_frame": 1602,
+          "commits": 53,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 5.417,
+          "simulation_hz": 32.504,
+          "input_p95_ms": 2.647,
+          "host_p95_ms": 74.567,
+          "unpack_p95_ms": 6.913,
+          "commit_p95_ms": 236.912,
+          "enqueue_p95_ms": 15.917,
+          "total_p95_ms": 266.471
+        },
+        {
+          "shard": 3,
+          "players": 0,
+          "updates": 53,
+          "frame": 1614,
+          "target_hz": 10,
+          "overruns": 50,
+          "coalesced": 0,
+          "skipped_batches": 0,
+          "delivery": [
+            {
+              "clients": 0,
+              "coalesced": 0,
+              "packets": 76555,
+              "bytes": 707253891
+            }
+          ],
+          "window": 52,
+          "durability": "wal",
+          "durable_frame": 1614,
+          "commits": 53,
+          "restarts": 0,
+          "restart_limit": 3,
+          "last_recovery_ms": 0,
+          "resumed_sessions": 0,
+          "probe": null,
+          "tick_hz": 5.42,
+          "simulation_hz": 32.517,
+          "input_p95_ms": 3.004,
+          "host_p95_ms": 78.89,
+          "unpack_p95_ms": 17.069,
+          "commit_p95_ms": 221.036,
+          "enqueue_p95_ms": 16.518,
+          "total_p95_ms": 289.336
+        }
+      ],
+      "coordinator": {
+        "active": "mirror",
+        "pid": 21532,
+        "previous_pid": 22620,
+        "standby_pid": 15556,
+        "switches": 1,
+        "reason": "exit",
+        "exit_code": 87,
+        "last_ms": 854.911,
+        "resumed": 2048,
+        "deduplicated": 512,
+        "replayed": 920,
+        "repaired": true
+      },
+      "failover_stage": "between",
+      "failover_round": 12,
+      "recovery": {
+        "profiles": 2048,
+        "worlds": 4,
+        "within_cm": 2048,
+        "max_displacement": 0.0,
+        "shared_state_checked": true
+      },
+      "comparison": {
+        "equal": true,
+        "primary": "9f9542ba6ac551e3f345d23271b3735489410cbed674812d2069b13e303eb115",
+        "mirror": "9f9542ba6ac551e3f345d23271b3735489410cbed674812d2069b13e303eb115"
+      }
+    }
+  ],
+  "party": {
+    "connected": 512,
+    "source": 0,
+    "destination": 1,
+    "confirmed": 512,
+    "max_displacement": 5.122274160385132e-08,
+    "p95_switch_ms": 1042.32,
+    "max_switch_ms": 1045.1,
+    "same_socket": true,
+    "coordinator": {
+      "active": "mirror",
+      "pid": 21248,
+      "previous_pid": 29492,
+      "standby_pid": 10736,
+      "switches": 1,
+      "reason": "planned",
+      "exit_code": 0,
+      "last_ms": 854.709,
+      "resumed": 512,
+      "deduplicated": 0,
+      "replayed": 0,
+      "repaired": false
+    },
+    "confirmed_after_switch": 512,
+    "receipt_replayed": true,
+    "comparison": {
+      "equal": true,
+      "primary": "bf955da7c3de32e8b5f829ed2dfbe2336a64b3392a752f88cc9284474863be6f",
+      "mirror": "bf955da7c3de32e8b5f829ed2dfbe2336a64b3392a752f88cc9284474863be6f"
+    },
+    "profiles_by_shard": [
+      0,
+      512
+    ],
+    "requests": 1,
+    "workers": 4,
+    "realm": {
+      "transfers": 0,
+      "portal_tasks": 0,
+      "last_error": null
+    }
+  }
+}

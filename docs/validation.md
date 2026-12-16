@@ -1,3 +1,47 @@
+# 0.10.0 검증 기록
+
+[측정 결과 JSON](measurements-0.10.json) · [복구 절차](standby.md) · [인계 시험 코드](../tests/test_standby.py)
+
+## 각 파일에 기록하는 도중 조정 서버 종료
+
+Windows x64 PC 한 대에서 CLI 부하 생성기와 서버를 함께 실행했습니다. [광장을 넓힌 Foundry](../examples/arena.patch.json)에서 클라이언트가 F 키로 월드 상태를 바꾸고 이동합니다. 가시 반경 3m, 목표 갱신 10Hz, 이중 WAL 저장 조건입니다. 0번 월드의 입력을 첫 파일에만 커밋한 뒤 조정 프로세스를 종료했습니다. 대기 프로세스가 다른 파일에서 누락된 기록을 복구하고 같은 WebSocket을 통해 입력 처리를 이어갔습니다.
+
+| 측정 항목 | 512개 연결 | 1,024개 연결 | 2,048개 연결 |
+|---|---:|---:|---:|
+| 월드 수 × 월드당 인원 | 2 × 256 | 2 × 512 | 4 × 512 |
+| 전송 프로세스 / 부하 생성기 수 | 4 / 2 | 4 / 2 | 6 / 4 |
+| 입력 회차 / 강제 종료 회차 | 30 / 15 | 30 / 15 | 24 / 12 |
+| 측정 구간 | 5.47초 | 8.17초 | 11.94초 |
+| 확인한 입력 | 15,360 | 30,720 | 49,152 |
+| 연결 인계 | 512 | 1,024 | 2,048 |
+| 인계 처리 시간 | 341ms | 544ms | 855ms |
+| 전체 클라이언트 응답 대기 95백분위 | 235ms | 464ms | 736ms |
+| 전환 후 월드 갱신/s | 10.16, 10.17 | 10.06, 10.01 | 5.36, 5.42, 5.42, 5.42 |
+| 전환 후 100ms 초과 횟수 합계 | 3 | 6 | 205 |
+| 전체 재시작 뒤 1cm 이내 복구 | 512 | 1,024 | 2,048 |
+
+모든 연결에서 상태 변경을 관측했습니다. 측정이 끝난 뒤 정지 입력 8회를 보내고 서버를 정상 종료한 다음 새 서버에서 각 프로필의 위치와 시선을 비교했습니다. 세 조건에서 모두 보고된 최대 위치 차이는 0m였고 저장소 비교 결과는 일치했습니다. 자동 인계 시험과 전체 서비스 재접속 검사는 서로 다른 단계입니다.
+
+전체 응답 대기는 한 회차의 첫 입력부터 마지막 참가자의 응답까지입니다. 인계 처리 시간은 장애 감지 후 새 조정 프로세스에 연결 상태와 입력을 넘기는 시간입니다. 두 값 모두 플레이어 한 명의 네트워크 왕복 지연을 나타내지 않습니다. 2,048개 연결에서 전환 뒤 월드별 갱신은 10Hz 목표에 미달했고 시뮬레이션은 초당 32~33프레임 진행했습니다. 렌더링을 생략한 짧은 루프백 시험이며 장시간 실서비스, 인터넷 지연, 하드웨어 장애는 검증 범위 밖입니다.
+
+## 두 시뮬레이션 노드에서 파티 이동과 조정 서버 교체
+
+두 노드에서 월드를 하나씩 실행하고 512명 파티를 월드 0에서 1로 이동했습니다. 각 플레이어가 월드 1에서 입력 2번을 확인한 뒤 `--switch`로 조정 프로세스를 교체했습니다. 512명이 같은 연결에서 입력 3번을 확인했고 시선이 유지됐습니다. 원래 이동 요청을 다시 제출했을 때 이동 기록은 한 건이었습니다. CLI 호출 시작부터 목적지 첫 스냅샷까지 95백분위는 1,042ms, 이후 조정 서버 인계 처리는 855ms였습니다. 조정 서버의 통계는 재시작 시 초기화되므로 누적 이동 건수는 `storage`로 확인합니다.
+
+## 재현 명령
+
+새 출력 경로를 사용합니다. Windows SDK에서 서버 의존성을 설치한 뒤 실행하세요.
+
+```powershell
+.\haeon.cmd init out/Arena --template foundry
+.\haeon.cmd patch out/Arena "@examples/arena.patch.json"
+.\haeon.cmd web out/Arena --out out/ArenaWeb
+.\haeon.cmd loadtest out/ArenaWeb --clients 512 --shards 2 --workers 4 --hz 10 --interest 3 --parallel-shards --rounds 30 --failover-round 15 --failover-stage between --roaming --signal F released true --store out/a512.db --mirror out/b512.db --reconnect
+.\haeon.cmd loadtest out/ArenaWeb --clients 1024 --shards 2 --workers 4 --hz 10 --interest 3 --parallel-shards --rounds 30 --failover-round 15 --failover-stage between --roaming --signal F released true --store out/a1024.db --mirror out/b1024.db --reconnect
+.\haeon.cmd loadtest out/ArenaWeb --clients 2048 --shards 4 --workers 6 --hz 10 --interest 3 --parallel-shards --rounds 24 --failover-round 12 --failover-stage between --roaming --signal F released true --store out/a2048.db --mirror out/b2048.db --reconnect
+python tests/party.py out/ArenaWeb --clients 512 --workers 4 --mirror
+```
+
 # 0.9.0 검증 기록
 
 [측정 결과 JSON](measurements-0.9.json) · [월드 이동 가이드](roaming.md) · [서버 회귀 검사](../tests/test_roaming.py)

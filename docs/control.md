@@ -9,7 +9,7 @@
 | 명령 | 기능 |
 |---|---|
 | `virtualize FILE.obj --out FILE.hvg --leaf 256` | 삼각형을 계층화하고 페이지별 오프셋을 작성 |
-| `storage DB [--backup COPY]` | 저장소 검사와 일관된 백업 |
+| `storage DB [--backup COPY] [--compare SECOND]` | 저장소 검사, 논리 해시 비교와 백업 |
 | `android DIR --out FILE.apk [--abi both]` | Android NDK로 네이티브 라이브러리와 APK 생성 |
 | `ios DIR --out DIR [--mode project]` | 이식 가능한 소스 생성. Mac은 simulator, device, archive 선택 가능 |
 | `rebuild-web` | Emscripten으로 WebAssembly 런타임 컴파일 |
@@ -22,7 +22,7 @@
 | `travel SESSION --profile FILE` | 캐릭터의 저장 위치 조회. `--player ID`도 사용 가능 |
 | `travel SESSION --party "@party.json" --from-shard 0 --to 1 --request move1` | 지정한 캐릭터를 함께 이동. `--at X Y Z`로 첫 인원의 도착 위치 지정 |
 | `serve WEB --players 4` | HTTP 제공 및 협동 세션 생성. 0은 싱글플레이 |
-| `server SESSION [--checkpoint 또는 --stop]` | 로컬 서버 상태, 영속 월드 커밋 또는 종료 |
+| `server SESSION [--checkpoint 또는 --switch 또는 --stop]` | 상태 조회, 월드 커밋, 대기 서버로 전환 또는 종료 |
 | `join URL --ops OPS` | 서버에 플레이 입력 전송 및 공유 상태 검사 |
 | `loadtest WEB --clients 8 --rounds 100` | 로컬 전용 방 다중 접속 시험 |
 | `trace DIR --out FILE.png` | CPU 패스 트레이싱. `--panorama`로 환경 맵 생성 |
@@ -59,6 +59,8 @@
 - `loadtest WEB --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true`는 한 연결만 F를 입력합니다. 모든 연결이 상태 변화를 관찰하지 못하면 실패합니다. `--signal`의 마지막 인수는 JSON 값입니다.
 
 `loadtest`에 `--store NEW.db --reconnect`를 지정하면 임시 비밀 키를 메모리에서 생성하고 첫 부하 시험을 마친 다음 서버를 새로 시작합니다. 키는 출력하거나 파일로 저장하지 않습니다. `recovery.profiles`와 `recovery.within_cm`은 각각 복구에 성공한 프로필 수와 첫 응답의 캐릭터 위치가 DB에서 1cm 이내인 수입니다. `recovery.max_displacement`는 최대 차이(m)입니다. 이동 중이거나 추락하는 캐릭터는 재접속 직후에도 물리가 적용됩니다. [검증용 넓은 경기장](validation.md)을 사용하면 재생성으로 인한 측정 오차를 줄일 수 있습니다.
+
+`serve`와 `loadtest`는 `--store A --mirror B`로 [두 저장소와 로컬 대기 서버](standby.md)를 사용합니다. `server SESSION --switch`는 새 조정 프로세스로 전환합니다. `loadtest --failover-round N --failover-stage before|between|after`는 저장 전, 첫 파일만 기록한 뒤, 두 파일에 기록한 뒤의 종료를 재현합니다.
 
 `serve`와 `loadtest`에 `--restarts 0..10`과 `--durability periodic|wal|sync`를 지정합니다. `wal`과 `sync`에는 `--store`가 필요합니다. `server SESSION --checkpoint`가 반환한 `checkpoint.frames`는 커밋이 끝난 샤드별 번호입니다. `storage DB --backup NEW.db`로 복원용 사본을 만드세요.
 

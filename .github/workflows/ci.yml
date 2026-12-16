@@ -62,7 +62,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_roaming.py build/FoundryWeb --workers 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/party.py build/FoundryWeb --clients 16 --workers 2
+          python tests/test_standby.py build/FoundryWeb --workers 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/party.py build/FoundryWeb --clients 16 --workers 2 --mirror
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\haeon.cmd loadtest build/FoundryWeb --clients 48 --shards 1 --rounds 12 --hz 10 --signal F released true --store build/load.db --reconnect
   ios:

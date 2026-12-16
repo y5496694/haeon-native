@@ -33,6 +33,7 @@ async def run(folder, server, count):
         ids = []
         before = {}
         after = {}
+        resumed = set()
         times = []
         barrier = asyncio.Event()
         errors = []
@@ -41,6 +42,7 @@ async def run(folder, server, count):
         async def consume(ws, uid):
             previous = None
             crossed = False
+            verified = False
             try:
                 while True:
                     raw = await ws.receive_bytes(timeout=15)
@@ -63,7 +65,14 @@ async def run(folder, server, count):
                         crossed = True
                         times.append(time.perf_counter() - start)
                         await ws.send_json(dict(seq=2))
-                    elif data[1] == 2:
+                    elif data[1] == 3:
+                        assert uid in after and after[uid][3:] == data[5:7]
+                        if not verified:
+                            verified = True
+                            resumed.add(uid)
+                            if len(resumed) == count:
+                                barrier.set()
+                    elif data[1] == 2 and uid not in after:
                         after[uid] = data[2:7]
                         if len(after) == count:
                             barrier.set()
@@ -87,16 +96,20 @@ async def run(folder, server, count):
             readers.append(asyncio.create_task(consume(socket, uid)))
             await socket.send_json(dict(seq=1, look=[6, i % 150]))
 
-        async def gather_all():
-            await asyncio.wait_for(barrier.wait(), 25)
+        async def gather_all(target):
+            async with asyncio.timeout(25):
+                while len(target) < count:
+                    if errors:
+                        raise errors[0]
+                    barrier.clear()
+                    await barrier.wait()
             if errors:
                 raise errors[0]
-            barrier.clear()
 
         try:
             for i in range(0, count, 32):
                 await asyncio.gather(*(connect(j) for j in range(i, min(count, i + 32))))
-            await gather_all()
+            await gather_all(before)
             travel = ("travel", server["session"])
             listing = await asyncio.to_thread(cli, *travel, "--list")
             assert listing["worlds"][0]["players"] == sorted(ids)
@@ -111,7 +124,16 @@ async def run(folder, server, count):
             start = time.perf_counter()
             receipt = await asyncio.to_thread(cli, *op)
             assert receipt["members"] == ids and not receipt["replayed"]
-            await gather_all()
+            await gather_all(after)
+            takeover = None
+            if server.get("mirrored"):
+                takeover = (await asyncio.to_thread(cli, "server", server["session"], "--switch"))[
+                    "coordinator"
+                ]
+                assert takeover["resumed"] == count and takeover["reason"] == "planned"
+                await asyncio.gather(*(ws.send_json(dict(seq=3)) for ws in sockets))
+                await gather_all(resumed)
+                assert len(resumed) == count
             assert (await asyncio.to_thread(cli, *op))["replayed"]
             listing = await asyncio.to_thread(cli, *travel, "--list")
             assert not listing["worlds"][0]["players"] and listing["worlds"][1]["players"] == sorted(ids)
@@ -128,6 +150,8 @@ async def run(folder, server, count):
                 p95_switch_ms=round(sorted(times)[math.ceil(0.95 * count) - 1] * 1000, 3),
                 max_switch_ms=round(max(times) * 1000, 3),
                 same_socket=True,
+                coordinator=takeover,
+                confirmed_after_switch=len(resumed),
                 receipt_replayed=True,
             )
         finally:
@@ -163,6 +187,7 @@ def main(args):
                 "--roaming",
                 "--store",
                 db,
+                *(("--mirror", root / "copy.db") if args.mirror else ()),
                 "--interest",
                 3,
                 "--hz",
@@ -172,7 +197,10 @@ def main(args):
                 results = asyncio.run(run(root, server, args.clients))
             finally:
                 metrics = cli("server", server["session"], "--stop")["metrics"]
-        storage = cli("storage", db)
+        storage = cli("storage", db, *(("--compare", root / "copy.db") if args.mirror else ()))
+        if args.mirror:
+            assert storage["comparison"]["equal"]
+            results["comparison"] = storage["comparison"]
         assert storage["profiles_by_shard"] == [0, args.clients] and storage["transfers"] == 1
         assert [s["node"] for s in metrics["shards"]] == [0, 1]
         print(
@@ -191,6 +219,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("game", type=Path)
+    parser.add_argument("--mirror", action="store_true")
     parser.add_argument("--clients", type=int, default=12)
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()

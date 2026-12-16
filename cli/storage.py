@@ -1,69 +1,262 @@
 """One independent world per shard, committed together with its active players."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import sqlite3
-from contextlib import closing
+import time
+import zlib
+from contextlib import ExitStack, closing
 from pathlib import Path
 
+from replication import inflate
 from spec import require
 
 
+def pair_paths(path, second):
+    a, b = Path(path).resolve(), Path(second).resolve()
+    x, y = sorted([str(a).casefold(), str(b).casefold()], key=len)
+    require(
+        x != y
+        and y not in (x + ".writer", x + "-wal", x + "-shm", x + "-journal")
+        and not (a.exists() and b.exists() and a.samefile(b)),
+        "Use two independent database paths",
+    )
+    return a, b
+
+
+def fingerprint(db, schema):
+    value = hashlib.sha256()
+    tables = {r[0] for r in db.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type='table'")}
+    require({"meta", "peers", "worlds"} <= tables, "Incomplete game database")
+    for table, keys in (
+        ("meta", "id"),
+        ("worlds", "shard"),
+        ("peers", "shard,uid"),
+        ("transfers", "request"),
+        ("live", "shard,uid"),
+        ("heads", "id"),
+    ):
+        if table in tables:
+            value.update(table.encode())
+            for row in db.execute(f"SELECT * FROM {schema}.{table} ORDER BY {keys}"):
+                value.update(json.dumps(row, separators=(",", ":")).encode())
+                value.update(b"\n")
+    return value.hexdigest()
+
+
+def comparison(db):
+    # Lock both snapshots in a consistent order before streaming their rows.
+    db.execute("BEGIN")
+    try:
+        db.execute("SELECT * FROM main.meta,twin.meta").fetchall()
+        for schema in ("main", "twin"):
+            require(
+                db.execute(f"PRAGMA {schema}.quick_check").fetchone() == ("ok",),
+                "Database integrity failure",
+            )
+        primary, secondary = fingerprint(db, "main"), fingerprint(db, "twin")
+        return dict(equal=primary == secondary, primary=primary, mirror=secondary)
+    finally:
+        db.rollback()
+
+
+def tip(parent, body):
+    return hashlib.sha256((parent + body).encode()).hexdigest()
+
+
+def insert_players(db, table, rows, update=False):
+    # 192 rows stay under the traditional 999-parameter limit. Batch both
+    # replicas to avoid crossing between Python and SQLite per avatar.
+    tail = " ON CONFLICT(shard,uid) DO UPDATE SET state=excluded.state" if update else ""
+    for start in range(0, len(rows), 192):
+        part = rows[start : start + 192]
+        marks = ",".join(["(?,?,?)"] * len(part))
+        db.execute(f"INSERT INTO {table} VALUES {marks}{tail}", [v for row in part for v in row])
+
+
+def log_body(record):
+    text = json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    # Keep only the current redo operation. Repeated profile field names,
+    # world geometry and JSON punctuation otherwise inflate each WAL frame.
+    raw = text.encode()
+    if 4096 < len(raw) < 128 * 1024 * 1024:
+        return "z1" + base64.b64encode(zlib.compress(raw, 1)).decode("ascii")
+    return text
+
+
+def decode_log(body):
+    if body.startswith("z1"):
+        return json.loads(inflate(base64.b64decode(body[2:], validate=True), 128 * 1024 * 1024))
+    return json.loads(body)
+
+
+def apply_record(db, schema, record):
+    # The redo record contains only bound values. Never execute SQL from a file.
+    if "transfer" in record:
+        rows, receipt = record["transfer"]
+        changed = db.executemany(f"UPDATE {schema}.peers SET shard=?,state=? WHERE uid=? AND shard=?", rows)
+        require(changed.rowcount == len(rows), "Source profile changed during transfer")
+        db.execute(f"INSERT INTO {schema}.transfers VALUES (?,?,?,?,?)", receipt)
+    else:
+        for frame, saved, live in record["frames"]:
+            db.execute(f"INSERT OR REPLACE INTO {schema}.worlds VALUES (?,?,?,?)", frame)
+            insert_players(db, f"{schema}.peers", saved, update=True)
+            if live is not None:
+                db.execute(f"DELETE FROM {schema}.live WHERE shard=?", (frame[0],))
+                insert_players(db, f"{schema}.live", live)
+
+
+def repair_gap(db):
+    # WAL commits are atomic per file. An interrupted attached transaction may
+    # leave exactly one committed tip. Repair only its direct parent and verify
+    # every logical row inside the repair transaction before accepting it.
+    message = "Divergent stores. Inspect with storage --compare"
+    require(
+        all(
+            db.execute(f"SELECT 1 FROM {s}.sqlite_master WHERE name='heads'").fetchone()
+            for s in ("main", "twin")
+        ),
+        message,
+    )
+    heads = {
+        s: db.execute(f"SELECT hash,parent,body FROM {s}.heads WHERE id=1").fetchone()
+        for s in ("main", "twin")
+    }
+    for newer, older in (("main", "twin"), ("twin", "main")):
+        if not heads[newer] or not heads[older]:
+            continue
+        h, parent, body = heads[newer]
+        if parent != heads[older][0] or h != tip(parent, body):
+            continue
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            apply_record(db, older, decode_log(body))
+            db.execute(f"UPDATE {older}.heads SET hash=?,parent=?,body=? WHERE id=1", heads[newer])
+            require(fingerprint(db, "main") == fingerprint(db, "twin"), message)
+        return
+    require(False, message)
+
+
 class Store:
-    def __init__(self, path, revision, shards, durability="periodic", roaming=False):
+    def __init__(self, path, revision, shards, durability="periodic", roaming=False, mirror=None):
         self.write_lock = asyncio.Lock()
         self.path = Path(path).resolve()
-        self.path.parent.mkdir(exist_ok=True, parents=True)
-        # A separate SQLite file holds a process-scoped lease. No stale lock on process exit.
-        self.lease = sqlite3.connect(str(self.path) + ".writer", timeout=0)
-        self.lease.execute("BEGIN EXCLUSIVE")
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
-        mode = self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-        require(mode.lower() == "wal", "Storage requires SQLite write-ahead logging")
-        self.db.execute("PRAGMA synchronous=NORMAL" if durability == "wal" else "PRAGMA synchronous=FULL")
-        self.db.executescript("""
-        CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, revision TEXT, shards INTEGER);
-        CREATE TABLE IF NOT EXISTS worlds(shard INTEGER PRIMARY KEY, frame INTEGER, stamp INTEGER, state TEXT);
-        CREATE TABLE IF NOT EXISTS peers(shard INTEGER, uid TEXT, state TEXT, PRIMARY KEY(shard,uid));
-        """)
+        self.resources = ExitStack()
+        self.schemas = ("main", "twin") if mirror else ("main",)
+        self.group = None
+        self.repaired = False
+        paths = pair_paths(path, mirror) if mirror else (self.path,)
+        try:
+            for file in paths:
+                file.parent.mkdir(exist_ok=True, parents=True)
+                conn = self.connect(str(file) + ".writer", timeout=0)
+                conn.execute("BEGIN EXCLUSIVE")
+            if mirror and self.path.exists() != paths[1].exists():
+                source, dest = (self.path, paths[1]) if self.path.exists() else (paths[1], self.path)
+                with closing(sqlite3.connect(source)) as db:
+                    require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Invalid source store")
+                    fingerprint(db, "main")
+                    dest.touch(exist_ok=False)
+                    with closing(sqlite3.connect(dest)) as twin:
+                        db.backup(twin)
+            self.db = self.connect(self.path, check_same_thread=False)
+            if mirror:
+                self.db.execute("ATTACH DATABASE ? AS twin", (str(paths[1]),))
+                ready = all(
+                    self.db.execute(
+                        f"SELECT 1 FROM {s}.sqlite_master WHERE type='table' AND name='heads'"
+                    ).fetchone()
+                    for s in self.schemas
+                )
+                for schema in () if ready and durability == "wal" else self.schemas:
+                    mode = self.db.execute(f"PRAGMA {schema}.journal_mode=DELETE").fetchone()[0]
+                    require(mode.lower() == "delete", "Rollback journal required for atomic mirroring")
+                    self.db.execute(f"PRAGMA {schema}.synchronous=FULL")
+                if any(
+                    self.db.execute(f"SELECT 1 FROM {k}.sqlite_master LIMIT 1").fetchone()
+                    for k in self.schemas
+                ):
+                    if not comparison(self.db)["equal"]:
+                        repair_gap(self.db)
+                        self.repaired = True
+            else:
+                mode = self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+                require(mode.lower() == "wal", "Storage requires SQLite write-ahead logging")
+                self.db.execute(
+                    "PRAGMA synchronous=NORMAL" if durability == "wal" else "PRAGMA synchronous=FULL"
+                )
+            self.initialize(revision, shards, roaming)
+            self.maintenance = []
+            if durability == "wal":
+                for schema, path in zip(self.schemas, paths, strict=True):
+                    mode = self.db.execute(f"PRAGMA {schema}.journal_mode=WAL").fetchone()[0]
+                    require(mode.lower() == "wal", "Storage requires SQLite write-ahead logging")
+                    self.db.execute(f"PRAGMA {schema}.synchronous=NORMAL")
+                    connection = self.connect(path, check_same_thread=False, timeout=0)
+                    connection.execute("PRAGMA synchronous=NORMAL")
+                    self.maintenance.append(connection)
+                self.db.execute("PRAGMA wal_autocheckpoint=16384")
+            self.reader = self.connect(self.path)
+        except BaseException:
+            self.close()
+            raise
+
+    def connect(self, *args, **kwargs):
+        return self.resources.enter_context(closing(sqlite3.connect(*args, **kwargs)))
+
+    def initialize(self, revision, shards, roaming):
         with self.db:
-            self.db.execute("INSERT OR IGNORE INTO meta VALUES (1,?,?)", (revision, shards))
-            require(
-                self.db.execute("SELECT revision,shards FROM meta WHERE id=1").fetchone()
-                == (revision, shards),
-                "Store requires matching game revision and shard count",
-            )
-        existing = self.db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transfers'"
-        ).fetchone()
-        if roaming and not existing:
-            require(
-                not self.db.execute("SELECT 1 FROM peers LIMIT 1").fetchone()
-                and not self.db.execute("SELECT 1 FROM worlds LIMIT 1").fetchone(),
-                "Roaming requires a new store, or an existing roaming store",
-            )
-            self.db.executescript("""
-                BEGIN;
-                CREATE UNIQUE INDEX one_location ON peers(uid);
-                CREATE TABLE transfers(request TEXT PRIMARY KEY, uid TEXT NOT NULL, signature TEXT NOT NULL,
-                                       result TEXT NOT NULL, stamp INTEGER NOT NULL);
-                COMMIT;
-            """)
-        require(not existing or roaming, "Reopen this database with --roaming")
-        self.reader = sqlite3.connect(self.path)
-        # Keep ordinary WAL checkpoints off the snapshot delivery path. A larger
-        # automatic checkpoint remains as a fallback if housekeeping falls behind.
-        self.maintenance = None
-        if durability == "wal":
-            self.db.execute("PRAGMA wal_autocheckpoint=16384")
-            self.maintenance = sqlite3.connect(self.path, check_same_thread=False, timeout=0)
-            self.maintenance.execute("PRAGMA synchronous=NORMAL")
+            self.db.execute("BEGIN IMMEDIATE")
+            for schema in self.schemas:
+                for spec in (
+                    "meta(id INTEGER PRIMARY KEY,revision TEXT,shards INTEGER)",
+                    "worlds(shard INTEGER PRIMARY KEY,frame INTEGER,stamp INTEGER,state TEXT)",
+                    "peers(shard INTEGER,uid TEXT,state TEXT,PRIMARY KEY(shard,uid))",
+                ):
+                    self.db.execute(f"CREATE TABLE IF NOT EXISTS {schema}.{spec}")
+                self.db.execute(f"INSERT OR IGNORE INTO {schema}.meta VALUES (1,?,?)", (revision, shards))
+                require(
+                    self.db.execute(f"SELECT revision,shards FROM {schema}.meta WHERE id=1").fetchone()
+                    == (revision, shards),
+                    "Store requires matching game revision and shard count",
+                )
+                if len(self.schemas) > 1:
+                    self.db.execute(
+                        f"CREATE TABLE IF NOT EXISTS {schema}.live(shard INTEGER,uid TEXT,state TEXT,PRIMARY KEY(shard,uid))"
+                    )
+                    self.db.execute(
+                        f"CREATE TABLE IF NOT EXISTS {schema}.heads(id INTEGER PRIMARY KEY,hash TEXT,parent TEXT,body TEXT)"
+                    )
+                    self.db.execute(f"INSERT OR IGNORE INTO {schema}.heads VALUES (1,'origin','','')")
+                existing = self.db.execute(
+                    f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='transfers'"
+                ).fetchone()
+                if roaming and not existing:
+                    require(
+                        not any(
+                            self.db.execute(f"SELECT 1 FROM {schema}.{t} LIMIT 1").fetchone()
+                            for t in ("peers", "worlds")
+                        ),
+                        "Roaming requires a new store, or an existing roaming store",
+                    )
+                    self.db.execute(f"CREATE UNIQUE INDEX {schema}.one_location ON peers(uid)")
+                    self.db.execute(
+                        f"CREATE TABLE {schema}.transfers(request TEXT PRIMARY KEY,uid TEXT NOT NULL,signature TEXT NOT NULL,result TEXT NOT NULL,stamp INTEGER NOT NULL)"
+                    )
+                require(not existing or roaming, "Reopen this database with --roaming")
+
+    def temporary(self, shard, uid):
+        row = self.reader.execute("SELECT state FROM live WHERE shard=? AND uid=?", (shard, uid)).fetchone()
+        return json.loads(row[0]) if row else None
 
     async def checkpoint(self):
-        if self.maintenance is not None:
+        if self.maintenance:
 
             def run():
-                self.maintenance.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+                for connection in self.maintenance:
+                    connection.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
 
             await asyncio.to_thread(run)
 
@@ -92,52 +285,72 @@ class Store:
     def transfer(self, states, result, signature):
         # The unique uid and receipt live in the same transaction. Before commit a
         # retry still sees the source, after commit it sees the original receipt.
+        stamp = int(time.time())
+        rows = [
+            (result["to"], json.dumps(state, allow_nan=False), uid, result["source"])
+            for uid, state in states.items()
+        ]
+        receipt = (result["request"], result["id"], signature, json.dumps(result, allow_nan=False), stamp)
+        self.record(dict(transfer=(rows, receipt)))
+
+    def record(self, record, first_only=False):
         with self.db:
-            changed = self.db.executemany(
-                "UPDATE peers SET shard=?, state=? WHERE uid=? AND shard=?",
-                (
-                    (result["to"], json.dumps(state, allow_nan=False), uid, result["source"])
-                    for uid, state in states.items()
-                ),
-            )
-            require(changed.rowcount == len(states), "Source profile changed during transfer")
-            self.db.execute(
-                "INSERT INTO transfers VALUES (?,?,?,?,strftime('%s','now'))",
-                (result["request"], result["id"], signature, json.dumps(result, allow_nan=False)),
-            )
+            if len(self.schemas) > 1:
+                parent = self.db.execute("SELECT hash FROM main.heads WHERE id=1").fetchone()[0]
+                body = log_body(record)
+                head = (tip(parent, body), parent, body)
+            for schema in self.schemas[:1] if first_only else self.schemas:
+                apply_record(self.db, schema, record)
+                if len(self.schemas) > 1:
+                    self.db.execute(f"UPDATE {schema}.heads SET hash=?,parent=?,body=? WHERE id=1", head)
 
-    async def save(self, records):
+    async def flush_group(self, batch):
+        # Shards still waiting for the previous transaction share its successor.
+        # Detach the batch before taking it to the thread that owns the SQL write.
         async with self.write_lock:
-            await asyncio.to_thread(self.commit, records)
+            self.group = None
+            await asyncio.to_thread(self.commit, batch)
 
-    def commit(self, records):
+    async def save(self, records, first_only=False):
+        if first_only or len(self.schemas) == 1:
+            async with self.write_lock:
+                await asyncio.to_thread(self.commit, records, first_only)
+            return
+        if self.group is None:
+            batch = []
+            self.group = (batch, asyncio.create_task(self.flush_group(batch)))
+        batch, task = self.group
+        batch.extend(records)
+        await asyncio.shield(task)
+
+    def commit(self, records, first_only=False):
         def encode(data):
             return json.dumps(data, separators=(",", ":"), allow_nan=False)
 
-        with self.db:
-            for shard, world, players in records:
-                self.db.execute(
-                    "INSERT OR REPLACE INTO worlds VALUES (?,?,strftime('%s','now'),?)",
-                    (shard, world["frame"], encode(world)),
-                )
-                self.db.executemany(
-                    "INSERT INTO peers VALUES (?,?,?) ON CONFLICT(shard,uid) DO UPDATE SET state=excluded.state",
-                    ((shard, k, encode(v)) for k, v in players.items()),
-                )
+        stamp = int(time.time())
+        frames = []
+        for shard, world, players, *extra in records:
+            frame = (shard, world["frame"], stamp, encode(world))
+            saved = [(shard, k, encode(v)) for k, v in players.items()]
+            live = [(shard, k, encode(v)) for k, v in extra[0].items()] if extra else None
+            frames.append((frame, saved, live))
+        self.record(dict(frames=frames), first_only)
 
     def close(self):
-        if self.maintenance is not None:
-            self.maintenance.close()
-        self.reader.close()
-        self.db.close()
-        self.lease.close()
+        self.resources.close()
 
 
-def inspect_store(path, backup):
+def inspect_store(path, backup=None, compare=None):
     file = Path(path).resolve()
     require(file.is_file(), "Store does not exist")
     with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
         require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Invalid SQLite database")
+        result = None
+        if compare:
+            _, second = pair_paths(file, compare)
+            require(second.is_file(), "Comparison store does not exist")
+            db.execute("ATTACH DATABASE ? AS twin", (second.as_uri() + "?mode=ro",))
+            result = comparison(db)
         revision, shards = db.execute("SELECT revision,shards FROM meta WHERE id=1").fetchone()
         records = [
             dict(shard=i, frame=f, unix=t, players=n)
@@ -160,6 +373,7 @@ def inspect_store(path, backup):
             shards=shards,
             worlds=records,
             backup=backup,
+            comparison=result,
             roaming=roaming,
             transfers=db.execute("SELECT count(*) FROM transfers").fetchone()[0] if roaming else 0,
             profiles_by_shard=[

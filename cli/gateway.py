@@ -253,6 +253,16 @@ class Front:
                 u["outbox"].get_nowait()
             self.views[target].users[uid] = u
 
+    def disconnect(self, shard, uid):
+        user = self.views[shard].users.get(uid)
+        if user and not user["ws"].closed:
+            asyncio.create_task(user["ws"].close(code=1008, message=b"Pending input limit"))
+
+    def forward(self, index, doc, raw, count, filtered):
+        view = self.views[index]
+        view.publish(doc, replication.Roster(doc, raw, count, False, filtered))
+        return view.stats()
+
     async def native(self, req):
         shard = self.shard(req, "0")
         # One outstanding request per session. Respond only after its input was simulated.
@@ -413,6 +423,9 @@ class Remote:
                     else:
                         f.set_result(packet.get("value", raw))
                 continue
+            if packet.get("op") == "disconnect":
+                front.disconnect(packet["shard"], packet["uid"])
+                continue
             if packet.get("op") == "transfer":
                 self.flush()
                 front.transfer(packet["uid"], packet["source"], packet["target"])
@@ -420,11 +433,8 @@ class Remote:
             if packet.get("op") == "stop":
                 break
             index = packet["shard"]
-            view = front.views[index]
-            doc = packet["world"]
-            roster = replication.Roster(doc, raw, packet["count"], False, packet["filtered"])
-            view.publish(doc, roster)
-            self.channel.send(dict(op="published", shard=index, stats=view.stats()))
+            stats = front.forward(index, packet["world"], raw, packet["count"], packet["filtered"])
+            self.channel.send(dict(op="published", shard=index, stats=stats))
             await self.channel.writer.drain()
 
 

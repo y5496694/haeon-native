@@ -1,6 +1,6 @@
 ---
 name: haeon-native
-description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만들고, 렌더링·물리·규칙을 편집하며, CLI로 월드 스트리밍, 영속 샤드, 시뮬레이션 노드, 파티 이동과 샤드 장애 복구, GLB 모션 매칭과 블렌드 스페이스, 얼굴 모프, 애니메이션과 IK, 가상화 메시, 실시간 광선 추적, WebAssembly, 모바일 터치, Android APK, iOS 빌드, 패스 트레이싱과 Windows 빌드를 처리할 때 사용한다.
+description: Haeon Native 자체 C++ 엔진에서 CLI로 3D 게임을 제작·검증하고 렌더링, 물리, 캐릭터 애니메이션, 월드 스트리밍과 멀티플레이 복구를 제어하거나 Windows, 웹, Android, iOS용 빌드를 만들 때 사용한다.
 ---
 
 # Haeon Native
@@ -63,6 +63,8 @@ description: Haeon Native C++ 엔진에서 AI 에이전트가 3D 게임을 만�
 - `serve WEB --players 4 --store out/test.db`의 URL로 `run DIR --connect URL --updates 30 --profile out/agent.profile`을 실행해 Windows 네이티브 응답을 확인한다. Android와 iOS도 빌드 시 `--connect URL --shard 0`을 받는다. 에뮬레이터에서 호스트의 루프백은 `10.0.2.2`다. 검증한 서버 주소만 사용하고 프로필을 공개하지 않는다.
 - `android DIR --abi x86_64 --bundle dev.example.check1 --out qa.apk --ops "@DIR/route.json" --emulator emulator-5554 --report qa.json --capture qa.png`처럼 명시적인 가상 기기와 새 패키지명을 쓴다. 실제 일련번호와 CPU를 확인한다. 온라인 시험에는 `--ops` 대신 `--connect`를 쓴다.
 - 영속 서버에는 `--durability periodic`을 기본으로 쓴다. 응답 전 커밋은 `--durability wal`, 커밋마다 디스크 동기화까지 기다리려면 `--durability sync`를 쓴다. 실행 중에는 `server SESSION --checkpoint`의 `checkpoint.frames`를 확인한 뒤 별도 경로에 백업한다. `--restarts`는 샤드마다 60초 기준이며 0이면 자동 복구를 끈다.
+- 이중 저장은 `serve WEB --players 16 --store out/a.db --mirror out/b.db`로 켠다. 기본값은 WAL이며 `--durability sync`는 두 파일의 디스크 동기화를 기다린다. `server SESSION --switch` 전후의 `coordinator.pid`와 `standby_pid`를 대조한다. `storage out/a.db --compare out/b.db`에서 `comparison.equal`을 검사한다. 불일치가 지속되면 양쪽을 보존한다.
+- [조정 서버 인계 시험](../../../docs/standby.md)에는 새 DB 경로 두 개와 `loadtest --failover-round 5 --failover-stage between --reconnect`를 사용한다. `coordinator.resumed`와 접속자 수, `coordinator.repaired`, 양쪽 해시, `recovery.within_cm`를 확인한다. `last_ms`는 인계 처리 시간으로 클라이언트의 전체 대기 시간과 구분한다.
 - 복구 시험은 `loadtest`에 `--fault-round 4 --rounds 15 --turn-every 4 --store out/new.db --durability wal --reconnect`를 추가한다. 폐기할 시험용 월드만 사용한다. `server[0].probe`의 네 비교 결과와 `resumed_sessions`, `last_recovery_ms`, `recovery.within_cm`을 확인한다. 샤드의 C++ 프로세스 복구와 서버 전체 재접속은 별개로 보고한다.
 - 여러 월드를 동시에 시험할 때는 `--parallel-shards`로 샤드별 클라이언트 생성기를 분리한다. `drivers`는 부하 프로세스 수, `workers`는 서버의 전송 프로세스 수다. `acknowledgments`와 `clients × rounds`를 비교하고 `skipped_batches`, `overruns`를 함께 보고한다. 여러 월드의 연결 수를 한 월드의 수치로 해석하지 않는다.
 - `loadtest WEB --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true`는 Foundry 공유 월드 검사용이다. `state_witnesses`, `ack_hz`, `p95_round_ms`와 `mean_snapshot_bytes`를 기록한다. 연결 수와 실제 플레이 성능을 구분한다. 복구 검사는 Foundry 복사본에 `patch DIR "@examples/arena.patch.json"`을 적용하고 다시 웹 빌드한 후 `--store out/new.db --reconnect`를 추가한다. `recovery.profiles`와 `recovery.within_cm`을 입력 인원과 비교하고 `storage`로 백업한다.
