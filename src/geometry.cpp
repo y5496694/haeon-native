@@ -1,0 +1,316 @@
+#include "geometry.hpp"
+#include <tuple>
+namespace hn {
+void Mesh::finish() {
+    require(!vertices.empty() && !indices.empty(), "Empty mesh");
+    V lo = vertices[0].p, hi = lo;
+    for (auto& v : vertices)
+        for (int i = 0; i < 3; i++) {
+            lo[i] = std::min(lo[i], v.p[i]);
+            hi[i] = std::max(hi[i], v.p[i]);
+        }
+    center = (lo + hi) * .5f;
+    for (auto& v : vertices)
+        radius = std::max(radius, (v.p - center).len());
+}
+int Scene::addMesh(Mesh m) {
+    m.finish();
+    meshes.push_back(std::move(m));
+    return int(meshes.size()) - 1;
+}
+namespace {
+void grid(Mesh& m, int nx, int ny, auto vertex) {
+    for (int j = 0; j <= ny; j++)
+        for (int i = 0; i <= nx; i++) {
+            uint32_t a = uint32_t(m.vertices.size()), b = a + nx + 1;
+            m.vertices.push_back(vertex(float(i) / nx, float(j) / ny));
+            if (i < nx && j < ny) m.indices.insert(m.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+        }
+}
+Mesh geometry(const J& d) {
+    Mesh m;
+    auto k = d.str("kind");
+    V s = vec(d.at("size"), one);
+    int n = std::clamp(d.integer("sides", 24), 3, 256);
+    if (k == "box") {
+        for (auto normal : {right, -right, up, -up, front, -front}) {
+            V u = cross(normal, fabsf(normal.y) > .9f ? front : up);
+            V v = cross(u, normal);
+            grid(m, 1, 1, [&](float x, float y) {
+                return Vertex{(normal * .5f + u * (x - .5f) + v * (y - .5f)) * s, normal, x, y};
+            });
+        }
+    } else if (k == "ball") {
+        grid(m, n, std::max(4, n / 2), [&](float u, float v) {
+            float a = u * tau, b = (v - .5f) * pi;
+            V q{cosf(a) * cosf(b), sinf(b), sinf(a) * cosf(b)};
+            return Vertex{q * s * .5f, V{q.x / s.x, q.y / s.y, q.z / s.z}.unit(), u, v};
+        });
+    } else if (k == "column") {
+        float tip = d.num("tip", 1);
+        for (int j = 0; j < n; j++) {
+            float a = tau * j / n, b = tau * (j + 1) / n;
+            V start{cosf(a), 0, sinf(a)}, end{cosf(b), 0, sinf(b)};
+            V norm = ((start + end).unit() + up * ((1 - tip) * s.x * .5f / s.y)).unit();
+            grid(m, 1, 1, [&](float u, float v) {
+                V dir = mix(start, end, u);
+                return Vertex{(dir * (.5f * std::lerp(1.f, tip, v)) + up * (v - .5f)) * s,
+                              n <= 10 ? norm : (dir + up * ((1 - tip) * s.x * .5f / s.y)).unit(), (j + u) / n,
+                              v};
+            });
+            for (int side : {-1, 1}) {
+                if (side == 1 && tip == 0) continue;
+                uint32_t i = uint32_t(m.vertices.size());
+                for (auto dir : {V{}, start, end}) {
+                    auto p = dir * (side > 0 ? tip : 1) * .5f;
+                    m.vertices.push_back({(p + up * (side * .5f)) * s, up * float(side), p.x + .5f, p.z + .5f});
+                }
+                m.indices.insert(m.indices.end(), {i, i + 1, i + 2});
+            }
+        }
+    } else if (k == "ring") {
+        grid(m, n, 12, [&](float u, float v) {
+            float a = u * tau, b = v * tau;
+            V r{cosf(a), 0, sinf(a)}, normal = r * cosf(b) + up * sinf(b);
+            return Vertex{r * ((s.x - s.y) * .5f) + normal * (s.y * .5f), normal, u, v};
+        });
+    } else if (k == "grass") {
+        Rng rng{514};
+        for (int i = 0; i < 10; i++) {
+            float a = rng.unit() * tau;
+            V axis{cosf(a), 0, sinf(a)}, p = axis * rng.range(.05f, .42f),
+                                         r = cross(axis, up) * rng.range(.022f, .068f);
+            V normal = (up + axis * .7f).unit();
+            uint32_t first = uint32_t(m.vertices.size());
+            m.vertices.push_back({p - r, normal, 0, 0});
+            m.vertices.push_back({p + r, normal, 1, 0});
+            m.vertices.push_back({p + axis * .32f + up * rng.range(.45f, 1), up, .5f, 1});
+            m.indices.insert(m.indices.end(), {first, first + 1, first + 2});
+        }
+    } else if (k == "water" || k == "terrain") {
+        int res = std::clamp(d.integer("resolution", k == "water" ? 100 : 48), 2, 512);
+        std::optional<HeightField> terrain;
+        if (k == "terrain") terrain.emplace(d);
+        grid(m, res, res, [&](float u, float v) {
+            V p = {(u - .5f) * s.x, 0, (v - .5f) * s.z}, nrm = up;
+            if (terrain) terrain->sample(p, p.y, nrm);
+            return Vertex{p, nrm, u, v};
+        });
+    } else
+        throw std::runtime_error("No geometry for " + k);
+    return m;
+}
+} // namespace
+int Scene::makeMesh(const J& spec) {
+    J key = J::obj();
+    for (auto k : {"kind", "size", "sides", "tip", "seed", "resolution", "frequency", "island"})
+        if (spec.has(k)) key[k] = spec.at(k);
+    auto code = key.dump();
+    if (!meshIds.contains(code)) meshIds[code] = addMesh(geometry(key));
+    return meshIds.at(code);
+}
+Scene::Scene(const World& w) {
+    surfaces[""] = 0;
+    materials.emplace_back();
+    for (auto& [id, d] : w.data.at("materials").fields()) {
+        Material m;
+        m.base = color(d.str("color", "#aca699"));
+        m.metal = d.num("metal");
+        m.emission = d.num("glow");
+        m.scale = d.num("scale", 1);
+        m.roughness = d.num("roughness", .74f);
+        auto kind = d.str("style");
+        m.albedo = d.str("texture");
+        m.normal = d.str("normal");
+        m.orm = d.str("orm");
+        if (d.str("color").size() == 9) m.opacity = std::stoi(d.str("color").substr(7), nullptr, 16) / 255.f;
+        if (kind == "stone") {
+            m.style = 1;
+            m.accent = d.num("moss");
+        }
+        if (kind == "leaf") {
+            m.style = 2;
+            m.accent = d.num("wind", 1);
+        }
+        if (kind == "sea") {
+            m.style = 3;
+            m.accent = d.num("amplitude", .14f);
+            m.shallow = color(d.str("shallow", "#32868d"));
+        }
+        if (d.yes("unlit")) m.style = 4;
+        surfaces[id] = int(materials.size());
+        materials.push_back(m);
+    }
+    for (auto& [key, rel] : w.data.at("assets").fields())
+        if (path(rel.text()).extension() == ".glb") models[key] = loadModel(w.asset(key), key);
+    for (auto& [id, e] : w.entities)
+        addPart(e, *e.spec, {});
+    audit(w);
+}
+void Scene::addPart(const Entity& e, const J& d, M local) {
+    auto kind = d.str("kind");
+    DrawPart part;
+    part.local = local;
+    part.definition = &d;
+    part.shadow = d.yes("shadow", kind != "water" && kind != "particles");
+    part.material = surfaces.at(d.str("mat"));
+    part.nearRange = d.num("near");
+    part.farRange = d.num("far");
+    if (kind == "light" || kind == "spot") {
+        part.mesh = -2;
+    } else if (kind == "model") {
+        part.model = d.str("asset");
+        require(models.contains(part.model), "Unknown model asset");
+        // Independently animated skeletons need independent output vertex streams.
+        auto& model = models.at(part.model);
+        for (size_t i = 0; i < model.nodes.size(); i++) {
+            auto& node = model.nodes[i];
+            if (node.mesh < 0 || node.skin < 0) continue;
+            for (auto prim : model.parts.at(node.mesh))
+                if (model.weights.contains(prim.mesh)) {
+                    int copy = addMesh(meshes.at(prim.mesh));
+                    part.skinMeshes[{int(i), prim.mesh}] = copy;
+                }
+        }
+    } else if (kind == "batch") {
+        part.mesh = makeMesh(d.at("mesh"));
+        for (auto& row : d.at("instances").items()) {
+            part.instances.push_back(M::pose(vec(row), Q::euler({row[3].f(), row[4].f(), row[5].f()}),
+                                             {row[6].f(), row[7].f(), row[8].f()}));
+        }
+        if (part.instances.empty()) {
+            Rng rng{unsigned(d.integer("seed", 1))};
+            V area = vec(d.at("area"), {10, 0, 10});
+            auto& scl = d.at("scales");
+            for (int i = 0; i < d.integer("count", 1); i++) {
+                V p = rng.cube() * area;
+                float yaw = rng.unit() * tau;
+                float scale = rng.range(scl[0].f(.7f), scl[1].f(1.3f));
+                part.instances.push_back(M::pose(p, Q::axis(up, yaw), one * scale));
+            }
+        }
+    } else if (kind == "particles") {
+        part.mesh =
+            makeMesh(J{{"kind", "ball"}, {"sides", 5}, {"size", vec(d.at("size"), one * .048f).json()}});
+    } else if (kind != "group" && kind != "marker" && kind != "sound")
+        part.mesh = makeMesh(d);
+    if (part.mesh != -1 || !part.model.empty()) parts[e.id].push_back(std::move(part));
+    for (auto& child : d.at("parts").items()) {
+        M transform = M::pose(vec(child.at("at")), Q::euler(vec(child.at("rot"))), vec(child.at("scale"), one));
+        addPart(e, child, local * transform);
+    }
+}
+J Scene::audit(const World& w) const {
+    int unseen = 0;
+    J assets = J::obj();
+    for (auto& [key, v] : w.data.at("assets").fields()) {
+        require(fs::is_regular_file(w.asset(key)), "Missing asset " + key);
+        assets[key] = utf8(path(v.text()).extension());
+    }
+    for (auto& [id, e] : w.entities) {
+        if (!e.loaded) unseen++;
+        if (!e.clip.empty()) {
+            auto& model = models.at(e.spec->str("asset"));
+            require(model.clips.contains(e.clip), "Unknown animation " + e.clip);
+        }
+    }
+    return J{{"assets", assets},
+             {"meshes", meshes.size()},
+             {"materials", surfaces.size() - 1},
+             {"inactive", unseen}};
+}
+void Scene::collect(const World& w, float aspect) {
+    instanceCount = culled = 0;
+    lights.clear();
+    draws.clear();
+    deformed.clear();
+    auto view = w.camera();
+    float sy = tanf(view.fov * rad * .5f), sx = sy * aspect;
+    std::map<std::tuple<int, int, bool>, size_t> batches;
+    auto emit = [&](int mesh, int mat, M tx, const DrawPart& part) {
+        auto& geom = meshes[mesh];
+        V rel = tx * geom.center - view.eye;
+        float z = dot(view.forward, rel), l = rel.len();
+        float r = geom.radius * sqrtf(std::max({tx.x.sq(), tx.y.sq(), tx.z.sq()}));
+        if (l < part.nearRange || (part.farRange > 0 && l > part.farRange) || z - r > view.farPlane) {
+            culled++;
+            return;
+        }
+        bool off = z + r < 0 || fabsf(dot(view.horizontal, rel)) > z * sx + r * sqrtf(1 + sx * sx) ||
+                   fabsf(dot(view.vertical, rel)) > z * sy + r * sqrtf(1 + sy * sy);
+        // Keep nearby off-screen shadow casters.
+        if (off && (!part.shadow || l - r > 85)) {
+            culled++;
+            return;
+        }
+        auto [it, added] = batches.emplace(std::tuple{mesh, mat, part.shadow}, draws.size());
+        if (added) draws.push_back({mesh, mat, part.shadow, {}});
+        draws[it->second].transforms.push_back(tx);
+        instanceCount++;
+    };
+    for (auto& [id, list] : parts) {
+        auto& e = w.entities.at(id);
+        if (!e.loaded || !e.visible) continue;
+        M root = e.transform();
+        for (auto& part : list) {
+            M tx = root * part.local;
+            auto& d = *part.definition;
+            if (part.mesh == -2) {
+                lights.push_back({tx.p, color(d.str("color", "#ffd885")) * d.num("energy", 2), -tx.z.unit(),
+                                  d.num("range", 10),
+                                  d.str("kind") == "spot" ? cosf(d.num("angle", 45) * rad) : -2});
+            } else if (!part.model.empty()) {
+                const auto& model = models.at(part.model);
+                auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f);
+                for (size_t i = 0; i < model.nodes.size(); i++) {
+                    auto& node = model.nodes[i];
+                    if (node.mesh < 0) continue;
+                    for (auto& p : model.parts.at(node.mesh)) {
+                        M transform = tx * pose[i];
+                        int meshId = p.mesh;
+                        if (node.skin >= 0 && model.weights.contains(p.mesh)) {
+                            auto& skin = model.skins.at(node.skin);
+                            auto& vertex = meshes[p.mesh].vertices;
+                            meshId = part.skinMeshes.at({int(i), p.mesh});
+                            auto& weight = model.weights.at(p.mesh);
+                            auto& anim = deformed[meshId];
+                            anim = vertex;
+                            for (size_t k = 0; k < anim.size(); k++) {
+                                V pos{}, n{};
+                                for (int j = 0; j < 4; j++) {
+                                    auto index = weight[k].bones[j];
+                                    float influence = weight[k].weight[j];
+                                    if (influence <= 0) continue;
+                                    M joint = pose.at(skin.joints.at(index)) * skin.inverse.at(index);
+                                    pos += (joint * vertex[k].p) * influence;
+                                    n += joint.dir(vertex[k].n) * influence;
+                                }
+                                anim[k].p = pos;
+                                anim[k].n = n.unit();
+                            }
+                            transform = tx;
+                        }
+                        emit(meshId, d.has("mat") ? part.material : p.material, transform, part);
+                    }
+                }
+            } else if (d.str("kind") == "particles") {
+                Rng rand{hashId(id)};
+                V spread = vec(d.at("area"), one * 2), drift = vec(d.at("drift"), {.05f, .03f, 0});
+                float life = d.num("lifetime", 4);
+                for (int i = 0; i < d.integer("count", 72); i++) {
+                    float t = fmodf(w.frame / 60.f + rand.unit() * life, life);
+                    V p = rand.cube() * spread + up * (rand.range(.09f, .6f) * t) + drift * (t * t * .5f);
+                    float k = rand.range(.2f, 1.f) * sinf(pi * t / life);
+                    if (k > .02f) emit(part.mesh, part.material, tx * M::pose(p, {}, one * k), part);
+                }
+            } else if (part.instances.empty())
+                emit(part.mesh, part.material, tx, part);
+            else
+                for (auto& inst : part.instances)
+                    emit(part.mesh, part.material, tx * inst, part);
+        }
+    }
+    std::sort(lights.begin(), lights.end(),
+              [&](auto& a, auto& b) { return (a.pos - view.eye).sq() < (b.pos - view.eye).sq(); });
+}
+} // namespace hn

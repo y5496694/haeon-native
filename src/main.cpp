@@ -1,0 +1,306 @@
+#include "renderer.hpp"
+#include <shellapi.h>
+#include <objbase.h>
+#include <chrono>
+#include <numeric>
+#include <thread>
+#include <iostream>
+namespace hn {
+using Clock = std::chrono::steady_clock;
+namespace {
+void verify(const J& checks, const J& report) {
+    for (auto& [field, want] : checks.fields()) {
+        const J* got = &report;
+        size_t begin = 0;
+        for (;;) {
+            auto end = field.find('.', begin);
+            string key = field.substr(begin, end - begin);
+            if (got->array())
+                got = &(*got)[std::stoul(key)];
+            else
+                got = &got->at(key);
+            if (end == string::npos) break;
+            begin = end + 1;
+        }
+        bool ok = want.has("near") ? got->number() && fabs(got->real() - want.at("near").real()) <=
+                                                          want.at("tolerance").real(.01)
+                                   : want == *got;
+        require(ok, "Assertion failed at " + field + ", expected " + want.dump() + ", observed " + got->dump());
+    }
+}
+J errorResult(const string& why) {
+    return J{{"ok", false}, {"errors", A{why}}};
+}
+} // namespace
+struct App {
+    fs::path root, savePath, session;
+    std::unique_ptr<World> world;
+    std::unique_ptr<Scene> scene;
+    std::unique_ptr<Window> window;
+    std::unique_ptr<Renderer> renderer;
+    Sound sound;
+    int width, height, limit;
+    string quality, driver;
+    bool running = true, play, visual;
+    explicit App(const J& request)
+        : sound(request.yes("play") && !request.yes("mute") && !request.yes("headless")) {
+        play = request.yes("play");
+        visual = play && !request.yes("headless");
+        root = path(request.str("folder"));
+        session = path(request.str("session"));
+        savePath = path(request.str("savefile", utf8(root / "progress.json")));
+        auto project = readJson(path(request.str("source", utf8(root / "game.json"))));
+        width = int(request.at("resolution")[0].real(1280));
+        height = int(request.at("resolution")[1].real(720));
+        require(width >= 320 && width <= 7680 && height >= 180 && height <= 4320, "Invalid output dimensions");
+        limit = request.integer("limit");
+        quality = request.str("quality", project.str("quality", "medium"));
+        driver = request.str("driver", "auto");
+        load(std::move(project), request.at("restore"));
+        world->hud = request.yes("hud", true);
+        world->paused = request.yes("paused");
+        if (visual) {
+            window = std::make_unique<Window>(width, height, world->data.str("title") + "  |  HAEON",
+                                              session.empty() && !limit);
+            graphics().draw(*world, *scene);
+        }
+    }
+    void load(J data, const J& save = J{}) {
+        auto next = std::make_unique<World>(std::move(data), root, save);
+        auto resources = std::make_unique<Scene>(*next);
+        if (world) {
+            next->hud = world->hud;
+            next->paused = world->paused;
+        }
+        if (renderer) renderer->releaseScene();
+        sound.clear();
+        scene = std::move(resources);
+        world = std::move(next);
+    }
+    Renderer& graphics() {
+        if (!renderer)
+            renderer =
+                std::make_unique<Renderer>(width, height, quality, driver, window ? window->handle : nullptr);
+        return *renderer;
+    }
+    J status() const {
+        auto s = world->status();
+        s["metrics"] = renderer ? renderer->metrics() : J{{"renderer", "none"}};
+        return s;
+    }
+    J benchmark(const J& op) {
+        int n = op.integer("frames", 120);
+        require(n > 0 && n <= 216000, "Invalid benchmark length");
+        auto& gpu = graphics();
+        for (int i = 0; i < 12; i++)
+            gpu.draw(*world, *scene, false);
+        gpu.sync();
+        vector<double> elapsed;
+        for (int i = 0; i < n; i++) {
+            if (window) window->pump();
+            auto begin = Clock::now();
+            gpu.draw(*world, *scene, false);
+            gpu.sync();
+            elapsed.push_back(std::chrono::duration<double, std::milli>(Clock::now() - begin).count());
+        }
+        double average = std::accumulate(elapsed.begin(), elapsed.end(), 0.) / n;
+        std::sort(elapsed.begin(), elapsed.end());
+        return J{{"frames", n},
+                 {"mean_ms", average},
+                 {"fps", 1000. / average},
+                 {"p95_ms", elapsed[size_t(ceil(n * .95)) - 1]},
+                 {"metrics", gpu.metrics()},
+                 {"method", "offscreen GPU completion per frame"}};
+    }
+    J perform(const J& ops) {
+        A results, errors;
+        for (auto& op : ops.items()) {
+            try {
+                string name = op.str("op");
+                if (name == "step") {
+                    Input keys{op.at("move")[0].f(), op.at("move")[1].f(), op.yes("sprint"), op.yes("jump"),
+                               op.yes("use")};
+                    for (auto& key : op.at("buttons").items())
+                        keys.buttons.push_back(key.text());
+                    world->look(op.at("look"));
+                    int n = op.integer("frames", 1);
+                    require(n >= 1 && n <= 216000, "Invalid frame count");
+                    for (int i = 0; i < n && !world->won; i++) {
+                        world->tick(keys);
+                        keys.buttons.clear();
+                        if (window && i % 120 == 0) window->pump();
+                    }
+                } else if (name == "state")
+                    results.push_back(status());
+                else if (name == "inspect" || name == "contacts" || name == "ray" || name == "path")
+                    results.push_back(world->query(op));
+                else if (name == "assert")
+                    verify(op.at("check"), status());
+                else if (name == "reset")
+                    load(world->data);
+                else if (name == "restore")
+                    load(world->data, op.at("snapshot"));
+                else if (name == "reload")
+                    load(readJson(path(op.str("source"))));
+                else if (name == "audit") {
+                    auto report = scene->audit(*world);
+                    for (auto& [id, ext] : report.at("assets").fields())
+                        if (ext.text() == ".png" || ext.text() == ".jpg" || ext.text() == ".jpeg")
+                            decodeImage(bytesOf(world->asset(id)));
+                    results.push_back(std::move(report));
+                } else if (name == "capture") {
+                    auto file = path(op.str("path"));
+                    require(file.extension() == ".png", "PNG extension required");
+                    auto& gpu = graphics();
+                    for (int i = 0; i <= op.integer("warmup"); i++)
+                        gpu.draw(*world, *scene, false);
+                    results.push_back(gpu.capture(file));
+                } else if (name == "benchmark")
+                    results.push_back(benchmark(op));
+                else if (name == "quit") {
+                    running = false;
+                    break;
+                } else {
+                    if (name == "clip") {
+                        auto& e = world->entity(op.str("id"));
+                        auto model = scene->models.find(e.spec->str("asset"));
+                        require(model != scene->models.end() && model->second.clips.contains(op.str("clip")),
+                                "Invalid animation clip");
+                    }
+                    world->action(op);
+                }
+            } catch (std::exception& e) {
+                errors.push_back(e.what());
+                break;
+            }
+        }
+        auto s = status();
+        s["results"] = std::move(results);
+        s["ok"] = errors.empty();
+        s["errors"] = std::move(errors);
+        return s;
+    }
+    void receive() {
+        vector<fs::path> jobs;
+        for (auto& item : fs::directory_iterator(session / "in"))
+            if (item.path().extension() == ".json") jobs.push_back(item.path());
+        std::sort(jobs.begin(), jobs.end());
+        if (jobs.empty()) return;
+        auto file = jobs.front();
+        J job = readJson(file);
+        fs::remove(file);
+        auto out = path(job.str("out"));
+        require(out.parent_path() == session / "out" && out.extension() == ".json",
+                "Reply path outside session");
+        writeJson(out, perform(job.at("ops")));
+    }
+    void loop() {
+        auto last = Clock::now();
+        double lag = 0;
+        int frames = 0;
+        while (running) {
+            if (!session.empty()) receive();
+            if (!running) break;
+            if (window) {
+                window->pump();
+                if (!window->open) break;
+                if (window->pressed('R')) {
+                    load(world->data);
+                    world->paused = false;
+                }
+                if (window->pressed('P')) world->paused = !world->paused;
+                if (window->pressed(VK_F1)) world->hud = !world->hud;
+                if (window->pressed(VK_F5)) {
+                    writeJson(savePath, world->snapshot());
+                    world->message = "진행 상황을 저장했습니다";
+                    world->messageUntil = world->frame + 110;
+                }
+                if (window->pressed(VK_F9) && fs::exists(savePath)) {
+                    try {
+                        load(world->data, readJson(savePath));
+                    } catch (std::exception&) {
+                        world->message = "저장 파일을 불러올 수 없습니다";
+                        world->messageUntil = world->frame + 120;
+                    }
+                }
+            }
+            auto now = Clock::now();
+            lag += std::min(.125, std::chrono::duration<double>(now - last).count());
+            last = now;
+            while (lag >= 1. / 60) {
+                if (!world->paused && !world->won) world->tick(window ? window->readInput(*world) : Input{});
+                lag -= 1. / 60;
+            }
+            sound.update(*world);
+            if (window)
+                graphics().draw(*world, *scene);
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (limit && ++frames >= limit) break;
+        }
+        if (!session.empty()) writeJson(session / "closed", J::obj());
+    }
+};
+int run(int argc, wchar_t** argv) {
+    fs::path reply, ready, log;
+    bool job = argc == 3 && std::wstring(argv[1]) == L"--job";
+    try {
+        J request;
+        if (job) {
+            request = readJson(argv[2]);
+            reply = path(request.str("out"));
+            ready = path(request.str("ready"));
+            log = path(request.str("log"));
+        } else {
+            fs::path folder = executableFolder() / "game";
+            request = J{{"folder", utf8(folder)}, {"play", true}};
+            for (int i = 1; i < argc; i++) {
+                std::wstring arg = argv[i];
+                if (arg == L"--headless")
+                    request["headless"] = true;
+                else if (arg == L"--mute")
+                    request["mute"] = true;
+                else if (arg == L"--frames" && i + 1 < argc)
+                    request["limit"] = std::stoi(argv[++i]);
+                else if (arg == L"--warp")
+                    request["driver"] = "warp";
+                else
+                    throw std::runtime_error("Unknown argument " + narrow(arg));
+            }
+        }
+        App app(request);
+        if (app.play) {
+            if (!ready.empty())
+                writeJson(ready, J{{"ok", true},
+                                   {"pid", int(GetCurrentProcessId())},
+                                   {"revision", app.world->data.str("revision")}});
+            app.loop();
+        } else {
+            auto report = app.perform(request.at("ops"));
+            writeJson(reply, report);
+            return report.yes("ok") ? 0 : 2;
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        auto err = errorResult(e.what());
+        try {
+            if (!log.empty()) std::ofstream(log) << e.what();
+            if (!ready.empty() && !fs::exists(ready)) writeJson(ready, err);
+            if (!reply.empty()) writeJson(reply, err);
+        } catch (...) {
+        }
+        if (!job) MessageBoxW(nullptr, wide(e.what()).c_str(), L"Haeon Native", MB_ICONERROR);
+        return 2;
+    }
+}
+} // namespace hn
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    SetProcessDPIAware();
+    auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    int n = 0;
+    auto argv = CommandLineToArgvW(GetCommandLineW(), &n);
+    int exit = hn::run(n, argv);
+    LocalFree(argv);
+    if (SUCCEEDED(hr)) CoUninitialize();
+    return exit;
+}

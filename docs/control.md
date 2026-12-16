@@ -1,0 +1,127 @@
+# CLI와 런타임 프로토콜
+
+`.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
+
+## 명령 20개
+
+| 명령 | 기능 |
+|---|---|
+| `rebuild [--build-dir DIR]` | CMake로 네이티브 플레이어와 셰이더를 빌드하고 CTest 실행 |
+| `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
+| `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
+| `rpc` | 표준 입출력에서 JSON Lines 처리 |
+| `init DIR [--template blank/vesper/foundry]` | 비어 있는 위치에 새 프로젝트 생성 |
+| `get DIR [POINTER] [--compiled]` | 전체 또는 일부 값 조회 |
+| `validate DIR` | 형식, 프리팹, 참조, 에셋과 리비전 검사 |
+| `asset DIR ID FILE` | 모델·이미지·PCM 음원 등록 |
+| `patch DIR CHANGES` · `undo DIR` | 변경 적용 · 최신 편집 되돌리기 |
+| `simulate DIR` | 고정 틱 플레이, 상태 수집, 조건 검사 |
+| `run DIR` | 창에서 플레이. `--wait`는 종료까지 대기 |
+| `capture DIR --out FILE.png` | 연산 수행 후 GPU 또는 WARP에서 PNG 생성 |
+| `record DIR --out NEW_DIR --ops OPS` | 15·20·30·60 FPS로 PNG 시퀀스 생성. 기본 30 |
+| `benchmark DIR --frames N` | 지정한 시점에서 예열 12프레임 후 완료 시간 측정 |
+| `live DIR` · `send DIR SESSION` | 지속 세션 시작 · 연산 제출 |
+| `build DIR --out NEW_DIR` · `verify BUILD_DIR` | 독립 게임 폴더 생성 · 배포 파일의 SHA-256 확인 |
+
+`schema cli`는 모든 선택지와 기본값을 포함합니다. `schema project`의 `$defs.action`은 규칙 안에서 가능한 동작, `schema ops`의 `$defs.op`는 모든 자동화 연산입니다. `validate`는 JSON Schema로 표현되지 않는 상호 참조도 확인합니다.
+
+### JSON과 경로
+
+`CHANGES`와 `--ops`에는 배열을 직접 쓰거나 `"@파일"`을 지정하거나 `-`로 표준 입력을 전달합니다. 상대 경로는 호출한 작업 폴더를 기준으로 합니다. `--save FILE`로 성공 시 최종 스냅샷을 쓰고 `--load FILE`로 같은 리비전의 저장을 먼저 복원합니다. `--size 1280x720`, `--quality medium`, `--driver auto`가 기본입니다. `--no-hud`는 UI를 숨깁니다. `--mute`는 창 실행의 오디오를 끕니다. 자동화 실행은 기본 무음입니다. `--timeout`의 단위는 초입니다.
+
+```powershell
+.\haeon.cmd init .\Lab --template foundry
+'[{"op":"step","frames":45},{"op":"step","buttons":["F"],"frames":60},{"op":"contacts"}]' |
+  .\haeon.cmd simulate .\Lab --ops - --save .\impact.json
+.\haeon.cmd capture .\Lab --load .\impact.json --out .\impact.png --quality high
+.\haeon.cmd record .\Lab --ops "@Lab/route.json" --out .\Frames --fps 30 --timeout 240
+```
+
+녹화는 step에서 진행한 게임 시간에 맞춰 `frame_000000.png`부터 기록합니다. 별도의 동영상 도구로 인코딩할 수 있습니다. PNG 시퀀스에는 음향이 없습니다. 장시간 녹화에는 충분한 디스크 공간과 시간 제한을 지정하세요.
+
+### 실행 중 조작
+
+```powershell
+$s = .\haeon.cmd live .\Lab --headless | ConvertFrom-Json
+$id = $s.session
+'[{"op":"step","frames":45},{"op":"state"}]' | .\haeon.cmd send .\Lab $id --ops -
+'[{"op":"step","buttons":["F"],"frames":60},{"op":"capture","path":"lab.png"}]' |
+  .\haeon.cmd send .\Lab $id --ops - --save .\live.json
+'[{"op":"quit"}]' | .\haeon.cmd send .\Lab $id --ops -
+```
+
+`live`는 일시 정지 상태로 시작합니다. `--resume` 옵션으로 바로 진행하거나 `--headless`로 창 없이 시작할 수 있습니다. 세션은 `.haeon/sessions`에 요청과 응답 파일을 저장합니다. headless도 캡처나 벤치마크 요청이 오면 장치를 초기화합니다. 시간 초과가 발생하면 먼저 상태를 조회하세요. 이미 제출한 연산이 실행됐을 수 있습니다.
+
+`reload`는 최신 프로젝트를 디스크에서 읽어 다시 컴파일한 후 처음부터 구성합니다. `reset`은 메모리의 장면을 초기화합니다. `patch`는 디스크의 제작 데이터에 적용되고, `send`를 통한 런타임 조작은 현재 게임 상태에 적용됩니다.
+
+### JSON Lines
+
+`rpc`에서는 각 줄에 요청 하나와 응답 하나가 대응합니다. `argv`는 셸 이스케이프가 필요 없는 문자열 배열입니다. 중첩 rpc, 도움말, 표준 입력 `-` 인수는 지원하지 않습니다. 한 줄이 실패해도 다음 요청을 받습니다.
+
+```python
+import json
+import subprocess
+import sys
+
+p = subprocess.Popen([sys.executable, "-B", "cli/haeon.py", "rpc"],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                     text=True, encoding="utf-8")
+
+def call(i, *argv):
+    p.stdin.write(json.dumps({"id": i, "argv": argv}) + "\n")
+    p.stdin.flush()
+    result = json.loads(p.stdout.readline())
+    if not result["ok"]:
+        raise RuntimeError(result)
+    return result
+
+try:
+    print(call(1, "validate", "examples/Vesper")["revision"])
+    ops = [{"op": "step", "frames": 30}, {"op": "ray"}]
+    print(call(2, "simulate", "examples/Vesper", "--ops", json.dumps(ops))["results"])
+finally:
+    p.stdin.close()
+    p.wait()
+```
+
+## 게임 규칙과 자동화에서 공통인 동작 19개
+
+형식은 `{"op":"동작", ...}`입니다. 아래 `?`는 옵션입니다.
+
+| op | 인수와 동작 |
+|---|---|
+| `set` · `add` | `key, value`로 상태 지정 또는 숫자 덧셈 |
+| `enable` · `disable` | `id`로 물체와 충돌을 활성화하거나 끄기 |
+| `warp` · `checkpoint` | `at, look?`으로 캐릭터 이동 · `at?`을 부활 지점으로 설정 |
+| `objective` · `message` | `text`로 목표 교체 · `seconds?` 동안 메시지 표시 |
+| `emit` · `after` · `cancel` | `event` 즉시 실행 · `frames` 후 예약 · 예약 취소. 같은 이름은 최신 예약 한 개를 유지 |
+| `sound` · `clip` | `asset, db?, loop?`로 전역 음원 재생 · `id, clip`으로 모델 애니메이션 변경 |
+| `impulse` | `id, vector, at?`. 월드 지점 at에 충격량을 적용합니다. 생략하면 질량 중심에 작용합니다. |
+| `velocity` | `id, vector, angular?`. 강체 선속도와 선택적 각속도를 지정합니다. |
+| `place` | `id, at, rot?`. 강체 또는 별도 모션이 없는 비물리 물체의 자세를 바꿉니다. |
+| `camera` | `id?, target?, fov?`. 물체 시점으로 바꾸고 선택적으로 다른 엔티티를 바라봅니다. id가 없으면 플레이어로 복귀합니다. |
+| `navigate` | `id, to, speed`. 물리와 motion이 없는 엔티티를 경유지까지 옮기고 arrive 이벤트를 발생시킵니다. |
+| `win` | 완료 상태를 설정하고 게임 진행을 정지합니다. |
+
+## 에이전트 연산 17개
+
+| op | 인수와 동작 |
+|---|---|
+| `step` | `frames?, move?, look?, jump?, sprint?, use?, buttons?`. 기본 1틱입니다. move는 [오른쪽, 전진]이고 길이는 1로 제한됩니다. buttons는 첫 틱만, 다른 입력은 전체 틱 동안 유지합니다. |
+| `look` · `event` | `look:[피치,요]` 지정 · `event, target?`으로 이벤트 직접 호출 |
+| `state` · `inspect` | 전체 상태 · `id`로 활성 엔티티 위치, 회전, 표시와 애니메이션 조회 |
+| `ray` · `contacts` | `origin?, direction?, distance?`에 따른 가장 가까운 충돌 · 마지막 소단계의 강체 접촉점과 법선 충격량 |
+| `path` | `at, to`로 A* 경유지 좌표열 반환 |
+| `audit` | 에셋·메시·재질과 비활성 물체 수를 확인하고 외부 이미지를 디코딩합니다. |
+| `assert` | `check`에 점으로 구분한 경로와 기댓값을 넣습니다. 실패하면 뒤 연산을 중단합니다. 앞서 적용된 런타임 동작은 유지됩니다. |
+| `hud` · `pause` | `value` 불리언으로 HUD와 자동 진행 제어. 일시 정지 중에도 step은 처리됩니다. |
+| `reset` · `reload` · `quit` | 초기화 · 최신 제작 데이터 반영 · 세션 종료 |
+| `capture` · `benchmark` | `path, warmup?`으로 현재 상태의 PNG 저장 · `frames?` 동안 렌더링 측정 |
+
+조회 연산은 순서대로 `results`에 추가됩니다. `snapshot`에는 frame, at, velocity, look, spawn, state, fired, hidden, bodies, travel, cells, timers, clips, won 등이 담깁니다. `events`는 최근 128개 규칙의 실행 이력입니다. `physics`에는 강체·접촉·후보 수와 소단계 수가 있고 `metrics`에는 렌더러와 장치, 패스 합산 드로 콜, 삼각형, 인스턴스 수가 들어갑니다.
+
+숫자 단언에는 허용 오차를 지정할 수 있습니다.
+
+```json
+[{"op":"assert","check":{"grounded":true,"snapshot.at.1":{"near":0,"tolerance":0.03}}}]
+```

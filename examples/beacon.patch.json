@@ -1,0 +1,7 @@
+[
+  {"op":"add","path":"/materials/amber","value":{"color":"#ffae49","glow":1.4,"metal":0.3}},
+  {"op":"add","path":"/prefabs/relic","value":{"kind":"ring","size":[1.4,0.1,1.4],"sides":48,"mat":"amber","rot":[90,0,0],"motion":{"spin":[0,40,0],"bob":0.13,"period":2.8}}},
+  {"op":"add","path":"/entities/relic","value":{"prefab":"relic","at":[0,1.35,1],"radius":1.7,"prompt":"유물 조사"}},
+  {"op":"add","path":"/rules/discover","value":{"on":"use","target":"relic","once":true,"actions":[{"op":"add","key":"finds","value":1},{"op":"disable","id":"relic"},{"op":"objective","text":"유물을 찾았습니다"}]}},
+  {"op":"add","path":"/hud/objective","value":"고리에 다가가 E를 누르세요"}
+]

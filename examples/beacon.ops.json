@@ -1,0 +1,7 @@
+[
+  {"op":"audit"},
+  {"op":"step","frames":55,"move":[0,1]},
+  {"op":"assert","check":{"grounded":true,"prompt":"유물 조사","snapshot.at.2":{"near":1.23,"tolerance":0.1}}},
+  {"op":"step","frames":1,"use":true},
+  {"op":"assert","check":{"snapshot.state.finds":1,"snapshot.hidden.relic":true}}
+]

@@ -1,0 +1,1988 @@
+{
+  "format": 1,
+  "title": "FOUNDRY  /  Material lab",
+  "assets": {},
+  "materials": {
+    "slate": {
+      "color": "#333d47",
+      "style": "stone",
+      "scale": 0.7
+    },
+    "steel": {
+      "color": "#63757d",
+      "metal": 0.7,
+      "roughness": 0.33
+    },
+    "black": {
+      "color": "#13232e",
+      "metal": 0.57,
+      "roughness": 0.32
+    },
+    "ivory": {
+      "color": "#f0dfbe",
+      "metal": 0.18,
+      "roughness": 0.32
+    },
+    "orange": {
+      "color": "#ff5721",
+      "metal": 0.38,
+      "roughness": 0.29
+    },
+    "teal": {
+      "color": "#0a9c99",
+      "metal": 0.45,
+      "roughness": 0.24
+    },
+    "light": {
+      "color": "#85eaff",
+      "glow": 3.6
+    },
+    "signal": {
+      "color": "#ff871c",
+      "glow": 2.3
+    },
+    "chalk": {
+      "color": "#748991",
+      "glow": 0.12
+    }
+  },
+  "entities": {
+    "floor": {
+      "kind": "box",
+      "at": [0, -0.5, 0],
+      "size": [36, 1, 40],
+      "mat": "slate",
+      "body": "static"
+    },
+    "tile_x0": {
+      "kind": "box",
+      "at": [-16, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z0": {
+      "kind": "box",
+      "at": [0, 0.002, -16],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x1": {
+      "kind": "box",
+      "at": [-15, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z1": {
+      "kind": "box",
+      "at": [0, 0.002, -15],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x2": {
+      "kind": "box",
+      "at": [-14, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z2": {
+      "kind": "box",
+      "at": [0, 0.002, -14],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x3": {
+      "kind": "box",
+      "at": [-13, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z3": {
+      "kind": "box",
+      "at": [0, 0.002, -13],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x4": {
+      "kind": "box",
+      "at": [-12, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z4": {
+      "kind": "box",
+      "at": [0, 0.002, -12],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x5": {
+      "kind": "box",
+      "at": [-11, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z5": {
+      "kind": "box",
+      "at": [0, 0.002, -11],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x6": {
+      "kind": "box",
+      "at": [-10, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z6": {
+      "kind": "box",
+      "at": [0, 0.002, -10],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x7": {
+      "kind": "box",
+      "at": [-9, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z7": {
+      "kind": "box",
+      "at": [0, 0.002, -9],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x8": {
+      "kind": "box",
+      "at": [-8, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z8": {
+      "kind": "box",
+      "at": [0, 0.002, -8],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x9": {
+      "kind": "box",
+      "at": [-7, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z9": {
+      "kind": "box",
+      "at": [0, 0.002, -7],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x10": {
+      "kind": "box",
+      "at": [-6, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z10": {
+      "kind": "box",
+      "at": [0, 0.002, -6],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x11": {
+      "kind": "box",
+      "at": [-5, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z11": {
+      "kind": "box",
+      "at": [0, 0.002, -5],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x12": {
+      "kind": "box",
+      "at": [-4, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z12": {
+      "kind": "box",
+      "at": [0, 0.002, -4],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x13": {
+      "kind": "box",
+      "at": [-3, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z13": {
+      "kind": "box",
+      "at": [0, 0.002, -3],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x14": {
+      "kind": "box",
+      "at": [-2, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z14": {
+      "kind": "box",
+      "at": [0, 0.002, -2],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x15": {
+      "kind": "box",
+      "at": [-1, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z15": {
+      "kind": "box",
+      "at": [0, 0.002, -1],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x16": {
+      "kind": "box",
+      "at": [0, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z16": {
+      "kind": "box",
+      "at": [0, 0.002, 0],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x17": {
+      "kind": "box",
+      "at": [1, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z17": {
+      "kind": "box",
+      "at": [0, 0.002, 1],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x18": {
+      "kind": "box",
+      "at": [2, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z18": {
+      "kind": "box",
+      "at": [0, 0.002, 2],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x19": {
+      "kind": "box",
+      "at": [3, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z19": {
+      "kind": "box",
+      "at": [0, 0.002, 3],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x20": {
+      "kind": "box",
+      "at": [4, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z20": {
+      "kind": "box",
+      "at": [0, 0.002, 4],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x21": {
+      "kind": "box",
+      "at": [5, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z21": {
+      "kind": "box",
+      "at": [0, 0.002, 5],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x22": {
+      "kind": "box",
+      "at": [6, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z22": {
+      "kind": "box",
+      "at": [0, 0.002, 6],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x23": {
+      "kind": "box",
+      "at": [7, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z23": {
+      "kind": "box",
+      "at": [0, 0.002, 7],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x24": {
+      "kind": "box",
+      "at": [8, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z24": {
+      "kind": "box",
+      "at": [0, 0.002, 8],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x25": {
+      "kind": "box",
+      "at": [9, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z25": {
+      "kind": "box",
+      "at": [0, 0.002, 9],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x26": {
+      "kind": "box",
+      "at": [10, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z26": {
+      "kind": "box",
+      "at": [0, 0.002, 10],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x27": {
+      "kind": "box",
+      "at": [11, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z27": {
+      "kind": "box",
+      "at": [0, 0.002, 11],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x28": {
+      "kind": "box",
+      "at": [12, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z28": {
+      "kind": "box",
+      "at": [0, 0.002, 12],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x29": {
+      "kind": "box",
+      "at": [13, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z29": {
+      "kind": "box",
+      "at": [0, 0.002, 13],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x30": {
+      "kind": "box",
+      "at": [14, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z30": {
+      "kind": "box",
+      "at": [0, 0.002, 14],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x31": {
+      "kind": "box",
+      "at": [15, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z31": {
+      "kind": "box",
+      "at": [0, 0.002, 15],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_x32": {
+      "kind": "box",
+      "at": [16, 0.002, 0],
+      "size": [0.017, 0.002, 32],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "tile_z32": {
+      "kind": "box",
+      "at": [0, 0.002, 16],
+      "size": [32, 0.002, 0.017],
+      "mat": "chalk",
+      "body": "none"
+    },
+    "edge0": {
+      "kind": "box",
+      "at": [-6.3, 0.23, 0],
+      "size": [0.31, 0.46, 11.7],
+      "mat": "steel",
+      "body": "static"
+    },
+    "rail0": {
+      "kind": "box",
+      "at": [-6.3, 0.485, 0],
+      "size": [0.07, 0.055, 11.7],
+      "mat": "light",
+      "body": "none"
+    },
+    "fence0": {
+      "kind": "box",
+      "at": [0, 0.23, -5.8],
+      "size": [12.6, 0.46, 0.31],
+      "mat": "black",
+      "body": "static"
+    },
+    "line0": {
+      "kind": "box",
+      "at": [0, 0.48, -5.8],
+      "size": [12.5, 0.055, 0.05],
+      "mat": "signal",
+      "body": "none"
+    },
+    "pylon0_0": {
+      "kind": "box",
+      "at": [-7.8, 6, -5.0],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_0": {
+      "kind": "box",
+      "at": [-7.17, 6, -4.18],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_0_0": {
+      "kind": "box",
+      "at": [-7.8, 1.0, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_0_1": {
+      "kind": "box",
+      "at": [-7.8, 3.35, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_0_2": {
+      "kind": "box",
+      "at": [-7.8, 5.7, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_0_3": {
+      "kind": "box",
+      "at": [-7.8, 8.05, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_0_4": {
+      "kind": "box",
+      "at": [-7.8, 10.4, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon0_1": {
+      "kind": "box",
+      "at": [-9.4, 6, -6.8],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_1": {
+      "kind": "box",
+      "at": [-8.77, 6, -5.9799999999999995],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_1_0": {
+      "kind": "box",
+      "at": [-9.4, 1.0, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_1_1": {
+      "kind": "box",
+      "at": [-9.4, 3.35, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_1_2": {
+      "kind": "box",
+      "at": [-9.4, 5.7, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_1_3": {
+      "kind": "box",
+      "at": [-9.4, 8.05, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_1_4": {
+      "kind": "box",
+      "at": [-9.4, 10.4, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon0_2": {
+      "kind": "box",
+      "at": [-11.0, 6, -8.6],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_2": {
+      "kind": "box",
+      "at": [-10.37, 6, -7.779999999999999],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_2_0": {
+      "kind": "box",
+      "at": [-11.0, 1.0, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_2_1": {
+      "kind": "box",
+      "at": [-11.0, 3.35, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_2_2": {
+      "kind": "box",
+      "at": [-11.0, 5.7, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_2_3": {
+      "kind": "box",
+      "at": [-11.0, 8.05, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_2_4": {
+      "kind": "box",
+      "at": [-11.0, 10.4, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon0_3": {
+      "kind": "box",
+      "at": [-12.600000000000001, 6, -10.4],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_3": {
+      "kind": "box",
+      "at": [-11.97, 6, -9.58],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_3_0": {
+      "kind": "box",
+      "at": [-12.600000000000001, 1.0, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_3_1": {
+      "kind": "box",
+      "at": [-12.600000000000001, 3.35, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_3_2": {
+      "kind": "box",
+      "at": [-12.600000000000001, 5.7, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_3_3": {
+      "kind": "box",
+      "at": [-12.600000000000001, 8.05, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_3_4": {
+      "kind": "box",
+      "at": [-12.600000000000001, 10.4, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon0_4": {
+      "kind": "box",
+      "at": [-14.2, 6, -12.2],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_4": {
+      "kind": "box",
+      "at": [-13.569999999999999, 6, -11.379999999999999],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_4_0": {
+      "kind": "box",
+      "at": [-14.2, 1.0, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_4_1": {
+      "kind": "box",
+      "at": [-14.2, 3.35, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_4_2": {
+      "kind": "box",
+      "at": [-14.2, 5.7, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_4_3": {
+      "kind": "box",
+      "at": [-14.2, 8.05, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_4_4": {
+      "kind": "box",
+      "at": [-14.2, 10.4, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon0_5": {
+      "kind": "box",
+      "at": [-15.8, 6, -14.0],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip0_5": {
+      "kind": "box",
+      "at": [-15.17, 6, -13.18],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate0_5_0": {
+      "kind": "box",
+      "at": [-15.8, 1.0, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_5_1": {
+      "kind": "box",
+      "at": [-15.8, 3.35, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_5_2": {
+      "kind": "box",
+      "at": [-15.8, 5.7, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_5_3": {
+      "kind": "box",
+      "at": [-15.8, 8.05, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate0_5_4": {
+      "kind": "box",
+      "at": [-15.8, 10.4, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "guide0_0": {
+      "kind": "box",
+      "at": [-2.3, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_1": {
+      "kind": "box",
+      "at": [-2.7199999999999998, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_2": {
+      "kind": "box",
+      "at": [-3.1399999999999997, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_3": {
+      "kind": "box",
+      "at": [-3.5599999999999996, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_4": {
+      "kind": "box",
+      "at": [-3.9799999999999995, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_5": {
+      "kind": "box",
+      "at": [-4.4, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "guide0_6": {
+      "kind": "box",
+      "at": [-4.82, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, -35, 0]
+    },
+    "light0": {
+      "kind": "light",
+      "at": [-4, 4, 2],
+      "range": 8,
+      "energy": 5,
+      "color": "#52e3ff"
+    },
+    "edge1": {
+      "kind": "box",
+      "at": [6.3, 0.23, 0],
+      "size": [0.31, 0.46, 11.7],
+      "mat": "steel",
+      "body": "static"
+    },
+    "rail1": {
+      "kind": "box",
+      "at": [6.3, 0.485, 0],
+      "size": [0.07, 0.055, 11.7],
+      "mat": "light",
+      "body": "none"
+    },
+    "fence1": {
+      "kind": "box",
+      "at": [0, 0.23, 5.8],
+      "size": [12.6, 0.46, 0.31],
+      "mat": "black",
+      "body": "static"
+    },
+    "line1": {
+      "kind": "box",
+      "at": [0, 0.48, 5.8],
+      "size": [12.5, 0.055, 0.05],
+      "mat": "signal",
+      "body": "none"
+    },
+    "pylon1_0": {
+      "kind": "box",
+      "at": [7.8, 6, -5.0],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_0": {
+      "kind": "box",
+      "at": [7.17, 6, -4.18],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_0_0": {
+      "kind": "box",
+      "at": [7.8, 1.0, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_0_1": {
+      "kind": "box",
+      "at": [7.8, 3.35, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_0_2": {
+      "kind": "box",
+      "at": [7.8, 5.7, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_0_3": {
+      "kind": "box",
+      "at": [7.8, 8.05, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_0_4": {
+      "kind": "box",
+      "at": [7.8, 10.4, -4.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon1_1": {
+      "kind": "box",
+      "at": [9.4, 6, -6.8],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_1": {
+      "kind": "box",
+      "at": [8.77, 6, -5.9799999999999995],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_1_0": {
+      "kind": "box",
+      "at": [9.4, 1.0, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_1_1": {
+      "kind": "box",
+      "at": [9.4, 3.35, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_1_2": {
+      "kind": "box",
+      "at": [9.4, 5.7, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_1_3": {
+      "kind": "box",
+      "at": [9.4, 8.05, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_1_4": {
+      "kind": "box",
+      "at": [9.4, 10.4, -6.0],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon1_2": {
+      "kind": "box",
+      "at": [11.0, 6, -8.6],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_2": {
+      "kind": "box",
+      "at": [10.37, 6, -7.779999999999999],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_2_0": {
+      "kind": "box",
+      "at": [11.0, 1.0, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_2_1": {
+      "kind": "box",
+      "at": [11.0, 3.35, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_2_2": {
+      "kind": "box",
+      "at": [11.0, 5.7, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_2_3": {
+      "kind": "box",
+      "at": [11.0, 8.05, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_2_4": {
+      "kind": "box",
+      "at": [11.0, 10.4, -7.8],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon1_3": {
+      "kind": "box",
+      "at": [12.600000000000001, 6, -10.4],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_3": {
+      "kind": "box",
+      "at": [11.97, 6, -9.58],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_3_0": {
+      "kind": "box",
+      "at": [12.600000000000001, 1.0, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_3_1": {
+      "kind": "box",
+      "at": [12.600000000000001, 3.35, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_3_2": {
+      "kind": "box",
+      "at": [12.600000000000001, 5.7, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_3_3": {
+      "kind": "box",
+      "at": [12.600000000000001, 8.05, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_3_4": {
+      "kind": "box",
+      "at": [12.600000000000001, 10.4, -9.6],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon1_4": {
+      "kind": "box",
+      "at": [14.2, 6, -12.2],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_4": {
+      "kind": "box",
+      "at": [13.569999999999999, 6, -11.379999999999999],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_4_0": {
+      "kind": "box",
+      "at": [14.2, 1.0, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_4_1": {
+      "kind": "box",
+      "at": [14.2, 3.35, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_4_2": {
+      "kind": "box",
+      "at": [14.2, 5.7, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_4_3": {
+      "kind": "box",
+      "at": [14.2, 8.05, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_4_4": {
+      "kind": "box",
+      "at": [14.2, 10.4, -11.399999999999999],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "pylon1_5": {
+      "kind": "box",
+      "at": [15.8, 6, -14.0],
+      "size": [1.6, 12, 1.6],
+      "mat": "black",
+      "body": "static"
+    },
+    "strip1_5": {
+      "kind": "box",
+      "at": [15.17, 6, -13.18],
+      "size": [0.09, 11.8, 0.05],
+      "mat": "light",
+      "body": "none"
+    },
+    "plate1_5_0": {
+      "kind": "box",
+      "at": [15.8, 1.0, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_5_1": {
+      "kind": "box",
+      "at": [15.8, 3.35, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_5_2": {
+      "kind": "box",
+      "at": [15.8, 5.7, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_5_3": {
+      "kind": "box",
+      "at": [15.8, 8.05, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "plate1_5_4": {
+      "kind": "box",
+      "at": [15.8, 10.4, -13.2],
+      "size": [0.82, 2.1, 0.1],
+      "mat": "steel",
+      "body": "none"
+    },
+    "guide1_0": {
+      "kind": "box",
+      "at": [2.3, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_1": {
+      "kind": "box",
+      "at": [2.7199999999999998, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_2": {
+      "kind": "box",
+      "at": [3.1399999999999997, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_3": {
+      "kind": "box",
+      "at": [3.5599999999999996, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_4": {
+      "kind": "box",
+      "at": [3.9799999999999995, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_5": {
+      "kind": "box",
+      "at": [4.4, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "guide1_6": {
+      "kind": "box",
+      "at": [4.82, 0.01, 6.46],
+      "size": [0.22, 0.01, 0.68],
+      "mat": "orange",
+      "body": "none",
+      "rot": [0, 35, 0]
+    },
+    "light1": {
+      "kind": "light",
+      "at": [4, 4, 2],
+      "range": 8,
+      "energy": 5,
+      "color": "#ff8440"
+    },
+    "back": {
+      "kind": "box",
+      "at": [0, 5, -12],
+      "size": [34, 12, 1],
+      "mat": "slate",
+      "body": "static"
+    },
+    "baffle0": {
+      "kind": "box",
+      "at": [-12.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash0": {
+      "kind": "box",
+      "at": [-12.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle1": {
+      "kind": "box",
+      "at": [-11.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash1": {
+      "kind": "box",
+      "at": [-11.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle2": {
+      "kind": "box",
+      "at": [-9.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash2": {
+      "kind": "box",
+      "at": [-9.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle3": {
+      "kind": "box",
+      "at": [-8.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash3": {
+      "kind": "box",
+      "at": [-8.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle4": {
+      "kind": "box",
+      "at": [-6.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash4": {
+      "kind": "box",
+      "at": [-6.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle5": {
+      "kind": "box",
+      "at": [-5.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash5": {
+      "kind": "box",
+      "at": [-5.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle6": {
+      "kind": "box",
+      "at": [-3.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash6": {
+      "kind": "box",
+      "at": [-3.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle7": {
+      "kind": "box",
+      "at": [-2.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash7": {
+      "kind": "box",
+      "at": [-2.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle8": {
+      "kind": "box",
+      "at": [-0.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash8": {
+      "kind": "box",
+      "at": [-0.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle9": {
+      "kind": "box",
+      "at": [0.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash9": {
+      "kind": "box",
+      "at": [0.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle10": {
+      "kind": "box",
+      "at": [2.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash10": {
+      "kind": "box",
+      "at": [2.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle11": {
+      "kind": "box",
+      "at": [3.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash11": {
+      "kind": "box",
+      "at": [3.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle12": {
+      "kind": "box",
+      "at": [5.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash12": {
+      "kind": "box",
+      "at": [5.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle13": {
+      "kind": "box",
+      "at": [6.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash13": {
+      "kind": "box",
+      "at": [6.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle14": {
+      "kind": "box",
+      "at": [8.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash14": {
+      "kind": "box",
+      "at": [8.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle15": {
+      "kind": "box",
+      "at": [9.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash15": {
+      "kind": "box",
+      "at": [9.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle16": {
+      "kind": "box",
+      "at": [11.25, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "steel",
+      "body": "none"
+    },
+    "dash16": {
+      "kind": "box",
+      "at": [11.25, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "baffle17": {
+      "kind": "box",
+      "at": [12.75, 5, -11.3],
+      "size": [1.39, 11, 0.45],
+      "mat": "black",
+      "body": "none"
+    },
+    "dash17": {
+      "kind": "box",
+      "at": [12.75, 1.4, -11.05],
+      "size": [1.33, 0.044, 0.04],
+      "mat": "light",
+      "body": "none"
+    },
+    "halo0": {
+      "kind": "ring",
+      "mat": "steel",
+      "at": [0, 4.7, -10.7],
+      "rot": [90, 0, 0],
+      "size": [6.7, 0.058, 6.7],
+      "sides": 96
+    },
+    "halo1": {
+      "kind": "ring",
+      "mat": "signal",
+      "at": [0, 4.7, -10.7],
+      "rot": [90, 0, 0],
+      "size": [6.3100000000000005, 0.058, 6.7],
+      "sides": 96
+    },
+    "halo2": {
+      "kind": "ring",
+      "mat": "steel",
+      "at": [0, 4.7, -10.7],
+      "rot": [90, 0, 0],
+      "size": [5.92, 0.058, 6.7],
+      "sides": 96
+    },
+    "halo3": {
+      "kind": "ring",
+      "mat": "signal",
+      "at": [0, 4.7, -10.7],
+      "rot": [90, 0, 0],
+      "size": [5.53, 0.058, 6.7],
+      "sides": 96
+    },
+    "block_0_0": {
+      "prefab": "block",
+      "at": [-3.96, 0.413, 0],
+      "mat": "ivory"
+    },
+    "block_0_1": {
+      "prefab": "block",
+      "at": [-3.96, 1.2409999999999999, 0],
+      "mat": "teal"
+    },
+    "block_0_2": {
+      "prefab": "block",
+      "at": [-3.96, 2.069, 0],
+      "mat": "orange"
+    },
+    "block_0_3": {
+      "prefab": "block",
+      "at": [-3.96, 2.897, 0],
+      "mat": "ivory"
+    },
+    "block_1_0": {
+      "prefab": "block",
+      "at": [-3.08, 0.413, 0],
+      "mat": "ivory"
+    },
+    "block_1_1": {
+      "prefab": "block",
+      "at": [-3.08, 1.2409999999999999, 0],
+      "mat": "teal"
+    },
+    "block_1_2": {
+      "prefab": "block",
+      "at": [-3.08, 2.069, 0],
+      "mat": "orange"
+    },
+    "block_1_3": {
+      "prefab": "block",
+      "at": [-3.08, 2.897, 0],
+      "mat": "ivory"
+    },
+    "block_2_0": {
+      "prefab": "block",
+      "at": [-2.2, 0.413, 0],
+      "mat": "teal"
+    },
+    "block_2_1": {
+      "prefab": "block",
+      "at": [-2.2, 1.2409999999999999, 0],
+      "mat": "orange"
+    },
+    "block_2_2": {
+      "prefab": "block",
+      "at": [-2.2, 2.069, 0],
+      "mat": "ivory"
+    },
+    "block_2_3": {
+      "prefab": "block",
+      "at": [-2.2, 2.897, 0],
+      "mat": "teal"
+    },
+    "block_3_0": {
+      "prefab": "block",
+      "at": [-1.32, 0.413, 0],
+      "mat": "teal"
+    },
+    "block_3_1": {
+      "prefab": "block",
+      "at": [-1.32, 1.2409999999999999, 0],
+      "mat": "orange"
+    },
+    "block_3_2": {
+      "prefab": "block",
+      "at": [-1.32, 2.069, 0],
+      "mat": "ivory"
+    },
+    "block_3_3": {
+      "prefab": "block",
+      "at": [-1.32, 2.897, 0],
+      "mat": "teal"
+    },
+    "block_4_0": {
+      "prefab": "block",
+      "at": [-0.44, 0.413, 0],
+      "mat": "orange"
+    },
+    "block_4_1": {
+      "prefab": "block",
+      "at": [-0.44, 1.2409999999999999, 0],
+      "mat": "ivory"
+    },
+    "block_4_2": {
+      "prefab": "block",
+      "at": [-0.44, 2.069, 0],
+      "mat": "teal"
+    },
+    "block_4_3": {
+      "prefab": "block",
+      "at": [-0.44, 2.897, 0],
+      "mat": "orange"
+    },
+    "block_5_0": {
+      "prefab": "block",
+      "at": [0.44, 0.413, 0],
+      "mat": "orange"
+    },
+    "block_5_1": {
+      "prefab": "block",
+      "at": [0.44, 1.2409999999999999, 0],
+      "mat": "ivory"
+    },
+    "block_5_2": {
+      "prefab": "block",
+      "at": [0.44, 2.069, 0],
+      "mat": "teal"
+    },
+    "block_5_3": {
+      "prefab": "block",
+      "at": [0.44, 2.897, 0],
+      "mat": "orange"
+    },
+    "block_6_0": {
+      "prefab": "block",
+      "at": [1.32, 0.413, 0],
+      "mat": "ivory"
+    },
+    "block_6_1": {
+      "prefab": "block",
+      "at": [1.32, 1.2409999999999999, 0],
+      "mat": "teal"
+    },
+    "block_6_2": {
+      "prefab": "block",
+      "at": [1.32, 2.069, 0],
+      "mat": "orange"
+    },
+    "block_6_3": {
+      "prefab": "block",
+      "at": [1.32, 2.897, 0],
+      "mat": "ivory"
+    },
+    "block_7_0": {
+      "prefab": "block",
+      "at": [2.2, 0.413, 0],
+      "mat": "ivory"
+    },
+    "block_7_1": {
+      "prefab": "block",
+      "at": [2.2, 1.2409999999999999, 0],
+      "mat": "teal"
+    },
+    "block_7_2": {
+      "prefab": "block",
+      "at": [2.2, 2.069, 0],
+      "mat": "orange"
+    },
+    "block_7_3": {
+      "prefab": "block",
+      "at": [2.2, 2.897, 0],
+      "mat": "ivory"
+    },
+    "block_8_0": {
+      "prefab": "block",
+      "at": [3.08, 0.413, 0],
+      "mat": "teal"
+    },
+    "block_8_1": {
+      "prefab": "block",
+      "at": [3.08, 1.2409999999999999, 0],
+      "mat": "orange"
+    },
+    "block_8_2": {
+      "prefab": "block",
+      "at": [3.08, 2.069, 0],
+      "mat": "ivory"
+    },
+    "block_8_3": {
+      "prefab": "block",
+      "at": [3.08, 2.897, 0],
+      "mat": "teal"
+    },
+    "block_9_0": {
+      "prefab": "block",
+      "at": [3.96, 0.413, 0],
+      "mat": "teal"
+    },
+    "block_9_1": {
+      "prefab": "block",
+      "at": [3.96, 1.2409999999999999, 0],
+      "mat": "orange"
+    },
+    "block_9_2": {
+      "prefab": "block",
+      "at": [3.96, 2.069, 0],
+      "mat": "ivory"
+    },
+    "block_9_3": {
+      "prefab": "block",
+      "at": [3.96, 2.897, 0],
+      "mat": "teal"
+    },
+    "tray": {
+      "kind": "box",
+      "at": [0, 5.76, 0],
+      "size": [10.3, 0.17, 1.65],
+      "mat": "steel",
+      "body": "static"
+    },
+    "orb0": {
+      "prefab": "ball",
+      "at": [-4.14, 6.5, -0.2],
+      "mat": "ivory"
+    },
+    "hook0": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [-4.14, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb1": {
+      "prefab": "ball",
+      "at": [-2.76, 6.5, 0.18],
+      "mat": "orange"
+    },
+    "hook1": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [-2.76, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb2": {
+      "prefab": "ball",
+      "at": [-1.38, 6.5, -0.2],
+      "mat": "ivory"
+    },
+    "hook2": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [-1.38, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb3": {
+      "prefab": "ball",
+      "at": [0.0, 6.5, 0.18],
+      "mat": "orange"
+    },
+    "hook3": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [0.0, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb4": {
+      "prefab": "ball",
+      "at": [1.38, 6.5, -0.2],
+      "mat": "ivory"
+    },
+    "hook4": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [1.38, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb5": {
+      "prefab": "ball",
+      "at": [2.76, 6.5, 0.18],
+      "mat": "orange"
+    },
+    "hook5": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [2.76, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    },
+    "orb6": {
+      "prefab": "ball",
+      "at": [4.14, 6.5, -0.2],
+      "mat": "ivory"
+    },
+    "hook6": {
+      "kind": "ring",
+      "mat": "light",
+      "at": [4.14, 7.35, 0],
+      "size": [1.02, 0.038, 1.02],
+      "sides": 48
+    }
+  },
+  "world": {
+    "spawn": [0, 0.05, 12.2],
+    "eye": 2.7,
+    "look": [3, 0],
+    "fov": 51,
+    "gravity": 14,
+    "substeps": 4,
+    "iterations": 14,
+    "sun": [-0.6, 0.81, 0.47],
+    "energy": 2.65,
+    "ambient": "#b5cfed",
+    "fill": 0.58,
+    "zenith": "#1d3547",
+    "horizon": "#7da6b2",
+    "mist": "#587288",
+    "fog": 0.007,
+    "clouds": 0.3,
+    "contrast": 1.12
+  },
+  "hud": {
+    "chapter": "F O U N D R Y     /     0 2",
+    "objective": "F 키로 지지대를 해제하세요",
+    "reticle": false,
+    "compass": false,
+    "location": "강체 47개    /    중력 실험",
+    "help": "F   낙하       R   초기화       P   일시 정지       F1   화면 표시"
+  },
+  "prefabs": {
+    "block": {
+      "kind": "box",
+      "size": [0.82, 0.82, 0.82],
+      "mass": 1,
+      "body": "rigid",
+      "friction": 0.69,
+      "restitution": 0.04,
+      "drag": 0.11
+    },
+    "ball": {
+      "kind": "ball",
+      "size": [1.22, 1.22, 1.22],
+      "sides": 40,
+      "body": "rigid",
+      "mass": 8,
+      "restitution": 0.31,
+      "friction": 0.46
+    }
+  },
+  "cells": {},
+  "state": {
+    "released": false,
+    "impact": false,
+    "elapsed": false
+  },
+  "bindings": {
+    "F": "release"
+  },
+  "rules": {
+    "release": {
+      "on": "release",
+      "once": true,
+      "actions": [
+        {
+          "op": "disable",
+          "id": "tray"
+        },
+        {
+          "op": "set",
+          "key": "released",
+          "value": true
+        },
+        {
+          "op": "objective",
+          "text": "낙하 실험 진행 중"
+        },
+        {
+          "op": "after",
+          "event": "elapsed",
+          "frames": 240
+        }
+      ]
+    },
+    "impact": {
+      "on": "contact",
+      "target": "orb3",
+      "when": {
+        "released": true
+      },
+      "once": true,
+      "actions": [
+        {
+          "op": "set",
+          "key": "impact",
+          "value": true
+        },
+        {
+          "op": "message",
+          "text": "중앙 구체 접촉 감지",
+          "seconds": 1.5
+        }
+      ]
+    },
+    "elapsed": {
+      "on": "elapsed",
+      "actions": [
+        {
+          "op": "set",
+          "key": "elapsed",
+          "value": true
+        },
+        {
+          "op": "objective",
+          "text": "R 키로 다시 실험하세요"
+        }
+      ]
+    }
+  }
+}

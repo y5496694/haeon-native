@@ -1,0 +1,81 @@
+[
+  {
+    "op": "step",
+    "frames": 20
+  },
+  {
+    "op": "step",
+    "frames": 20,
+    "move": [-1, 0]
+  },
+  {
+    "op": "step",
+    "frames": 98,
+    "move": [0, 1]
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.light": 1,
+      "grounded": true
+    }
+  },
+  {
+    "op": "step",
+    "frames": 87,
+    "move": [0, 1]
+  },
+  {
+    "op": "step",
+    "frames": 27,
+    "move": [1, 0]
+  },
+  {
+    "op": "step",
+    "frames": 28,
+    "move": [0.93, 1]
+  },
+  {
+    "op": "step",
+    "frames": 9,
+    "move": [0, 1]
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.light": 2
+    }
+  },
+  {
+    "op": "step",
+    "frames": 47,
+    "move": [-1, 0]
+  },
+  {
+    "op": "step",
+    "frames": 104,
+    "move": [0, 1]
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.light": 3
+    }
+  },
+  {
+    "op": "step",
+    "frames": 18,
+    "move": [1, 0]
+  },
+  {
+    "op": "step",
+    "frames": 129,
+    "move": [0, 1]
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.won": true
+    }
+  }
+]

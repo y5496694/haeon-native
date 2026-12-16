@@ -1,0 +1,310 @@
+// Haeon forward renderer. Right-handed world, +Y up, view depth increases forward.
+struct Light { float4 positionRange; float4 radianceCos; float4 axis; };
+cbuffer Frame : register(b0) {
+    float4 eyeTime;
+    float4 rightTan;
+    float4 upTan;
+    float4 forwardFar;
+    float4 sunPower;
+    float4 sunlightCloud;
+    float4 ambientFill;
+    float4 horizonFog;
+    float4 zenithScatter;
+    float4 mistVolume;
+    float4 grade;             // exposure, contrast, saturation, bloom
+    float4 display;           // inverse dimensions, light count, quality
+    float4 shadowX;
+    float4 shadowY;
+    float4 cascade[2];        // snapped center and inverse half extent
+    Light lights[16];
+};
+cbuffer Surface : register(b1) {
+    float4 baseRough;
+    float4 params;            // metallic, emission, style, uv scale
+    float4 shallowAccent;
+    float4 flags;             // albedo, normal, ORM, alpha
+};
+cbuffer ShadowPass : register(b2) { uint cascadeIndex; float3 padding; };
+Texture2D<float> shadows : register(t0);
+Texture2D<float4> albedo : register(t1);
+Texture2D<float4> normals : register(t2);
+Texture2D<float4> orm : register(t3);
+Texture2D<float4> scene : register(t4);
+Texture2D<float4> bloom : register(t5);
+Texture2D<float> depthMap : register(t6);
+Texture2D<float4> overlay : register(t7);
+SamplerState wrapTex : register(s0);
+SamplerState clampTex : register(s1);
+SamplerComparisonState depthCompare : register(s2);
+
+static const float PI=3.14159265;
+static const float Near=.055;
+float hash(float2 p) {
+    float3 q=frac(p.xyx*float3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.x+q.y)*q.z);
+}
+float noise(float2 p) {
+    float2 cell=floor(p), s=frac(p);
+    s=s*s*(3-2*s);
+    float2 a=float2(hash(cell),hash(cell+float2(1,0)));
+    float2 b=float2(hash(cell+float2(0,1)),hash(cell+1));
+    float2 values=lerp(a,b,s.y);
+    return lerp(values.x,values.y,s.x);
+}
+float fbm(float2 p) {
+    float a=.51, value=0;
+    [unroll] for(int k=0;k<5;k++){
+        value+=a*noise(p);
+        p=float2(p.x*1.64+p.y*1.23,p.y*1.64-p.x*1.23)+float2(12,4);
+        a*=.5;
+    }
+    return value;
+}
+struct Attribute {
+    float3 p:POSITION; float3 n:NORMAL; float2 uv:TEXCOORD;
+    float4 tx:INSTANCE0; float4 ty:INSTANCE1; float4 tz:INSTANCE2;
+};
+struct RasterData {
+    float4 screen:SV_Position;
+    float3 world:POSITION;
+    float3 normal:NORMAL;
+    float2 uv:TEXCOORD;
+};
+float3 vertexPosition(Attribute a) {
+    float3 p=a.tx.xyz*a.p.x+a.ty.xyz*a.p.y+a.tz.xyz*a.p.z+float3(a.tx.w,a.ty.w,a.tz.w);
+    if(params.z==2) p.x+=sin(dot(p.xz,float2(.84,.61))+eyeTime.w*1.6)*.14*a.uv.y*shallowAccent.w;
+    if(params.z==3) p.y+=shallowAccent.w*(sin(dot(p.xz,float2(.59,.7))+eyeTime.w)+.42*sin(p.z*1.18-eyeTime.w*.8));
+    return p;
+}
+float3 lightProjection(float3 p,uint i){
+    float3 delta=p-cascade[i].xyz;
+    return float3(dot(delta,shadowX.xyz)*cascade[i].w,dot(delta,shadowY.xyz)*cascade[i].w,.5-dot(delta,sunPower.xyz)/420);
+}
+float4 ShadowVS(Attribute input):SV_Position {
+    return float4(lightProjection(vertexPosition(input),cascadeIndex),1);
+}
+RasterData MainVS(Attribute a) {
+    RasterData o;
+    o.world=vertexPosition(a);
+    float3 delta=o.world-eyeTime.xyz;
+    float z=dot(delta,forwardFar.xyz);
+    o.screen=float4(dot(delta,rightTan.xyz)/rightTan.w,dot(delta,upTan.xyz)/upTan.w,
+                    (z-Near)*forwardFar.w/(forwardFar.w-Near),z);
+    float3 n=cross(a.ty.xyz,a.tz.xyz)*a.n.x+cross(a.tz.xyz,a.tx.xyz)*a.n.y+cross(a.tx.xyz,a.ty.xyz)*a.n.z;
+    o.normal=normalize(n);
+    o.uv=a.uv;
+    return o;
+}
+struct Quad {float4 p:SV_Position;float2 uv:TEXCOORD;};
+Quad ScreenVS(uint id:SV_VertexID){
+    Quad q;
+    q.uv=float2((id<<1)&2,id&2);
+    q.p=float4(q.uv*float2(2,-2)+float2(-1,1),0,1);
+    return q;
+}
+float3 viewRay(float2 uv) {
+    float2 p=(uv*2-1)*float2(rightTan.w,-upTan.w);
+    return normalize(forwardFar.xyz+rightTan.xyz*p.x+upTan.xyz*p.y);
+}
+float3 sky(float3 d, bool clouds) {
+    float h=max(d.y,0);
+    float light=saturate(dot(d,sunPower.xyz));
+    float gap=max(.000001,2-2*light);
+    float3 sun=sunlightCloud.rgb;
+    float3 c=lerp(horizonFog.rgb,zenithScatter.rgb,pow(saturate(h*1.34),.52));
+    c=lerp(c,float3(.22,.42,.58),.62*(1-light)*exp(-h*6));
+    c+=sun*(.22*pow(light,4)+.51*pow(light,36));
+    if(clouds && h>.002 && sunlightCloud.w>0){
+        float2 p=d.xz*float2(1.45,3.05)/(h+.055);
+        float f=fbm(p+eyeTime.w*.003);
+        float alpha=smoothstep(.92-sunlightCloud.w*.91,1.08-sunlightCloud.w*.79,f)*smoothstep(.012,.13,h);
+        float3 lit=lerp(float3(.57,.68,.87),float3(1.7,.96,.56),light*light);
+        float3 dark=lerp(float3(.14,.19,.32),float3(.58,.26,.12),light*light);
+        c=lerp(c,lerp(lit,dark,smoothstep(.43,.8,f)),alpha*.88);
+    }
+    c+=sun*(.0022/(gap+.0016)+9*(1-smoothstep(.00105,.00121,gap)));
+    return c;
+}
+float4 SkyPS(Quad q):SV_Target { return float4(sky(viewRay(q.uv),true),1); }
+
+float shadowPCF(float3 position,float3 normal){
+    if(shadowX.w==0)return 1;
+    float3 projected=lightProjection(position+normal*.025,0);
+    uint index=0;
+    if(max(abs(projected.x),abs(projected.y))>.975){
+        index=1;
+        projected=lightProjection(position+normal*.065,1);
+    }
+    if(max(abs(projected.x),abs(projected.y))>.993||projected.z<0||projected.z>1)return 1;
+    float2 uv=projected.xy*float2(.25,-.5)+float2(.25+.5*index,.5);
+    float bias=(.000055+.00016*(1-saturate(dot(normal,sunPower.xyz))))*(1+index);
+    float2 pitch=shadowX.w*float2(.5,1);
+    if(display.w<1.5){
+        float2 halfTexel=pitch*.58;
+        float2 skew=halfTexel*float2(-1,1);
+        float z=projected.z-bias;
+        return .25*(shadows.SampleCmpLevelZero(depthCompare,uv+halfTexel,z)
+                   +shadows.SampleCmpLevelZero(depthCompare,uv-halfTexel,z)
+                   +shadows.SampleCmpLevelZero(depthCompare,uv+skew,z)
+                   +shadows.SampleCmpLevelZero(depthCompare,uv-skew,z));
+    }
+    float s=0;
+    [unroll] for(int y=-1;y<=1;y++)
+        [unroll] for(int x=-1;x<=1;x++)
+            s+=shadows.SampleCmpLevelZero(depthCompare,uv+float2(x,y)*pitch,projected.z-bias);
+    return s/9;
+}
+float3 directBRDF(float3 n,float3 v,float3 l,float3 base,float rough,float metallic){
+    float3 h=normalize(v+l);
+    float nl=saturate(dot(n,l)),nv=max(.001,saturate(dot(n,v)));
+    float nh=saturate(dot(n,h)),vh=saturate(dot(v,h));
+    float a=rough*rough;
+    float k=(rough+1)*(rough+1)/8;
+    float f=nh*nh*(a*a-1)+1;
+    float D=a*a/(PI*f*f+.000001);
+    float G=.25/(lerp(nl,1,k)*lerp(nv,1,k));
+    float3 fresnel=lerp(.04,base,metallic);
+    fresnel+=(1-fresnel)*pow(1-vh,5);
+    return ((1-fresnel)*(1-metallic)*base/PI+D*G*fresnel)*nl;
+}
+float water(float2 p) {
+    float t=eyeTime.w*.32;
+    return .51*noise(p*float2(.57,1.3)+t)+.29*noise(p*float2(2,4.5)-t)+.14*noise(p*float2(4,10)+t)+.06*noise(p*float2(9,24)-t);
+}
+float3 fog(float3 c,float3 view,float distance){
+    float l=saturate(dot(-view,sunPower.xyz));
+    float density=horizonFog.w+mistVolume.w*step(1.5,display.w);
+    float3 haze=mistVolume.rgb*.9+sunlightCloud.rgb*(pow(l,6)*.38+pow(l,32)*zenithScatter.w*6);
+    return lerp(c,haze,1-exp(-distance*density));
+}
+float4 MainPS(RasterData i):SV_Target{
+    float3 pos=i.world,delta=eyeTime.xyz-pos;
+    float dist=length(delta);
+    float3 v=delta/max(.0001,dist),n=normalize(i.normal);
+    if(dot(n,v)<0)n=-n;
+    float2 uv=i.uv*params.w;
+    float3 base=baseRough.rgb;
+    float rough=baseRough.w,metal=params.x,ao=1;
+    float4 tex=albedo.Sample(wrapTex,uv);
+    if(flags.x>0)base*=pow(max(tex.rgb,0),2.2);
+    clip(flags.w*lerp(1,tex.a,flags.x)-hash(floor(i.screen.xy))*.9999);
+    if(flags.z>0){
+        float3 channels=orm.Sample(wrapTex,uv).rgb;
+        ao=channels.r;rough*=channels.g;metal*=channels.b;
+    }
+    float3 dx=ddx(pos),dy=ddy(pos);
+    float2 du=ddx(uv),dv=ddy(uv);
+    if(flags.y>0){
+        float3 t=dx*dv.y-dy*du.y;
+        float3 b=dy*du.x-dx*dv.x;
+        float s=sign(du.x*dv.y-du.y*dv.x);
+        float3 nt=normals.Sample(wrapTex,uv).xyz*2-1;
+        if(dot(t,t)>.0000000001 && dot(b,b)>.0000000001)n=normalize(n*nt.z+s*(normalize(t)*nt.x+normalize(b)*nt.y));
+    }
+    if(params.z==1){
+        float3 facing=abs(n);
+        float2 p=(facing.y>max(facing.x,facing.z)?pos.xz:facing.x>facing.z?pos.zy:pos.xy)*params.w;
+        p=float2(.86*p.x+.52*p.y,.86*p.y-.52*p.x);
+        float l=noise(p*.52);
+        float g=noise(p*3.3+l);
+        float d=noise(p*22.1);
+        float m=noise(p*82);
+        float gray=l*.35+g*.28+d*.23+m*.14;
+        base*=.49+gray*.94;
+        base*=lerp(.63,1,smoothstep(.22,.38,gray));
+        base=lerp(base,float3(.12,.19,.042)*(.57+d),shallowAccent.w*smoothstep(.46,.69,l*.57+g*.27+d*.16+n.y*.12));
+        float height=(g*.019+d*.004+m*.0013)/params.w;
+        float3 ax=cross(dy,n),ay=cross(n,dx);
+        float det=dot(dx,ax);
+        n=normalize(n-sign(det)*(ddx(height)*ax+ddy(height)*ay)/max(abs(det),.0000002));
+    }
+    if(params.z==2)base*=lerp(.42,1.26,i.uv.y)*(.86+.24*sin(pos.z*2+pos.x*5));
+    if(params.z==3){
+        float2 p=pos.xz;
+        float w=water(p);
+        float2 gradient=(w-float2(water(p+float2(.06,0)),water(p+float2(0,.06))))*float2(1.56,2.25);
+        n=normalize(float3(gradient.x,1,gradient.y));
+        float3 r=reflect(-v,n);
+        float fres=pow(1-saturate(dot(v,n)),4);
+        float shadow=shadowPCF(pos, float3(0,1,0));
+        float3 surface=lerp(base,shallowAccent.rgb,smoothstep(.22,.76,w));
+        float spec=saturate(dot(r,sunPower.xyz));
+        surface=lerp(surface,min(sky(r,false),1.5),fres*.53+.055)*(.68+.32*shadow);
+        surface+=sunlightCloud.rgb*(pow(spec,510)*6+.41*pow(spec,36))*shadow;
+        return float4(fog(surface,v,dist),1);
+    }
+    rough=clamp(rough,.09,1);
+    float shadow=shadowPCF(pos,n);
+    float hemi=.48+.52*saturate(n.y*.5+.5);
+    float3 color=base*ambientFill.rgb*ambientFill.w*hemi*ao*(1-.62*metal);
+    color+=directBRDF(n,v,sunPower.xyz,base,rough,metal)*sunlightCloud.rgb*sunPower.w*shadow*2.52;
+    float3 r=reflect(-v,n);
+    color+=lerp(.04,base,metal)*lerp(.4,.045,rough)*lerp(horizonFog.rgb,zenithScatter.rgb,saturate(r.y))*ao;
+    if(params.z==2)color+=base*.46*saturate(dot(-n,sunPower.xyz));
+    [loop] for(int j=0;j<(int)display.z;j++){
+        Light lt=lights[j];
+        float3 dir=lt.positionRange.xyz-pos;
+        float len=max(.001,length(dir));dir/=len;
+        float falloff=saturate(1-len/lt.positionRange.w);
+        float cone=lt.radianceCos.w< -1?1:smoothstep(lt.radianceCos.w,min(1,lt.radianceCos.w+.08),dot(-dir,lt.axis.xyz));
+        color+=directBRDF(n,v,dir,base,rough,metal)*lt.radianceCos.rgb*falloff*falloff*cone*6;
+    }
+    if(params.z==4)color=base;
+    color+=params.y*base;
+    return float4(fog(color,v,dist),1);
+}
+float4 BloomPS(Quad i):SV_Target{
+    float3 total=0;
+    [unroll] for(int y=-2;y<=2;y++)
+        [unroll] for(int x=-2;x<=2;x++){
+            float3 s=scene.SampleLevel(clampTex,i.uv+float2(x,y)*display.xy*2.1,0).rgb;
+            total+=max(0,min(s,8)-.83);
+        }
+    return float4(total/25,1);
+}
+float depthAt(float2 uv) {
+    float z=depthMap.SampleLevel(clampTex,uv,0);
+    return Near*forwardFar.w/(forwardFar.w-z*(forwardFar.w-Near));
+}
+float occlusion(float2 uv){
+    float z=depthAt(uv);
+    if(z>85)return 1;
+    float radius=clamp(88/z,2,30);
+    float sum=0;
+    [unroll] for(int j=0;j<6;j++){
+        float angle=j*PI/6;
+        float2 offset=float2(cos(angle),sin(angle))*display.xy*radius*(.52+(j%2)*.48);
+        float a=z-depthAt(uv+offset),b=z-depthAt(uv-offset);
+        float v=max(a,b);
+        sum+=saturate((a+b-.008*z)*4)*saturate(1-v*.55);
+    }
+    return 1-sum*.075;
+}
+float luminance(float3 c){return dot(c,float3(.21,.715,.075));}
+float4 ResolvePS(Quad i):SV_Target {
+    float2 uv=i.uv;
+    float3 c=scene.SampleLevel(clampTex,uv,0).rgb;
+    if(display.w>0){
+        float2 px=display.xy;
+        float3 a=scene.SampleLevel(clampTex,uv+float2(px.x,0),0).rgb;
+        float3 b=scene.SampleLevel(clampTex,uv-float2(px.x,0),0).rgb;
+        float3 d=scene.SampleLevel(clampTex,uv+float2(0,px.y),0).rgb;
+        float3 e=scene.SampleLevel(clampTex,uv-float2(0,px.y),0).rgb;
+        float edge=abs(luminance(a-b))+abs(luminance(d-e));
+        c=lerp(c,(a+b+d+e)*.25,.31*smoothstep(.07,.42,edge));
+        if(display.w>1)c*=occlusion(uv);
+        float3 glow=0;
+        [unroll] for(int y=-2;y<=2;y++)
+            [unroll] for(int x=-2;x<=2;x++)
+                glow+=bloom.SampleLevel(clampTex,uv+float2(x,y)*px*5.5,0).rgb;
+        c+=glow*(grade.w/21);
+    }
+    c*=grade.x*(1-.36*dot(uv-.5,uv-.5));
+    c=saturate((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14));
+    c=pow(c,1/2.2);
+    c=(c-.5)*grade.y+.5;
+    c=lerp(luminance(c),c,grade.z);
+    float4 hud=overlay.SampleLevel(clampTex,uv,0);
+    return float4(saturate(c)*(1-hud.a)+hud.rgb,1);
+}

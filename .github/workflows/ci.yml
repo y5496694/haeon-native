@@ -1,0 +1,26 @@
+name: Native build and replay checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build C++ and HLSL, then run CTest
+        run: .\haeon.cmd rebuild
+      - name: Check the agent interface and WARP output
+        run: .\haeon.cmd test
+      - name: Build and verify a standalone game
+        shell: pwsh
+        run: |
+          .\haeon.cmd build examples/Vesper --out build/Vesper
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd verify build/Vesper

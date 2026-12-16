@@ -1,0 +1,41 @@
+[
+  {
+    "op": "step",
+    "frames": 45
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.released": false,
+      "physics.dynamic": 47
+    }
+  },
+  {
+    "op": "step",
+    "buttons": [
+      "F"
+    ],
+    "frames": 55
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.impact": true,
+      "snapshot.hidden.tray": true
+    }
+  },
+  {
+    "op": "step",
+    "frames": 205
+  },
+  {
+    "op": "assert",
+    "check": {
+      "snapshot.state.elapsed": true
+    }
+  },
+  {
+    "op": "inspect",
+    "id": "orb3"
+  }
+]

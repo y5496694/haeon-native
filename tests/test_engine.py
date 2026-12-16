@@ -1,0 +1,317 @@
+"""End-to-end tests against the bundled runtime. Uses only the standard library."""
+
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOME = Path(__file__).resolve().parents[1]
+CLI = [sys.executable, "-B", str(HOME / "cli/haeon.py")]
+
+
+def triangle(path):
+    """Embedded triangle + one second translation animation, glTF 2.0."""
+    payload = struct.pack("<17f", 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+    doc = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(payload)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": a, "byteLength": b} for a, b in [(0, 36), (36, 8), (44, 24)]
+        ],
+        "accessors": [
+            dict(bufferView=0, componentType=5126, count=3, type="VEC3", min=[0, 0, 0], max=[1, 1, 0]),
+            dict(bufferView=1, componentType=5126, count=2, type="SCALAR", min=[0], max=[1]),
+            dict(bufferView=2, componentType=5126, count=2, type="VEC3"),
+        ],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "animations": [
+            {
+                "name": "Rise",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}],
+                "samplers": [{"input": 1, "output": 2}],
+            }
+        ],
+        "nodes": [{"mesh": 0, "name": "TestMesh"}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0,
+    }
+    meta = json.dumps(doc).encode()
+    meta += b" " * (-len(meta) % 4)
+    path.write_bytes(
+        struct.pack("<4sIII4s", b"glTF", 2, 28 + len(meta) + len(payload), len(meta), b"JSON")
+        + meta
+        + struct.pack("<I4s", len(payload), b"BIN\0")
+        + payload
+    )
+
+
+class Engine(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(os.environ.get("HAEON_TEST_DIR", HOME / "_tests"))
+        scratch.mkdir(exist_ok=True, parents=True)
+        td = tempfile.TemporaryDirectory(dir=scratch, ignore_cleanup_errors=True)
+        self.addCleanup(td.cleanup)
+        self.base = Path(td.name).resolve()
+        self.root = self.base / "테스트 game"
+        self.rev = self.cli("init")["revision"]
+
+    def cli(self, cmd, *args, doc=None, fail=False):
+        argv = [*CLI, cmd, str(self.root), *map(str, args)]
+        res = subprocess.run(
+            argv,
+            input=json.dumps(doc) if doc is not None else "",
+            encoding="utf-8",
+            capture_output=True,
+            timeout=50,
+        )
+        self.assertTrue(res.stdout, res.stderr)
+        out = json.loads(res.stdout)
+        self.assertEqual(out["ok"], not fail, out)
+        self.assertEqual(res.returncode, 2 if fail else 0, out)
+        return out
+
+    def add(self, fields):
+        return self.cli(
+            "patch", "-", doc=[dict(op="add", path="/" + k, value=v) for k, v in fields.items()]
+        )
+
+    def sim(self, *ops, flags=(), fail=False):
+        return self.cli("simulate", "--ops", "-", *flags, doc=list(ops), fail=fail)
+
+    def test_transactions(self):
+        path = self.root / "project.json"
+        before = path.read_bytes()
+        bad = [
+            dict(op="replace", path="/title", value="Modified"),
+            dict(op="add", path="/entities/x", value={"prefab": "missing"}),
+        ]
+        self.cli("patch", "-", doc=bad, fail=True)
+        self.assertEqual(path.read_bytes(), before)
+        self.cli("patch", "-", "--dry-run", doc=bad[:1])
+        self.assertEqual(path.read_bytes(), before)
+        self.cli("patch", "-", "--rev", self.rev, doc=bad[:1])
+        self.cli("patch", "-", "--rev", self.rev, doc=bad[:1], fail=True)
+        self.assertEqual(self.cli("undo")["revision"], self.rev)
+        self.cli(
+            "patch", "-", doc=[dict(op="add", path="/prefabs/loop", value={"prefab": "loop"})], fail=True
+        )
+        self.cli(
+            "patch", "-", doc=[dict(op="add", path="/assets/x", value="assets/../project.json")], fail=True
+        )
+
+    def test_contact_and_ray(self):
+        self.add(
+            {
+                "entities/wall": dict(kind="box", at=[0, 1.5, 1], size=[6, 3, 1], body="static"),
+                "entities/ball": dict(kind="ball", size=[1, 1, 1], at=[3, 5, 2], body="rigid"),
+            }
+        )
+        res = self.sim(
+            dict(op="step", frames=120, move=[0, 1]),
+            dict(op="ray"),
+            dict(op="inspect", id="ball"),
+            dict(op="assert", check={"grounded": True, "snapshot.at.2": {"near": 1.84, "tolerance": 0.08}}),
+        )
+        self.assertEqual(res["results"][0]["id"], "wall")
+        self.assertAlmostEqual(res["results"][1]["at"][1], 0.5, delta=0.055)
+        self.sim(dict(op="assert", check={"snapshot.won": True}), fail=True)
+
+    def test_streaming_rules(self):
+        self.add(
+            {
+                "cells/hall": dict(
+                    center=[0, 0, 6],
+                    radius=5,
+                    margin=1,
+                    entities={"switch": dict(kind="marker", at=[0, 1, 6], radius=2, prompt="Open")},
+                ),
+                "rules/door": dict(
+                    on="use",
+                    target="switch",
+                    once=True,
+                    actions=[{"op": "add", "key": "visits", "value": 1}, {"op": "disable", "id": "switch"}],
+                ),
+            }
+        )
+        res = self.sim(
+            dict(op="step", frames=12, use=True),
+            dict(op="warp", at=[9, 0, 0]),
+            dict(op="state"),
+            dict(op="warp", at=[0, 0, 6]),
+            dict(op="step", frames=2, use=True),
+            dict(op="inspect", id="switch"),
+        )
+        self.assertEqual(res["snapshot"]["state"]["visits"], 1)
+        self.assertEqual(res["results"][0]["loaded"], [])
+        self.assertFalse(res["results"][1]["visible"])
+
+    def test_nav_and_camera(self):
+        self.add(
+            {
+                "navigation": {
+                    "a": dict(at=[0, 1, 0], links=["b"]),
+                    "b": dict(at=[1, 1, 0], links=["c"]),
+                    "c": dict(at=[1, 1, 1], links=[]),
+                },
+                "entities/guide": dict(kind="marker", at=[0, 1, 0]),
+                "rules/end": dict(
+                    on="arrive", target="guide", actions=[dict(op="set", key="done", value=True)]
+                ),
+            }
+        )
+        res = self.sim(
+            dict(op="path", at=[0, 1, 0], to="c"),
+            dict(op="camera", id="guide", fov=50),
+            dict(op="navigate", id="guide", to="c", speed=3),
+            dict(op="step", frames=60),
+            dict(op="inspect", id="guide"),
+        )
+        self.assertEqual(len(res["results"][0]), 3)
+        self.assertEqual(res["results"][1]["at"], [1, 1, 1])
+        self.assertTrue(res["snapshot"]["state"]["done"])
+
+    def test_glb(self):
+        src = self.base / "tiny.glb"
+        triangle(src)
+        result = self.cli("asset", "test", src)
+        self.assertEqual(result["assets"]["test"]["animations"], ["Rise"])
+        self.add({"entities/model": dict(kind="model", asset="test", clip="Rise")})
+        self.sim(dict(op="step", frames=12), dict(op="clip", id="model", clip="Rise"))
+
+    def test_terrain(self):
+        self.add(
+            {
+                "entities": dict(
+                    floor=dict(kind="terrain", size=[50, 1, 50], resolution=32, seed=4, body="static")
+                ),
+                "world/spawn": [0, 3, 2],
+            }
+        )
+        self.sim(dict(op="step", frames=100), dict(op="assert", check={"grounded": True}))
+
+    def test_impulse(self):
+        self.add({"entities/body": dict(kind="box", body="rigid", mass=2, at=[0, 6, 0], size=[1, 1, 1])})
+        r = self.sim(
+            dict(op="impulse", id="body", vector=[2, 0, 0], at=[0, 6.5, 0]), dict(op="step", frames=1)
+        )
+        b = r["snapshot"]["bodies"]["body"]
+        self.assertAlmostEqual(b["linear"][0], 1, delta=0.01)
+        self.assertLess(b["angular"][2], -2.9)
+        self.sim(
+            dict(op="velocity", id="body", vector=[0, 0, 0]),
+            dict(op="step", frames=180),
+            dict(op="contacts"),
+        )
+
+    def test_live(self):
+        sid = self.cli("live", "--headless")["session"]
+
+        def send(*ops):
+            return self.cli("send", sid, "--timeout", "6", "--ops", "-", doc=list(ops))
+
+        try:
+            send(dict(op="step", frames=20), dict(op="set", key="v", value=4))
+            r = send(dict(op="state"))
+            self.assertEqual(r["snapshot"]["frame"], 20)
+            self.assertEqual(r["snapshot"]["state"]["v"], 4)
+            self.add({"entities/foo": dict(kind="box", at=[4, 1, 3])})
+            r = send(dict(op="reload"), dict(op="inspect", id="foo"))
+            self.assertEqual(r["results"][0]["at"], [4, 1, 3])
+            self.assertTrue(r["paused"])
+        finally:
+            send(dict(op="quit"))
+
+    def test_vesper(self):
+        self.root = self.base / "Vesper"
+        self.cli("init", "--template", "vesper")
+        save = self.base / "save.json"
+        res = self.cli("simulate", "--ops", "@" + str(self.root / "route.json"), "--save", save)
+        self.assertTrue(res["snapshot"]["won"])
+        self.assertEqual(res["snapshot"]["state"]["light"], 3)
+        self.sim(dict(op="assert", check={"snapshot.won": True}), flags=["--load", save])
+        self.add({"title": "New"})
+        self.sim(flags=["--load", save], fail=True)
+
+    def test_audit(self):
+        self.root = self.base / "audit"
+        self.cli("init", "--template", "vesper")
+        report = self.sim(dict(op="audit"))["results"][0]
+        self.assertEqual(report["assets"]["tide"], ".wav")
+        self.assertEqual(report["inactive"], 4)
+        self.assertEqual(report["materials"], 28)
+
+    def test_build(self):
+        dst = self.base / "build"
+        self.cli("build", "--out", dst)
+        self.cli("build", "--out", dst, fail=True)
+        self.root = dst
+        self.cli("verify")
+        proc = subprocess.run(
+            [str(dst / "Haeon.exe"), "--headless", "--frames", "12"], cwd=self.base, timeout=15
+        )
+        self.assertEqual(proc.returncode, 0)
+        (dst / "game/game.json").write_text("{}")
+        self.cli("verify", fail=True)
+
+    def test_foundry(self):
+        self.root = self.base / "Foundry"
+        self.cli("init", "--template", "foundry")
+        r = self.cli("simulate", "--ops", "@" + str(self.root / "route.json"))
+        self.assertEqual([e["rule"] for e in r["events"]], ["release", "impact", "elapsed"])
+        self.assertEqual(r["physics"]["dynamic"], 47)
+        self.assertLess(r["results"][0]["at"][1], 3)
+        restore = self.base / "mid.json"
+        self.sim(
+            dict(op="step", frames=45), dict(op="step", frames=35, buttons=["F"]), flags=["--save", restore]
+        )
+        resumed = self.sim(dict(op="step", frames=225), flags=["--load", restore])
+        self.assertEqual(resumed["snapshot"]["state"], r["snapshot"]["state"])
+
+    def test_offscreen(self):
+        folder = self.base / "frames"
+        report = self.cli(
+            "record",
+            "--out",
+            folder,
+            "--ops",
+            "-",
+            "--fps",
+            "30",
+            "--driver",
+            "warp",
+            "--size",
+            "384x216",
+            "--quality",
+            "low",
+            doc=[dict(op="step", frames=4)],
+        )
+        self.assertEqual(report["recording"]["frames"], 2)
+        for n in range(2):
+            pixels = (folder / f"frame_{n:06d}.png").read_bytes()
+            self.assertEqual(pixels[:8], bytes.fromhex("89504e470d0a1a0a"))
+            self.assertEqual(struct.unpack(">II", pixels[16:24]), (384, 216))
+            self.assertGreater(len(pixels), 2000)
+
+    def test_rpc(self):
+        lines = [
+            {"id": i, "argv": ["get", str(self.root), k]}
+            for i, k in enumerate(["/format", "/missing", "/title"])
+        ]
+        r = subprocess.run(
+            [*CLI, "rpc"],
+            input="".join(json.dumps(line) + "\n" for line in lines),
+            capture_output=True,
+            encoding="utf8",
+            timeout=10,
+        )
+        out = list(map(json.loads, r.stdout.splitlines()))
+        self.assertEqual([v["ok"] for v in out], [True, False, True])
+        self.assertEqual(out[-1]["value"], self.root.name)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
