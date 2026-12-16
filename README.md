@@ -8,13 +8,14 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.4.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.5.0** · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
 | Windows | `.\haeon.cmd run examples/Vesper` |
 | 오프라인 브라우저 | `.\haeon.cmd html examples/Vesper --out .\Vesper.html` |
 | 모바일·태블릿 웹 | `.\haeon.cmd web examples/Vesper --out .\Web` |
+| 모션 매칭과 표정 | `.\haeon.cmd run examples/Stride` |
 | 관절과 가상화 메시 | `.\haeon.cmd run examples/Studio` |
 | Android APK | `.\haeon.cmd android examples/Vesper --out .\Vesper.apk` |
 | iPhone 및 iPad 프로젝트 | `.\haeon.cmd ios examples/Vesper --out .\VesperIOS` |
@@ -25,13 +26,21 @@ A 3D engine with a JSON command line for authoring, replay, rendering and multip
 
 위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
-## 0.4에서 실행할 수 있는 기능
+## 0.5에서 실행할 수 있는 기능
 
 ![D3D11에서 광선으로 계산한 실시간 반사](docs/rt.png)
 
 위 장면은 Windows에서 [반사 설정](examples/reflections.patch.json)을 적용해 촬영했습니다. HLSL이 삼각형과 광선의 교차를 계산합니다. `examples/Studio`에서는 GLB 스킨, 상태 전환, 역운동학과 카메라 거리에 따른 메시 페이지 교체를 확인할 수 있습니다.
 
-[검증 기록](docs/validation.md)에 기기와 해상도, 동시 접속 수 및 지연을 함께 적었습니다. 512개 연결 시험은 32명씩 16개 독립 월드에서 진행했습니다. 네이티브 앱은 싱글플레이, 협동은 브라우저와 CLI에서 지원합니다. Android는 두 ABI로 APK를 빌드했습니다. iOS는 Xcode용 빌드 소스를 내보냈으며 Mac과 실기기 검증이 남아 있습니다.
+`examples/Stride`는 GLB 관절의 자세와 속도, 다음 0.6초의 이동 경로를 비교합니다. F로 걷기, G로 달리기, H로 정지, J와 K로 미소와 눈 깜박임을 시험하세요. 에이전트는 아래 명령으로 같은 동작을 재현하고 위치와 표정 가중치를 읽을 수 있습니다.
+
+```powershell
+.\haeon.cmd simulate examples/Stride --ops "@examples/Stride/route.json"
+```
+
+![Android 15 에뮬레이터에서 세 클라이언트가 공유한 강체 실험](docs/coop-native.png)
+
+Windows, Android 네이티브 앱과 Chrome이 한 서버에 접속한 상태에서 Android가 지지대를 해제했습니다. [재현 절차와 앱 빌드](docs/advanced.md)에 `--connect` 설정을 정리했습니다. [검증 기록](docs/validation.md)에는 단일 월드에 512개 WebSocket 연결을 열고 한 입력의 전달 여부를 검사한 결과와 서버 재시작 후 512개 프로필의 복구 결과가 있습니다. GPU를 사용하는 플레이어 512명의 성능은 측정하지 않았습니다. iOS는 Xcode 빌드 소스를 내보냈으며 Mac과 실기기 검증이 남아 있습니다.
 
 ## 1. 소스에서 빌드하기
 
@@ -117,7 +126,7 @@ $room.url
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 34개와 런타임 연산 43개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 34개와 런타임 연산 45개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
 | 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |

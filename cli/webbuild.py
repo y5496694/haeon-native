@@ -20,7 +20,18 @@ def compile_web():
     )
     sources = [
         f"src/{f}.cpp"
-        for f in ("world", "geometry", "physics", "model", "stream", "virtual", "animation", "web")
+        for f in (
+            "world",
+            "geometry",
+            "physics",
+            "model",
+            "stream",
+            "virtual",
+            "animation",
+            "matching",
+            "replica",
+            "web",
+        )
     ]
     BIN.mkdir(parents=True, exist_ok=True)
     flags = [

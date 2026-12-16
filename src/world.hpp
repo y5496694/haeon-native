@@ -35,7 +35,12 @@ struct Input {
     bool sprint = false, jump = false, use = false;
     vector<string> buttons{};
 };
+struct MotionBank;
 class World {
+    std::map<string, std::shared_ptr<MotionBank>> banks;
+    MotionBank& motionBank(const Entity&);
+    void match(Entity&, const J&);
+    void driveMotion(Entity&);
     void addEntities(const J& dict, const string& cell);
     void addColliders(Entity& e, const J& spec, V position, Q rotation);
     void animate(Entity& e);
@@ -45,6 +50,8 @@ class World {
 
   public:
     J data;
+    string local;
+    J remote = J::obj();
     fs::path folder;
     Physics physics;
     Character player;
@@ -73,7 +80,7 @@ class World {
     };
     std::map<string, Page> pages;
     std::set<string> wanted;
-    string lastCenter;
+    std::set<string> lastCenters, sensorIds;
     vector<V> observers;
 #ifndef __EMSCRIPTEN__
     std::map<string, std::future<J>> reading;

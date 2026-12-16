@@ -1,5 +1,6 @@
 #include "checks.hpp"
 #include "renderer.hpp"
+#include "winclient.hpp"
 #include <shellapi.h>
 #include <objbase.h>
 #include <chrono>
@@ -20,6 +21,8 @@ struct App {
     std::unique_ptr<World> world;
     std::unique_ptr<Scene> scene;
     std::unique_ptr<Window> window;
+    std::unique_ptr<WindowsClient> network;
+    int targetUpdates = 0;
     std::unique_ptr<Renderer> renderer;
     Sound sound;
     int width, height, limit;
@@ -42,6 +45,11 @@ struct App {
         load(std::move(project), request.at("restore"));
         world->hud = request.yes("hud", true);
         world->paused = request.yes("paused");
+        if (request.has("endpoint")) {
+            targetUpdates = request.integer("updates");
+            scene->prepareAvatars();
+            network = std::make_unique<WindowsClient>(request.str("endpoint"), *world, request.str("profile"));
+        }
         if (visual) {
             window = std::make_unique<Window>(width, height, world->data.str("title") + "  |  HAEON",
                                               session.empty() && !limit);
@@ -204,18 +212,18 @@ struct App {
             if (window) {
                 window->pump();
                 if (!window->open) break;
-                if (window->pressed('R')) {
+                if (!network && window->pressed('R')) {
                     load(world->data);
                     world->paused = false;
                 }
-                if (window->pressed('P')) world->paused = !world->paused;
+                if (!network && window->pressed('P')) world->paused = !world->paused;
                 if (window->pressed(VK_F1)) world->hud = !world->hud;
-                if (window->pressed(VK_F5)) {
+                if (!network && window->pressed(VK_F5)) {
                     writeJson(savePath, world->snapshot());
                     world->message = "진행 상황을 저장했습니다";
                     world->messageUntil = world->frame + 110;
                 }
-                if (window->pressed(VK_F9) && fs::exists(savePath)) {
+                if (!network && window->pressed(VK_F9) && fs::exists(savePath)) {
                     try {
                         load(world->data, readJson(savePath));
                     } catch (std::exception&) {
@@ -228,7 +236,14 @@ struct App {
             lag += std::min(.125, std::chrono::duration<double>(now - last).count());
             last = now;
             while (lag >= 1. / 60) {
-                if (!world->paused && !world->won) world->tick(window ? window->readInput(*world) : Input{});
+                if (network) {
+                    network->poll(*world, window ? window->readInput(*world) : Input{}, targetUpdates);
+                    if (targetUpdates > 0 && network->updates >= targetUpdates) {
+                        running = false;
+                        break;
+                    }
+                } else if (!world->paused && !world->won)
+                    world->tick(window ? window->readInput(*world) : Input{});
                 lag -= 1. / 60;
             }
             sound.update(*world);
@@ -275,6 +290,17 @@ int run(int argc, wchar_t** argv) {
                                    {"pid", int(GetCurrentProcessId())},
                                    {"revision", app.world->data.str("revision")}});
             app.loop();
+            if (app.network && !reply.empty()) {
+                auto& w = *app.world;
+                writeJson(reply, J{{"ok", true},
+                                   {"frame", w.frame},
+                                   {"players", int(w.remote.fields().size())},
+                                   {"updates", app.network->updates},
+                                   {"resumed", app.network->resumed},
+                                   {"at", w.player.feet.json()},
+                                   {"state", w.state},
+                                   {"won", w.won}});
+            }
         } else {
             auto report = app.perform(request.at("ops"));
             writeJson(reply, report);

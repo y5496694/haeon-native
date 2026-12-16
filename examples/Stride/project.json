@@ -1,0 +1,957 @@
+{
+  "format": 1,
+  "title": "Stride / Motion search",
+  "world": {
+    "spawn": [
+      0,
+      0.05,
+      5.5
+    ],
+    "look": [
+      -9,
+      0
+    ],
+    "sun": [
+      0.6,
+      0.7,
+      0.35
+    ],
+    "ambient": "#b7ceee",
+    "fog": 0.013
+  },
+  "hud": {
+    "objective": "F   WALK       G   RUN       H   HOLD       J   SMILE       K   BLINK"
+  },
+  "materials": {
+    "slate": {
+      "style": "stone",
+      "color": "#707e85"
+    },
+    "navy": {
+      "color": "#193045",
+      "roughness": 0.66
+    },
+    "line": {
+      "color": "#4eedff",
+      "glow": 1.8
+    },
+    "paint": {
+      "color": "#de7636",
+      "metal": 0.2,
+      "roughness": 0.41
+    },
+    "glass": {
+      "color": "#4a6577",
+      "roughness": 0.19,
+      "metal": 0.83
+    }
+  },
+  "assets": {
+    "arm": "assets/arm.glb"
+  },
+  "prefabs": {},
+  "state": {},
+  "rules": {
+    "walk": {
+      "on": "walk",
+      "actions": [
+        {
+          "op": "match",
+          "id": "bot",
+          "velocity": [
+            0,
+            0,
+            1
+          ],
+          "fade": 9
+        }
+      ]
+    },
+    "run": {
+      "on": "run",
+      "actions": [
+        {
+          "op": "match",
+          "id": "bot",
+          "velocity": [
+            0,
+            0,
+            2.25
+          ],
+          "fade": 9
+        }
+      ]
+    },
+    "stop": {
+      "on": "stop",
+      "actions": [
+        {
+          "op": "match",
+          "id": "bot",
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "fade": 9
+        }
+      ]
+    },
+    "joy": {
+      "on": "joy",
+      "actions": [
+        {
+          "op": "morph",
+          "id": "bot",
+          "node": 4,
+          "index": 1,
+          "weight": 1,
+          "fade": 3
+        },
+        {
+          "op": "after",
+          "event": "endjoy",
+          "frames": 90
+        }
+      ]
+    },
+    "endjoy": {
+      "on": "endjoy",
+      "actions": [
+        {
+          "op": "morph",
+          "id": "bot",
+          "node": 4,
+          "index": 1
+        }
+      ]
+    },
+    "blink": {
+      "on": "blink",
+      "actions": [
+        {
+          "op": "morph",
+          "id": "bot",
+          "node": 4,
+          "index": 0,
+          "weight": 1,
+          "fade": 3
+        },
+        {
+          "op": "after",
+          "event": "endblink",
+          "frames": 10
+        }
+      ]
+    },
+    "endblink": {
+      "on": "endblink",
+      "actions": [
+        {
+          "op": "morph",
+          "id": "bot",
+          "node": 4,
+          "index": 0
+        }
+      ]
+    }
+  },
+  "cells": {},
+  "entities": {
+    "ground": {
+      "kind": "box",
+      "size": [
+        60,
+        1,
+        40
+      ],
+      "at": [
+        0,
+        -0.5,
+        0
+      ],
+      "mat": "navy",
+      "body": "static"
+    },
+    "bot": {
+      "kind": "model",
+      "asset": "arm",
+      "at": [
+        -2.4,
+        0.02,
+        -1.1
+      ],
+      "rot": [
+        0,
+        52,
+        0
+      ],
+      "clip": "Stand",
+      "motionSet": {
+        "root": 3,
+        "joints": [
+          5,
+          6,
+          7,
+          8,
+          2
+        ],
+        "clips": [
+          "Stand",
+          "Walk",
+          "Run"
+        ],
+        "stride": 3
+      }
+    },
+    "wall": {
+      "kind": "box",
+      "mat": "glass",
+      "at": [
+        0,
+        3,
+        -4
+      ],
+      "size": [
+        42,
+        8,
+        0.5
+      ]
+    },
+    "stripe0": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        -14.399999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark0": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -12,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe1": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -13.2,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark1": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -11,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe2": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -12.0,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark2": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -10,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.56
+      ]
+    },
+    "stripe3": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -10.799999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark3": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -9,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe4": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        -9.6,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark4": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -8,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe5": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -8.4,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark5": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -7,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe6": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -7.199999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark6": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -6,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe7": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -6.0,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark7": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -5,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.56
+      ]
+    },
+    "stripe8": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        -4.8,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark8": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -4,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe9": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -3.5999999999999996,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark9": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -3,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe10": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -2.4,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark10": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -2,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe11": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        -1.2,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark11": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        -1,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe12": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        0.0,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark12": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        0,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.56
+      ]
+    },
+    "stripe13": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        1.2,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark13": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        1,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe14": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        2.4,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark14": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        2,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe15": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        3.5999999999999996,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark15": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        3,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe16": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        4.8,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark16": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        4,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe17": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        6.0,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark17": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        5,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.56
+      ]
+    },
+    "stripe18": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        7.199999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark18": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        6,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe19": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        8.4,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark19": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        7,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe20": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        9.6,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark20": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        8,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe21": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        10.799999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark21": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        9,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe22": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        12.0,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark22": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        10,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.56
+      ]
+    },
+    "stripe23": {
+      "kind": "box",
+      "mat": "navy",
+      "at": [
+        13.2,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark23": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        11,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "stripe24": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        14.399999999999999,
+        2,
+        -3.71
+      ],
+      "size": [
+        0.035,
+        7,
+        0.05
+      ]
+    },
+    "mark24": {
+      "kind": "box",
+      "mat": "paint",
+      "at": [
+        12,
+        0.004,
+        0.92
+      ],
+      "size": [
+        0.041,
+        0.008,
+        0.25
+      ]
+    },
+    "border0": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        0,
+        0.005,
+        -1.3
+      ],
+      "size": [
+        52,
+        0.009,
+        0.029
+      ]
+    },
+    "border1": {
+      "kind": "box",
+      "mat": "line",
+      "at": [
+        0,
+        0.005,
+        1.3
+      ],
+      "size": [
+        52,
+        0.009,
+        0.029
+      ]
+    }
+  },
+  "bindings": {
+    "F": "walk",
+    "G": "run",
+    "H": "stop",
+    "J": "joy",
+    "K": "blink"
+  }
+}

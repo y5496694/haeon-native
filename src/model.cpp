@@ -177,7 +177,27 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
                 for (auto& v : geom.vertices)
                     v.n = v.n.unit();
             }
+            const auto& targets = prim.at("targets");
+            require(targets.size() <= 256, "GLB morph target limit exceeded");
+            if (!primitives.empty()) {
+                int first = primitives.front().mesh;
+                require(targets.size() == (m.shapes.contains(first) ? m.shapes.at(first).size() : 0),
+                        "GLB primitive target counts disagree");
+            }
             int id = addMesh(std::move(geom));
+            for (const auto& target : targets.items()) {
+                ShapeDelta delta;
+                auto load = [&](const string& key, vector<V>& dst) {
+                    if (!target.has(key)) return;
+                    auto values = glb.values(target.integer(key), 3);
+                    require(values.size() == pos.size(), "Morph target has wrong vertex count");
+                    for (size_t j = 0; j < values.size(); j += 3)
+                        dst.push_back({values[j], values[j + 1], values[j + 2]});
+                };
+                load("POSITION", delta.position);
+                load("NORMAL", delta.normal);
+                m.shapes[id].push_back(std::move(delta));
+            }
             if (!influence.empty()) m.weights[id] = std::move(influence);
             int mat = prim.has("material") ? base + prim.integer("material") : 0;
             require(mat >= 0 && size_t(mat) < materials.size(), "GLB material missing");
@@ -194,6 +214,17 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
         p.rot = Q{vec(rot), rot[3].f(1)}.unit();
         p.mesh = nd.integer("mesh", -1);
         p.skin = nd.integer("skin", -1);
+        if (p.mesh >= 0) {
+            auto& mesh = data.at("meshes")[p.mesh];
+            auto count = mesh.at("primitives")[0].at("targets").size();
+            const auto& names = mesh.at("extras").at("targetNames");
+            const auto& weights = nd.has("weights") ? nd.at("weights") : mesh.at("weights");
+            require(!weights.size() || weights.size() == count, "Wrong number of default morph weights");
+            for (size_t k = 0; k < count; k++) {
+                p.morph.push_back(weights[k].f());
+                p.names.push_back(names[k].text().empty() ? "shape_" + std::to_string(k) : names[k].text());
+            }
+        }
         if (nd.has("matrix")) {
             vector<float> a;
             for (auto& n : nd.at("matrix").items())
@@ -235,6 +266,23 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
                     "Unsupported animation interpolation");
             t.step = mode == "STEP";
             t.cubic = mode == "CUBICSPLINE";
+            if (t.prop == "weights") {
+                size_t count = m.nodes.at(t.node).morph.size();
+                t.time = glb.values(sampler.integer("input"), 1);
+                auto out = glb.values(sampler.integer("output"), 1);
+                require(count && !t.time.empty() && std::is_sorted(t.time.begin(), t.time.end()) &&
+                            out.size() == t.time.size() * count * (t.cubic ? 3 : 1),
+                        "Invalid morph weight keys");
+                clip.duration = std::max(clip.duration, t.time.back());
+                for (size_t k = 0; k < count; k++) {
+                    Track channel = t;
+                    channel.channel = int(k);
+                    for (size_t j = k; j < out.size(); j += count)
+                        channel.values.emplace_back(out[j], 0.f, 0.f, 0.f);
+                    clip.tracks.push_back(std::move(channel));
+                }
+                continue;
+            }
             require(t.prop == "translation" || t.prop == "scale" || t.prop == "rotation",
                     "Expected a transform track");
             int width = t.prop == "rotation" ? 4 : 3;

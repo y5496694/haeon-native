@@ -35,7 +35,9 @@ vector<NodePose> Model::sample(const string& name, float time, bool loop) const 
             y = x;
             u = 0;
         }
-        if (t.prop == "rotation")
+        if (t.channel >= 0)
+            node.morph.at(t.channel) = x.x * (1 - u) + y.x * u;
+        else if (t.prop == "rotation")
             node.rot = slerp(Q{x.xyz(), x.w}.unit(), Q{y.xyz(), y.w}.unit(), u);
         else if (t.prop == "translation")
             node.p = mix(x.xyz(), y.xyz(), u);
@@ -44,8 +46,9 @@ vector<NodePose> Model::sample(const string& name, float time, bool loop) const 
     }
     return frame;
 }
-vector<M> Model::pose(const string& name, float time, const J& anim, int tick) const {
-    auto base = sample(name, time * anim.num("rate", 1), anim.yes("loop", true));
+vector<M> Model::pose(const string& name, float time, const J& anim, int tick,
+                      vector<NodePose>* resolved) const {
+    auto base = sample(name, time * anim.num("rate", 1) + anim.num("offset"), anim.yes("loop", true));
     auto affected = [&](int j, int root) {
         if (root < 0) return true;
         for (size_t k = 0; k < nodes.size() && j >= 0; k++, j = nodes.at(j).parent)
@@ -54,9 +57,14 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick) c
     };
     auto blend = [&](const vector<NodePose>& layer, int mask, float weight, bool add) {
         for (int j = 0; j < int(base.size()); j++)
-            if (affected(j, mask) && !nodes[j].fixed) {
+            if (affected(j, mask)) {
                 auto& a = base[j];
                 auto& b = layer[j];
+                for (size_t k = 0; k < a.morph.size(); k++) {
+                    float basis = add ? nodes[j].morph[k] : a.morph[k];
+                    a.morph[k] += (b.morph[k] - basis) * weight;
+                }
+                if (nodes[j].fixed) continue;
                 if (add) {
                     a.p += (b.p - nodes[j].p) * weight;
                     a.scale += (b.scale - nodes[j].scale) * weight;
@@ -71,7 +79,7 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick) c
     auto& prev = anim.at("from");
     float fade = anim.num("fade") / 60;
     if (fade > time && prev.object()) {
-        float at = std::max(0, tick - prev.integer("frame")) / 60.f * prev.num("rate", 1);
+        float at = std::max(0, tick - prev.integer("frame")) / 60.f * prev.num("rate", 1) + prev.num("offset");
         blend(sample(prev.str("name"), at, prev.yes("loop", true)), -1, 1 - smooth(sat(time / fade)), false);
     }
     auto& layer = anim.at("layer");
@@ -81,6 +89,19 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick) c
         blend(sample(layer.str("clip"), (tick - layer.integer("start")) / 60.f * layer.num("rate", 1),
                      layer.yes("loop", true)),
               root, layer.num("weight", 1), layer.yes("additive"));
+    }
+    if (anim.has("match")) {
+        int root = anim.at("match").integer("root");
+        base.at(root).p.x = nodes.at(root).p.x;
+        base.at(root).p.z = nodes.at(root).p.z;
+    }
+    for (const auto& [_, control] : anim.at("morph").fields()) {
+        auto& weights = base.at(control.integer("node")).morph;
+        require(size_t(control.integer("index")) < weights.size(), "Morph target index out of range");
+        auto& value = weights[control.integer("index")];
+        float fade = control.num("fade");
+        float t = fade > 0 ? smooth(sat(float(tick - control.integer("start")) / fade)) : 1.f;
+        value += t * (control.num("weight") - value);
     }
     vector<M> poses(nodes.size());
     vector<int> visited(nodes.size());
@@ -126,12 +147,19 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick) c
         rotate(a, alignVectors(elbow - start, bend - start));
         rotate(b, alignVectors(poses[c].p - poses[b].p, start + axis * distance - poses[b].p));
     }
+    if (resolved) *resolved = std::move(base);
     return poses;
 }
 J Scene::skeleton(World& w, const string& id) const {
     const auto& e = w.entity(id);
     auto& model = models.at(e.spec->str("asset"));
-    auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame);
+    vector<NodePose> resolved;
+    auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);
+    J shapes = J::list();
+    for (int i = 0; i < int(resolved.size()); i++)
+        for (int j = 0; j < int(resolved[i].morph.size()); j++)
+            shapes.push(
+                J{{"node", i}, {"index", j}, {"name", resolved[i].names[j]}, {"weight", resolved[i].morph[j]}});
     J joints = J::list();
     for (int i = 0; i < int(pose.size()); i++)
         joints.push(J{{"index", i},
@@ -139,7 +167,7 @@ J Scene::skeleton(World& w, const string& id) const {
                       {"parent", model.nodes[i].parent},
                       {"localToModel", pose[i].p.json()},
                       {"world", (e.transform() * pose[i].p).json()}});
-    return {
-        {"id", id}, {"clip", e.clip}, {"elapsed", w.frame - e.clipStart}, {"anim", e.anim}, {"joints", joints}};
+    return {{"id", id},       {"clip", e.clip},   {"elapsed", w.frame - e.clipStart},
+            {"anim", e.anim}, {"joints", joints}, {"morphs", shapes}};
 }
 } // namespace hn

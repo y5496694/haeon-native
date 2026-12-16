@@ -23,7 +23,12 @@ struct Light {
     V pos, tint, dir;
     float range, cosAngle;
 };
+struct ShapeDelta {
+    vector<V> position, normal;
+};
 struct NodePose {
+    vector<float> morph;
+    vector<string> names;
     string name;
     V p, scale = one;
     Q rot;
@@ -34,6 +39,7 @@ struct NodePose {
 struct Track {
     int node;
     string prop;
+    int channel = -1;
     bool step, cubic = false;
     vector<float> time;
     vector<F4> values;
@@ -58,9 +64,11 @@ struct Model {
     vector<vector<Primitive>> parts;
     vector<Skin> skins;
     std::map<int, vector<Weights>> weights;
+    std::map<int, vector<ShapeDelta>> shapes;
     std::map<string, Clip> clips;
     vector<NodePose> sample(const string&, float, bool) const;
-    vector<M> pose(const string& clip, float time, const J& anim = {}, int tick = 0) const;
+    vector<M> pose(const string& clip, float time, const J& anim = {}, int tick = 0,
+                   vector<NodePose>* resolved = nullptr) const;
 };
 struct DrawPart {
     int mesh = -1, material = 0;
@@ -116,6 +124,10 @@ struct Scene {
     J virtualStats = J::obj();
     void openGeometry(const string& id, const fs::path& path);
     void virtualDraw(const World& w, float aspect, bool full, int height);
+    int avatar = -1, cloth = 0;
+    void prepareAvatars();
+    void drawPeers(const World&);
+    Scene() = default;
     explicit Scene(const World& world);
     int addMesh(Mesh m);
     int makeMesh(const J& spec);

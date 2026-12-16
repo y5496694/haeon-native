@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(Haeon LANGUAGES CXX OBJCXX)
-add_executable(Haeon MACOSX_BUNDLE main.mm runtime.cpp geometry.cpp animation.cpp
+add_executable(Haeon MACOSX_BUNDLE main.mm runtime.cpp geometry.cpp animation.cpp matching.cpp replica.cpp
     world.cpp stream.cpp model.cpp physics.cpp virtual.cpp)
 set_target_properties(Haeon PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"

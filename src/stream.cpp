@@ -28,14 +28,21 @@ void World::pump(bool wait) {
     if (!data.has("paging")) return;
     auto& idx = data.at("paging");
     auto& chunks = idx.at("chunks");
-    string center = address(player.feet);
-    if (observers.empty() && center == lastCenter && pages.size() == wanted.size()
+    std::set<string> centers;
+    vector<V> sources;
+    auto watch = [&](V p) {
+        if (centers.insert(address(p)).second) sources.push_back(p);
+    };
+    if (observers.empty()) watch(player.feet);
+    for (auto p : observers)
+        watch(p);
+    if (centers == lastCenters && pages.size() == wanted.size()
 #ifndef __EMSCRIPTEN__
         && reading.empty()
 #endif
     )
         return;
-    lastCenter = observers.empty() ? center : "";
+    lastCenters = std::move(centers);
     const int rings = std::clamp(settings().integer("rings", 2), 1, 4);
     wanted.clear();
     std::vector<string> queue;
@@ -48,11 +55,8 @@ void World::pump(bool wait) {
             }
     };
     for (int r = 0; r <= rings; r++) {
-        if (observers.empty())
-            add(player.feet, r);
-        else
-            for (auto p : observers)
-                add(p, r);
+        for (auto p : sources)
+            add(p, r);
     }
     // Entity definitions point into the owning tile. Detach before freeing its JSON.
     for (auto it = pages.begin(); it != pages.end();) {
@@ -67,6 +71,7 @@ void World::pump(bool wait) {
                 physics.bodies[i].active = false;
                 physics.vacant.push_back(i);
             }
+            sensorIds.erase(id);
             entities.erase(id);
         }
         resident -= it->second.bytes;

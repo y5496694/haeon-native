@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
@@ -27,6 +27,8 @@ ACTIONS = {
     "sound": "asset:id db?:num loop?:bool",
     "clip": "id:id clip:str fade?:ticks rate?:pos loop?:bool",
     "layer": "id:id clip?:str root?:joint rate?:pos weight?:unit additive?:bool loop?:bool",
+    "match": "id:id velocity:v3 future?:v3 drive?:bool fade?:ticks",
+    "morph": "id:id node:joint index:joint weight?:num fade?:ticks",
     "ik": "id:id root:joint mid:joint tip:joint target:v3 pole?:v3 weight?:unit",
     "impulse": "id:id vector:v3 at?:v3",
     "velocity": "id:id vector:v3 angular?:v3",
@@ -62,10 +64,10 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
-ENTITY = """animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
+ENTITY = """motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
 near:nonneg far:pos body:body mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
 area:v3 count:count seed:int instances:instances mesh:shape scales:v2 resolution:res frequency:pos island:bool
 lifetime:pos drift:v3 color:color range:pos angle:fov energy:nonneg asset:id db:num play:bool loop:bool clip:str"""
@@ -73,6 +75,7 @@ MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scal
 unlit:bool wind:nonneg amplitude:nonneg shallow:color moss:unit"""
 HUD = "chapter:str objective:str location:str help:str compass:bool reticle:bool ending:str targets:ids count:hudcount counter:id"
 TYPES = {
+    "motionSet": "root:joint joints:bones clips:clipNames stride:ticks poseWeight:nonneg velocityWeight:nonneg trajectoryWeight:pos",
     "transition": "when:state clip:str fade:ticks rate:pos loop:bool",
     "landscape": "side:tiles density:density seed:int",
     "project": "landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
@@ -87,6 +90,7 @@ TYPES = {
     "shape": "kind:geo size:size sides:sides tip:nonneg resolution:res frequency:pos island:bool seed:int",
 }
 REQUIRED = {
+    "motionSet": "root joints clips",
     "transition": "clip",
     "landscape": "side density seed",
     "project": "format title world entities",
@@ -107,6 +111,9 @@ MAPS = {
     "checks": "test",
 }
 LISTS = {
+    "spawns": ("v3", 1, 512),
+    "bones": ("joint", 1, 32),
+    "clipNames": ("str", 1, 128),
     "graph": ("transition", 1, 128),
     "actions": ("action", 1, 1000),
     "parts": ("entity", 0, 10000),
@@ -325,6 +332,12 @@ def inspect_asset(path):
                 require("uri" not in obj, "GLB must contain its buffers and textures")
             info.update(
                 meshes=len(meta.get("meshes", [])),
+                morphCounts=[
+                    len(meta["meshes"][node["mesh"]]["primitives"][0].get("targets", []))
+                    if "mesh" in node
+                    else 0
+                    for node in meta.get("nodes", [])
+                ],
                 animations=[
                     a.get("name", f"Animation{i}") for i, a in enumerate(meta.get("animations", []))
                 ],
@@ -453,6 +466,17 @@ def compile_project(root, raw):
             require(body != "none", label + " contact parameters need a body")
         if any(k in d for k in ("velocity", "angular", "drag", "mass")):
             require(body == "rigid", label + " dynamics need rigid")
+        if "motionSet" in d:
+            require(
+                kind == "model"
+                and body == "none"
+                and not any(k in d for k in ("animator", "motion", "paged")),
+                "motionSet needs an independent model without body or animator",
+            )
+            cfg = d["motionSet"]
+            model = refs[d["asset"]]
+            require(set(cfg["clips"]) <= set(model["animations"]), "Missing motion clip")
+            require(max([cfg["root"], *cfg["joints"]]) < len(model["morphCounts"]), "Invalid motion joint")
         for transition in d.get("animator", []):
             require(
                 kind == "model" and transition["clip"] in refs[d["asset"]]["animations"],
@@ -542,8 +566,13 @@ def compile_project(root, raw):
                 asset(a["asset"], "audio")
             if a["op"] in ("impulse", "velocity"):
                 require(names[a["id"]].get("body") == "rigid", key + " expects a rigid body")
-            if a["op"] in ("ik", "layer"):
+            if a["op"] in ("ik", "layer", "morph"):
                 require(names[a["id"]]["kind"] == "model", "Rig action requires a model")
+            if a["op"] == "match":
+                require("motionSet" in names[a["id"]], "Missing motionSet")
+            if a["op"] == "morph":
+                counts = refs[names[a["id"]]["asset"]]["morphCounts"]
+                require(a["node"] < len(counts) and a["index"] < counts[a["node"]], "Missing morph target")
             if a["op"] in ("clip", "layer") and "clip" in a:
                 model = names[a["id"]]
                 require(

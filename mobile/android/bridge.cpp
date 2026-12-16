@@ -46,3 +46,29 @@ extern "C" JNIEXPORT void JNICALL Java_dev_haeon_Player_checkpoint(JNIEnv* e, jc
         error(e, x);
     }
 }
+
+extern "C" JNIEXPORT jstring JNICALL Java_dev_haeon_Player_endpoint(JNIEnv* e, jclass) {
+    try {
+        return e->NewStringUTF(hn::mobile::endpoint().c_str());
+    } catch (const std::exception& x) {
+        error(e, x);
+        return nullptr;
+    }
+}
+extern "C" JNIEXPORT jstring JNICALL Java_dev_haeon_Player_upload(JNIEnv* e, jclass) {
+    try {
+        return e->NewStringUTF(hn::mobile::upload().c_str());
+    } catch (const std::exception& x) {
+        error(e, x);
+        return nullptr;
+    }
+}
+extern "C" JNIEXPORT void JNICALL Java_dev_haeon_Player_accept(JNIEnv* e, jclass, jbyteArray packet) {
+    try {
+        std::string bytes(e->GetArrayLength(packet), 0);
+        e->GetByteArrayRegion(packet, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+        hn::mobile::receive(bytes);
+    } catch (const std::exception& x) {
+        error(e, x);
+    }
+}

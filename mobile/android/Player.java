@@ -8,6 +8,10 @@ import android.widget.*;
 import android.media.MediaPlayer;
 import java.io.*;
 import java.util.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.*;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -18,6 +22,62 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     static native String draw(int w,int h,double dt,float x,float y,float p,float a,int buttons);
     static native String audio();
     static native void checkpoint();
+    static native String endpoint();
+    static native String upload();
+    static native void accept(byte[] packet);
+    private final ExecutorService transport=Executors.newSingleThreadExecutor();
+    private String address="",profile;
+    private boolean pending,received,reported,replay;
+    private int generation;
+    private long retryAt;
+
+    private byte[] send(String remote,String token,String data) throws IOException {
+        HttpURLConnection c=(HttpURLConnection)new URL(remote).openConnection();
+        try{
+            c.setConnectTimeout(5000);c.setReadTimeout(9000);
+            c.setInstanceFollowRedirects(false);c.setDoOutput(true);c.setUseCaches(false);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type","application/json");
+            c.setRequestProperty("X-Haeon-Profile",token);
+            byte[] body=data.getBytes("UTF-8");
+            c.setFixedLengthStreamingMode(body.length);
+            try(OutputStream out=c.getOutputStream()){out.write(body);}
+            int status=c.getResponseCode();
+            if(status!=200)throw new IOException("HTTP "+status);
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] chunk=new byte[16384];int n;
+                while((n=in.read(chunk))!=-1){
+                    if(out.size()+n>8388608)throw new IOException("Oversized packet");
+                    out.write(chunk,0,n);
+                }
+                return out.toByteArray();
+            }
+        }finally{c.disconnect();}
+    }
+
+    // Keep socket I/O off the render thread. Only that thread mutates the world.
+    private void exchange(){
+        if(address.isEmpty()||pending||System.nanoTime()<retryAt||transport.isShutdown())return;
+        final String data=upload(),remote=address,token=profile;
+        final int current=generation;
+        pending=true;
+        transport.execute(new Runnable(){public void run(){
+            try{
+                final byte[] raw=send(remote,token,data);
+                surface.queueEvent(new Runnable(){public void run(){
+                    if(current!=generation)return;
+                    try{accept(raw);received=true;pending=false;retryAt=0;}
+                    catch(Exception ex){fail(ex);}
+                }});
+            }catch(final IOException ex){
+                surface.queueEvent(new Runnable(){public void run(){
+                    if(current!=generation)return;
+                    pending=false;retryAt=System.nanoTime()+1000000000L;
+                    android.util.Log.w("Haeon","Server unavailable",ex);
+                }});
+            }
+        }});
+    }
 
     private GLSurfaceView surface;
     private TextView caption;
@@ -27,7 +87,8 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     private long previous;
     private String game,last="";
     private final List<MediaPlayer> playing=new ArrayList<>();
-    private boolean failed;
+    private volatile boolean failed;
+    private int presented;
 
     private void copy(String asset,File dest) throws IOException {
         String[] names=getAssets().list(asset);
@@ -106,8 +167,20 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 gl,EGLConfig config){
         try{
             final String custom=open(game,new File(getFilesDir(),"save.json").getAbsolutePath());
+            address=endpoint();
+            generation++;pending=received=false;
+            replay=new File(game,"startup.json").isFile();
+            if(!address.isEmpty()){
+                android.content.SharedPreferences prefs=getSharedPreferences("profiles",MODE_PRIVATE);
+                profile=prefs.getString(address,null);
+                if(profile==null){
+                    profile=(UUID.randomUUID().toString()+UUID.randomUUID().toString()).replace("-","");
+                    prefs.edit().putString(address,profile).apply();
+                }
+            }
+            final boolean offline=address.isEmpty();
             runOnUiThread(new Runnable(){public void run(){
-                buttons.removeAllViews();button("↺",4);button("USE",2);button("JUMP",1);
+                buttons.removeAllViews();if(offline)button("↺",4);button("USE",2);button("JUMP",1);
                 for(int j=0;j<custom.length();j++)button(custom.substring(j,j+1),8<<j);
             }});
             previous=System.nanoTime();
@@ -134,7 +207,15 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
             float dx,dy,dp,da;int keys;
             synchronized(this){dx=x;dy=y;dp=pitch;da=yaw;keys=flags;pitch=yaw=0;flags=0;}
             long now=System.nanoTime();
-            final String message=draw(width,height,(now-previous)*1e-9,dx,dy,dp,da,keys);
+            String title=draw(width,height,(now-previous)*1e-9,dx,dy,dp,da,keys);
+            exchange();
+            final String message=retryAt!=0?"Reconnecting...":title;
+            if(++presented>=3 && !reported && (replay||received)){
+                reported=true;
+                try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"frame.ok"))){
+                    out.write((width+"x"+height).getBytes("UTF-8"));
+                }
+            }
             previous=now;final String events=audio();
             if(!message.equals(last)||events.length()>2){
                 last=message;runOnUiThread(new Runnable(){public void run(){caption.setText(message);if(events.length()>2)sounds(events);}});
@@ -147,5 +228,5 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
         super.onPause();
     }
     @Override protected void onResume(){super.onResume();if(surface!=null)surface.onResume();for(MediaPlayer m:playing)m.start();}
-    @Override protected void onDestroy(){for(MediaPlayer m:playing)m.release();playing.clear();super.onDestroy();}
+    @Override protected void onDestroy(){transport.shutdownNow();for(MediaPlayer m:playing)m.release();playing.clear();super.onDestroy();}
 }

@@ -1,0 +1,60 @@
+{
+  "foundryAll": {
+    "ok": true,
+    "hz": 10,
+    "clients": 512,
+    "mean_visible": 512,
+    "interest": 0.0,
+    "state_witnesses": 512,
+    "shards": 1,
+    "decoded_snapshots": 91,
+    "rounds": 40,
+    "elapsed": 11.579406400036532,
+    "ack_hz": 3.454,
+    "p95_round_ms": 307.762,
+    "mean_snapshot_bytes": 26456,
+    "acknowledgments": 20480,
+    "revision": "1165fd4e44342213591d083967f971c70c87cdda824e8b2054de457349159235"
+  },
+  "foundryNearby": {
+    "ok": true,
+    "hz": 10,
+    "clients": 512,
+    "mean_visible": 32.47,
+    "interest": 3.0,
+    "state_witnesses": 512,
+    "shards": 1,
+    "decoded_snapshots": 39802,
+    "rounds": 40,
+    "elapsed": 10.767376600007992,
+    "ack_hz": 3.715,
+    "p95_round_ms": 293.913,
+    "mean_snapshot_bytes": 9941,
+    "acknowledgments": 20480,
+    "revision": "1165fd4e44342213591d083967f971c70c87cdda824e8b2054de457349159235"
+  },
+  "arenaRestart": {
+    "ok": true,
+    "clients": 512,
+    "mean_visible": 31.96,
+    "interest": 3.0,
+    "state_witnesses": 512,
+    "shards": 1,
+    "decoded_snapshots": 48852,
+    "rounds": 40,
+    "elapsed": 10.724579599977005,
+    "ack_hz": 3.73,
+    "p95_round_ms": 292.28,
+    "mean_snapshot_bytes": 9479,
+    "acknowledgments": 20480,
+    "hz": 10,
+    "recovery": {
+      "profiles": 512,
+      "worlds": 1,
+      "within_cm": 512,
+      "max_displacement": 0.0,
+      "shared_state_checked": true
+    },
+    "revision": "89b53a19ce3a7edc3e3b6c81eb757480d089e3881e4205348852d16e5821f75e"
+  }
+}

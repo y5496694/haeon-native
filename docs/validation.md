@@ -1,4 +1,56 @@
-# 0.4.0 검증 기록
+# 0.5.0 검증 기록
+
+Windows x64에서 직접 빌드한 C++ 플레이어와 호스트, WebAssembly, Chrome, Android 15 가상 기기를 사용했습니다. 이 버전은 Android와 Windows의 온라인 접속, 공유 월드의 전송량, GLB 모션 검색과 표정을 중심으로 검증했습니다.
+
+| 대상 | 관측 결과 |
+|---|---|
+| C++와 CLI | CTest 2개와 [CLI 통합 테스트](../tests/test_engine.py) 24개 통과. 실시간 반사, 메시 페이지 교체, 물리 충돌, 저장 복구와 새 캐릭터 경로 포함 |
+| 네트워크 | [실제 서버 테스트](../tests/test_network.py) 6개 통과. 네이티브와 WebSocket 상태 공유, 잘못된 입력 및 중복 순번 거부, 백업·복구, CLI 프로필을 이용한 Windows 앱 재접속 포함 |
+| 교차 플레이 | Android 에뮬레이터에서 F 터치 → 서버에 지지대 해제 → 강체 충돌. Android 보고서의 입력 순번 18에서 released, 19에서 impact 확인. Windows에서 응답 315회 뒤 3인과 두 상태를 확인. [Chrome 화면](coop-browser.png)은 같은 3인과 실험 완료를 표시했고 WebGL 오류 0 |
+| 캐릭터 | Stride에서 48개 후보를 비교해 Walk → Run → Stand 선택. 마지막 Smile 가중치 1. 저장과 불러오기 후 위치·가중치 일치. Chrome 태블릿 뷰포트에서도 144틱, WebGL 오류 0 |
+| Android | API 35, x86_64 가상 기기, 1136×640에서 실제 APK 설치. Stride 144틱의 앱 내부 리플레이와 일반 APK의 Run 터치 확인. Vesper 리플레이에서 549틱에 승리. 일반 앱에서 백그라운드 복귀 후 드래그로 이동하고 저장된 z가 22.400에서 20.204로 변함 |
+| 네이티브 빌드 | Vesper와 Stride의 디버그 APK에 ARM64, x86_64 바이너리와 JNI 포함. iOS는 오프라인 및 서버 접속 프로젝트의 소스·리소스와 Info.plist를 검사 |
+
+![동일한 월드의 Android 클라이언트](coop-native.png)
+
+### 한 월드에서 512개 연결 검증
+
+Foundry에 샤드 1개와 로컬 SQLite 저장소를 사용했습니다. 매 라운드 모든 소켓이 이동 입력을 보내고 각 입력 순번의 확인을 기다렸습니다. 첫 라운드 한 소켓만 F를 보냈고 두 시험 모두 512개 연결이 `released=true`를 받았습니다. 동일한 패킷의 디코딩 결과는 시험 프로세스 내부에서 공유합니다. 512개 클라이언트가 그래픽을 렌더링하거나 WAN을 통해 접속하는 시험은 수행하지 않았습니다.
+
+| 반경 | 평균 가시 인원 | 입력 확인 | 평균 응답 크기 | 전원 응답 p95 | 초당 완료 라운드 |
+|---|---:|---:|---:|---:|---:|
+| 제한 없음 | 512 | 20,480 | 26,456 B | 307.762 ms | 3.454 |
+| 3 m | 32.47 | 20,480 | 9,941 B | 293.913 ms | 3.715 |
+
+위 결과는 전체 클라이언트의 동기화 비용을 포함합니다. `--hz 10`은 서버에 설정한 목표 전송률입니다. 이 시험에서 전원 응답은 초당 10라운드에 도달하지 못했습니다. 장시간 운영, 다중 서버 장애 복구, 실물 휴대폰과 태블릿의 성능, Apple 플랫폼의 빌드·실행·서명과 원격 CI는 검증하지 않았습니다.
+
+```powershell
+.\haeon.cmd test
+.\haeon.cmd web examples/Foundry --out .\Shared5
+python tests/test_network.py .\Shared5
+.\haeon.cmd loadtest .\Shared5 --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true --store .\out\all.db
+.\haeon.cmd loadtest .\Shared5 --clients 512 --shards 1 --rounds 40 --hz 10 --interest 3 --signal F released true --store .\out\near.db
+```
+
+### 저장된 512개 프로필로 재접속
+
+기본 실험장은 깊이 40m입니다. 512명을 배치할 때 시작점 또는 이동 경로가 플랫폼 밖에 있는 플레이어는 추락 후 재생성되면서 시선이 초기화될 수 있습니다. 첫 시험에서 이 경우를 발견해 [넓은 바닥과 시작점 설정](../examples/arena.patch.json)을 적용한 별도 시험을 추가했습니다. 바닥은 96×112m이며 나머지 물리와 규칙은 동일합니다.
+
+```powershell
+.\haeon.cmd init .\Arena --template foundry
+.\haeon.cmd patch .\Arena "@examples/arena.patch.json"
+.\haeon.cmd web .\Arena --out .\ArenaWeb
+.\haeon.cmd loadtest .\ArenaWeb --clients 512 --shards 1 --rounds 40 --hz 10 --interest 3 --signal F released true --store .\out\profiles.db --reconnect
+.\haeon.cmd storage .\out\profiles.db --backup .\out\profiles-copy.db
+```
+
+동시에 512명이 한 샤드에서 40라운드를 실행했습니다. 모든 연결에서 공유 이벤트를 관측했습니다. 전원 응답 p95는 292.28ms였고 초당 3.73라운드를 완료했습니다. 측정이 끝난 뒤 이동 중지를 8회 보내고 서버 프로세스를 정상 종료했습니다. 같은 DB로 서버를 다시 시작하고 한 번에 최대 32개씩 재접속했습니다. 512개 모두 이전 ID, 샤드, 월드 진행과 시선을 복구했고 첫 수신 위치가 DB와 1cm 이내로 일치했습니다. SQLite 무결성 검사와 백업에서도 512명과 월드 1개를 확인했습니다. [측정 JSON](measurements-0.5.json)에 각 조건의 명령 결과가 있습니다.
+
+[네이티브와 브라우저 연결 방법](advanced.md)에서 설치, 프로필, 기기 검사 명령을 확인할 수 있습니다.
+
+# 0.4.0 측정 기록
+
+아래는 당시 버전에서 측정한 값입니다. 현재 버전의 측정과 조건이 다른 항목은 별도 기록으로 보존합니다.
 
 Windows x64, Release, Intel UHD Graphics 770 환경에서 실행했습니다. 수치는 [고급 기능 가이드](advanced.md)의 예제와 설정에 한정됩니다.
 

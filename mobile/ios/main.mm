@@ -6,7 +6,7 @@
 #include <exception>
 namespace hm = hn::mobile;
 
-@interface Game : GLKViewController <AVAudioPlayerDelegate>
+@interface Game : GLKViewController <AVAudioPlayerDelegate, NSURLSessionTaskDelegate>
 @end
 
 @implementation Game {
@@ -19,7 +19,11 @@ namespace hm = hn::mobile;
     CGPoint _anchor, _look;
     float _x, _y, _pitch, _yaw;
     int _flags;
-    BOOL _live;
+    BOOL _live, _waiting;
+    NSURLSession* _transport;
+    NSURL* _remote;
+    NSString* _token;
+    NSTimeInterval _retry;
 }
 - (BOOL)prefersStatusBarHidden {
     return YES;
@@ -57,6 +61,22 @@ namespace hm = hn::mobile;
         [EAGLContext setCurrentContext:_context];
         hm::boot(_directory.UTF8String, file.UTF8String);
         auto keys = hm::bindings();
+        auto address = hm::endpoint();
+        if (!address.empty()) {
+            NSString* key = @(address.c_str());
+            _remote = [NSURL URLWithString:key];
+            _transport =
+                [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration
+                                              delegate:self
+                                         delegateQueue:NSOperationQueue.mainQueue];
+            NSUserDefaults* prefs = NSUserDefaults.standardUserDefaults;
+            _token = [prefs stringForKey:key];
+            if (!_token) {
+                NSString* ids = [NSUUID.UUID.UUIDString stringByAppendingString:NSUUID.UUID.UUIDString];
+                _token = [ids.lowercaseString stringByReplacingOccurrencesOfString:@"-" withString:@""];
+                [prefs setObject:_token forKey:key];
+            }
+        }
         NSMutableArray* labels = [NSMutableArray arrayWithObjects:@"Jump", @"Use", @"↺", nil];
         for (char ch : keys)
             [labels addObject:[NSString stringWithFormat:@"%c", ch]];
@@ -67,10 +87,11 @@ namespace hm = hn::mobile;
         [bar.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-12].active = YES;
         [bar.widthAnchor constraintEqualToAnchor:guide.widthAnchor multiplier:.54].active = YES;
         [bar.heightAnchor constraintEqualToConstant:56].active = YES;
-        bar.contentSize = CGSizeMake(labels.count * 76, 56);
+        bar.contentSize = CGSizeMake((labels.count - (_remote ? 1 : 0)) * 76, 56);
         for (NSUInteger j = 0; j < labels.count; j++) {
             UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
-            b.frame = CGRectMake(j * 76, 0, 70, 54);
+            if (_remote && j == 2) continue;
+            b.frame = CGRectMake((j - (_remote && j > 2 ? 1 : 0)) * 76, 0, 70, 54);
             b.backgroundColor = [UIColor colorWithWhite:.05 alpha:.64];
             [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
             [b setTitle:labels[j] forState:UIControlStateNormal];
@@ -155,6 +176,40 @@ namespace hm = hn::mobile;
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer*)player successfully:(BOOL)ok {
     [_voices removeObject:player];
 }
+- (void)URLSession:(NSURLSession*)session
+                          task:(NSURLSessionTask*)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+                    newRequest:(NSURLRequest*)request
+             completionHandler:(void (^)(NSURLRequest*))completionHandler {
+    completionHandler(nil);
+}
+- (void)exchange {
+    if (!_remote || _waiting || NSDate.timeIntervalSinceReferenceDate < _retry) return;
+    auto body = hm::upload();
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:_remote];
+    request.HTTPMethod = @"POST";
+    request.timeoutInterval = 9;
+    request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [request setValue:_token forHTTPHeaderField:@"X-Haeon-Profile"];
+    _waiting = YES;
+    [[_transport dataTaskWithRequest:request
+                   completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+                     self->_waiting = NO;
+                     if (error || [(NSHTTPURLResponse*)response statusCode] != 200 || !data.length ||
+                         data.length > 8388608) {
+                         self->_retry = NSDate.timeIntervalSinceReferenceDate + 1;
+                         return;
+                     }
+                     try {
+                         self->_retry = 0;
+                         hm::receive(std::string((const char*)data.bytes, data.length));
+                     } catch (const std::exception& e) {
+                         self->_live = NO;
+                         self->_status.text = @(e.what());
+                     }
+                   }] resume];
+}
 - (void)glkView:(GLKView*)view drawInRect:(CGRect)rect {
     if (!_live || !view.drawableWidth || !view.drawableHeight) return;
     try {
@@ -162,7 +217,8 @@ namespace hm = hn::mobile;
                               _pitch, _yaw, _flags);
         _flags = 0;
         _pitch = _yaw = 0;
-        _status.text = @(text.c_str());
+        [self exchange];
+        _status.text = _retry ? @"Reconnecting..." : @(text.c_str());
         auto data = hm::audio();
         if (data.size() > 2) {
             NSData* json = [NSData dataWithBytes:data.data() length:data.size()];

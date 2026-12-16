@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -18,7 +19,7 @@ from spec import file_hash, require
 from terrain import bake
 
 HOME = Path(__file__).resolve().parents[1]
-CORE = ["world", "geometry", "model", "physics", "stream", "virtual", "animation"]
+CORE = ["world", "geometry", "model", "physics", "stream", "virtual", "animation", "matching", "replica"]
 
 
 def call(args, base, env=None):
@@ -100,6 +101,72 @@ def scene(folder, root, game, refs, ops):
     )
 
 
+def emulator_test(a, apk, revision, adb):
+    # The serial must belong to an emulator. Never choose a device implicitly.
+    command = [str(adb), "-P", str(a.adb_port), "-s", a.emulator]
+
+    def command_bytes(*args, required=True, timeout=20):
+        proc = subprocess.run([*command, *args], capture_output=True, timeout=timeout)
+        if required:
+            require(proc.returncode == 0, proc.stderr.decode("utf8", "replace")[-600:] or "ADB call failed")
+        return proc.stdout if proc.returncode == 0 else b""
+
+    def text(*args, **kwargs):
+        return command_bytes(*args, **kwargs).decode("utf8", "replace").strip()
+
+    require(
+        text("shell", "getprop", "ro.kernel.qemu") == "1"
+        or text("shell", "getprop", "ro.boot.qemu") == "1",
+        "Expected Android emulator",
+    )
+    require(text("shell", "getprop", "sys.boot_completed") == "1", "Emulator is not ready")
+    require(not text("shell", "pm", "path", a.bundle, required=False), "Use a new test bundle identifier")
+    installed = text("install", str(apk), timeout=150)
+    require("Success" in installed, installed[-800:])
+    launched = text("shell", "am", "start", "-W", "-n", a.bundle + "/dev.haeon.Player", timeout=60)
+    require("Status: ok" in launched, launched[-800:])
+    deadline = time.monotonic() + 100
+    report = None
+    dimensions = ""
+    while time.monotonic() < deadline:
+        time.sleep(0.6)
+        if report is None:
+            contents = text(
+                "exec-out", "run-as", a.bundle, "cat", "files/haeon-report.json", required=False
+            )
+            if not contents.startswith("{"):
+                continue
+            report = json.loads(contents)
+            if not report.get("ok"):
+                break
+        dimensions = text("exec-out", "run-as", a.bundle, "cat", "files/frame.ok", required=False)
+        if re.fullmatch(r"[0-9]+x[0-9]+", dimensions):
+            break
+        dimensions = ""
+    require(report, "No replay report from " + a.bundle)
+    if a.report:
+        with Path(a.report).open("x", encoding="utf8") as stream:
+            json.dump(report, stream, ensure_ascii=False, indent=2)
+    require(report.get("ok"), str(report.get("error", "Replay failed")))
+    require(
+        report["snapshot"]["revision"] == revision and dimensions, "Failed first frame or wrong revision"
+    )
+    if a.capture:
+        image = command_bytes("exec-out", "screencap", "-p")
+        require(image.startswith(b"\x89PNG\r\n\x1a\n"), "Expected emulator PNG")
+        with Path(a.capture).open("xb") as stream:
+            stream.write(image)
+    return dict(
+        serial=a.emulator,
+        bundle=a.bundle,
+        display=dimensions,
+        frame=report["snapshot"]["frame"],
+        won=report["snapshot"]["won"],
+        report=a.report,
+        capture=a.capture,
+    )
+
+
 def android(a, root, game, refs):
     sdk = Path(a.sdk or os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME", "")).resolve()
     ndk = Path(a.ndk or os.environ.get("ANDROID_NDK_HOME") or sdk / "ndk/28.2.13676358").resolve()
@@ -109,6 +176,27 @@ def android(a, root, game, refs):
         platform.system()
     ]
     ext = ".exe" if os.name == "nt" else ""
+    adb = Path(a.adb or sdk / "platform-tools" / ("adb" + ext)).resolve()
+    if a.emulator:
+        require(
+            re.fullmatch("emulator-[0-9]{4,5}", a.emulator) and 1 <= a.adb_port <= 65535,
+            "Invalid emulator or port",
+        )
+        require(
+            (a.ops is not None or a.endpoint) and not a.unsigned and adb.is_file(),
+            "Emulator check requires adb, --ops or --connect, and debug signing",
+        )
+        for output, suffix in ((a.report, ".json"), (a.capture, ".png")):
+            if output:
+                dst = Path(output)
+                require(not dst.exists() and dst.suffix == suffix, "Choose a new " + suffix + " output")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+        require(
+            not a.report or Path(a.report).resolve() != Path(a.capture or ".").resolve(),
+            "Distinct output paths required",
+        )
+    else:
+        require(not a.report and not a.capture, "Use --emulator for reports")
     cxx = ndk / "toolchains/llvm/prebuilt" / host / "bin" / ("clang++" + ext)
     jdk = os.environ.get("JAVA_HOME")
 
@@ -138,6 +226,13 @@ def android(a, root, game, refs):
             (base / name).write_text(
                 src.replace("__TITLE__", title)
                 .replace("__REV__", stamp.hexdigest())
+                .replace(
+                    "__NETWORK__",
+                    '<uses-permission android:name="android.permission.INTERNET"/>' if a.endpoint else "",
+                )
+                .replace(
+                    "__CLEAR__", "true" if a.endpoint and a.endpoint.startswith("http://") else "false"
+                )
                 .replace("__DEBUG__", "false" if a.unsigned else "true")
                 .replace("__BUNDLE__", a.bundle),
                 encoding="utf8",
@@ -287,6 +382,7 @@ def android(a, root, game, refs):
         path=str(output),
         abis=abis,
         debugSigned=not a.unsigned,
+        test=emulator_test(a, output, game["revision"], adb) if a.emulator else None,
         sha256=file_hash(output),
         revision=game["revision"],
     )
@@ -310,13 +406,20 @@ def ios(a, root, game, refs):
             + [HOME / "src" / (n + ".cpp") for n in CORE]
             + [HOME / "mobile/runtime.cpp", HOME / "mobile/runtime.hpp"]
         ):
-            if path.name in ("renderer.hpp", "platform.hpp", "rays.hpp"):
+            if path.name in ("renderer.hpp", "platform.hpp", "rays.hpp", "winclient.hpp"):
                 continue
             shutil.copyfile(path, base / path.name)
         for name in ("CMakeLists.txt", "Info.plist"):
             src = (base / name).read_text(encoding="utf8")
             (base / name).write_text(
-                src.replace("__BUNDLE__", a.bundle).replace("__TITLE__", escape(game["title"])),
+                src.replace("__BUNDLE__", a.bundle)
+                .replace("__TITLE__", escape(game["title"]))
+                .replace(
+                    "__NETWORK__",
+                    "<key>NSLocalNetworkUsageDescription</key><string>Connect to the configured game server.</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>"
+                    if a.endpoint
+                    else "",
+                ),
                 encoding="utf8",
             )
         base.rename(output)
@@ -333,4 +436,6 @@ def package(a, root, game, refs):
     require(
         re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+", a.bundle), "Invalid app identifier"
     )
+    if a.endpoint:
+        game = {**game, "endpoint": a.endpoint, "qaReport": bool(getattr(a, "emulator", None))}
     return (android if a.cmd == "android" else ios)(a, root, game, refs)

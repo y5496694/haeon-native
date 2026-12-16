@@ -1,6 +1,7 @@
 // Native GLES 3 renderer used by both mobile platforms. No DOM or JavaScript runtime.
 #include "runtime.hpp"
 #include "geometry.hpp"
+#include "client.hpp"
 #include "checks.hpp"
 #if !defined(__APPLE__)
 #include <GLES3/gl3.h>
@@ -21,6 +22,10 @@ struct Player {
     std::map<string, GLuint> textures;
     std::map<string, GLint> locations;
     string keys;
+    Client client;
+    bool online = false;
+    int reported = -1;
+    string reportedState;
     GLuint program = 0, instances = 0, depth = 0, empty = 0, fb = 0;
     int dim = 1024;
     double lag = 0;
@@ -291,14 +296,16 @@ void boot(const string& root, const string& save) {
     p->savePath = path(save);
     auto script = path(root) / "startup.json";
     auto project = readJson(path(root) / "game.json");
+    p->online = project.has("endpoint");
     J state;
     try {
-        if (!fs::exists(script) && fs::exists(p->savePath)) state = readJson(p->savePath);
+        if (!p->online && !fs::exists(script) && fs::exists(p->savePath)) state = readJson(p->savePath);
     } catch (...) {
     }
     if (state.str("revision") != project.str("revision")) state = J{};
     p->w = std::make_unique<World>(std::move(project), path(root), state);
     p->scene = std::make_unique<Scene>(*p->w);
+    if (p->online) p->scene->prepareAvatars();
     p->initialize();
     if (fs::exists(script)) p->replay(readJson(script));
     active = std::move(p);
@@ -307,7 +314,7 @@ string frame(int width, int height, double seconds, float side, float forward, f
              int buttons) {
     require(active && width > 0 && height > 0, "Renderer not initialized");
     auto& p = *active;
-    if (buttons & 4) {
+    if (!p.online && (buttons & 4)) {
         p.w = std::make_unique<World>(p.w->data, p.w->folder);
         p.scene = std::make_unique<Scene>(*p.w);
         for (auto& b : p.buffers) {
@@ -322,22 +329,52 @@ string frame(int width, int height, double seconds, float side, float forward, f
     p.pending |= buttons;
     w.look(A{w.pitch + pitchDelta, w.yaw + yawDelta});
     p.lag += std::clamp(seconds, .0, .12);
-    while (p.lag >= 1. / 60) {
+    while (p.online || p.lag >= 1. / 60) {
         Input input{side, forward, side * side + forward * forward > .8f, bool(p.pending & 1),
                     bool(p.pending & 2)};
         for (int i = 0; i < int(p.keys.size()); i++)
             if (p.pending & (8 << i)) input.buttons.push_back(p.keys.substr(i, 1));
         p.pending = 0;
+        if (p.online) {
+            p.client.sample(input);
+            p.lag = 0;
+            break;
+        }
         w.tick(input);
         p.lag -= 1. / 60;
     }
     p.render(width, height);
-    if (w.won) return w.data.at("hud").str("ending", "Complete");
-    if (w.frame < w.messageUntil) return w.message;
-    return w.prompt.empty() ? w.objective : w.prompt;
+    string prefix;
+    if (p.online) {
+        if (w.local.empty()) return "Connecting...";
+        prefix = "ONLINE  " + std::to_string(w.remote.fields().size()) + "     ";
+    }
+    if (w.won) return prefix + w.data.at("hud").str("ending", "Complete");
+    if (w.frame < w.messageUntil) return prefix + w.message;
+    return prefix + (w.prompt.empty() ? w.objective : w.prompt);
+}
+string endpoint() {
+    return active->w->data.str("endpoint");
+}
+string upload() {
+    return active->client.request(*active->w);
+}
+void receive(const string& raw) {
+    auto& p = *active;
+    auto& w = *p.w;
+    p.client.receive(w, raw);
+    int count = int(w.remote.fields().size());
+    if (!w.data.yes("qaReport")) return;
+    auto current = w.state.dump();
+    if (p.reported != count || p.reportedState != current || p.client.seq % 30 == 0) {
+        p.reportedState = std::move(current);
+        writeJson(p.savePath.parent_path() / "haeon-report.json",
+                  J{{"ok", true}, {"snapshot", w.snapshot()}, {"players", count}, {"ack", p.client.seq}});
+        p.reported = count;
+    }
 }
 void save() {
-    if (active) writeJson(active->savePath, active->w->snapshot());
+    if (active && !active->online) writeJson(active->savePath, active->w->snapshot());
 }
 string bindings() {
     return active ? active->keys : "";

@@ -1,0 +1,5 @@
+[
+  {"op":"replace","path":"/entities/floor/size","value":[96,1,112]},
+  {"op":"replace","path":"/world/spawn","value":[0,0.05,29]},
+  {"op":"add","path":"/world/spawnSpacing","value":0.85}
+]

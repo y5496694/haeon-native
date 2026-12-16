@@ -1,4 +1,4 @@
-# 0.4 제작과 운영 가이드
+# 0.5 제작과 운영 가이드
 
 저장소 루트에서 실행합니다. PowerShell 예시의 `.\haeon.cmd`는 다른 운영체제에서 `python3 cli/haeon.py`로 바꿀 수 있습니다. Windows 전용 명령은 아래에 별도로 표시합니다. 입력에는 `@파일`, 표준 입력 `-` 또는 JSON 문자열을 사용합니다. 빌드 산출물은 새 경로를 지정합니다.
 
@@ -57,7 +57,49 @@ F는 팔 들기, G는 목표점에 손목 맞추기, H는 휴식입니다. [모�
 - `clip`의 `fade` 단위는 60Hz 틱입니다. `rate`는 재생 배수, `loop:false`는 마지막 프레임 유지입니다. 그래프가 지정된 모델에서는 다음 틱의 전환 규칙도 확인하세요.
 - `layer`는 선택한 노드와 자손에 한 개의 오버레이를 적용합니다. `additive:true`는 바인드 자세 기준의 차이를 더합니다. `weight:0` 또는 `clip` 생략으로 해제합니다.
 - `pose`로 GLB 노드 번호와 부모를 확인합니다. `ik`는 연결된 root, mid, tip 세 노드가 필요합니다. `target`과 `pole`은 모델 공간의 목표점과 굽힘 방향 기준점입니다. 도달 거리를 제한하고 `weight`로 영향을 조절합니다. 같은 root를 지정하고 weight 0으로 해제합니다. 여러 체인은 순차적으로 계산합니다.
-- GLB 2.0의 STEP, LINEAR, CUBICSPLINE 및 회전 보간을 지원합니다. CPU 스키닝은 정점당 관절 네 개까지 사용합니다. 모션 매칭, 얼굴 모프와 범용 리타기팅은 포함되지 않습니다.
+- GLB 2.0의 STEP, LINEAR, CUBICSPLINE 및 회전 보간을 지원합니다. CPU 스키닝은 정점당 관절 네 개까지 사용합니다. 범용 리타기팅은 지원하지 않습니다.
+
+### 모션 매칭과 표정 제어
+
+```powershell
+.\haeon.cmd init .\Actor --template stride
+.\haeon.cmd simulate .\Actor --ops "@.\Actor\route.json" --save .\actor-state.json
+.\haeon.cmd run .\Actor
+```
+
+![Android에서 터치로 달리기를 선택한 Stride](stride-android.png)
+
+`examples/Stride`의 GLB에는 Stand, Walk, Run 클립과 Blink, Smile 모프가 있습니다. 재생 중 F, G, H, J, K가 각 규칙을 실행합니다. 모델을 직접 만들 때는 이동하는 최상위 TRS 노드와 비교할 관절을 지정하고 시작 클립을 지정하세요. 이 기능은 독립 모델을 대상으로 하며 물리 바디, 기존 이동 트랙, 페이지 엔티티와 상태 그래프를 같이 쓸 수 없습니다.
+
+```json
+{
+  "motionSet": {
+    "root": 3,
+    "joints": [5, 6, 7, 8, 2],
+    "clips": ["Stand", "Walk", "Run"],
+    "stride": 3,
+    "trajectoryWeight": 4,
+    "poseWeight": 0.6,
+    "velocityWeight": 0.016
+  }
+}
+```
+
+`match`는 호출 시 후보를 검색합니다. 처음 사용할 때 경로, 관절 위치와 속도를 샘플링하고 같은 리그와 설정에서 캐시를 공유합니다. `stride`는 60Hz 기준 틱 간격이며 후보 상한은 50,000개입니다. `velocity`와 `future`는 모델 로컬 수평 속도입니다. 첫 0.2초와 이후 0.4초를 누적한 경로, 현재 관절과 후보 관절의 위치·속도 오차를 가중 합산합니다. 선택한 클립의 시작 위상은 `pose.anim.offset`, 비용과 후보 수는 `pose.anim.match`에서 확인합니다. `drive`의 기본값은 true이며 반복 재생을 고려해 수평 루트 이동을 엔티티에 적용합니다. 자동 장애물 회피나 발 고정은 별도로 구성해야 합니다.
+
+```json
+[
+  {"op":"match","id":"bot","velocity":[0,0,1],"future":[0,0,2],"fade":9},
+  {"op":"step","frames":20},
+  {"op":"morph","id":"bot","node":4,"index":1,"weight":1,"fade":8},
+  {"op":"step","frames":8},
+  {"op":"pose","id":"bot"},
+  {"op":"inspect","id":"bot"},
+  {"op":"morph","id":"bot","node":4,"index":1}
+]
+```
+
+`morph`의 node는 GLB 노드 번호이며 index는 그 노드의 메시에서 0부터 시작하는 타깃 번호입니다. `pose.morphs`에서 이름과 현재 가중치를 조회합니다. 노드·메시 기본값, 애니메이션의 weights 채널, 레이어와 수동 가중치를 사용합니다. 수동 값을 생략하면 클립 가중치로 복귀합니다. 정점 위치와 법선 변위가 스키닝 전에 적용됩니다. 예제의 GLB와 프로젝트를 재생성하려면 새 폴더에 `python examples/create_studio.py .\Generated --stride`를 실행합니다.
 
 ## 영속 월드와 협동
 
@@ -81,22 +123,39 @@ try {
 
 | 설정 | 동작 |
 |---|---|
-| `--players` | 각 독립 월드의 접속 한도 1~32. 0은 정적 웹 제공 |
+| `--players` | 각 독립 월드의 접속 한도 1~512. 0은 정적 웹 제공 |
 | `--shards` | 1~128개 독립 프로세스. 같은 월드에 참여할 때만 물리와 규칙을 공유 |
 | `--hz` | 10, 12, 15, 20 중 선택. 60Hz 고정 틱을 묶어서 전송. 입력 적용도 해당 간격으로 올림 |
 | `--interest` | 반경 밖 다른 플레이어를 전송에서 제외. 0은 제한 해제. 공통 월드 상태는 공유 |
 | `--store` | 웹 루트 밖 SQLite WAL 파일. 게임 리비전과 샤드 수가 같은 경우에만 재시작 |
 | `--profile` | CLI 재접속 키 파일. 서버 주소별로 따로 보관. 브라우저는 탭별 sessionStorage 사용 |
 
-`/room.json`에서 가용 인원과 각 샤드 접속 수를 확인합니다. 압축 가능 클라이언트에는 `haeon.pack.v1`로 변경분을 묶어 보냅니다. 서버는 접속 직후와 40회마다 전체 상태를 보내고 중간에는 월드 변경분과 현재 보이는 플레이어 목록을 전송합니다. CLI와 브라우저는 직전 프레임 번호를 대조합니다.
+`/room.json`에서 가용 인원과 각 샤드 접속 수를 확인합니다. 지원하는 WebSocket 클라이언트는 `haeon.grid.v2`로 압축된 월드와 고정 길이 플레이어 레코드를 받습니다. 이전 `haeon.pack.v1`도 지원합니다. 서버는 접속 직후와 40회마다 전체 상태를 보내고 중간에는 월드 변경분과 현재 보이는 플레이어 목록을 전송합니다. CLI와 브라우저는 직전 프레임 번호를 대조합니다.
 
 약 1초마다 변경된 월드와 프로필의 상태를 한 트랜잭션에 저장합니다. 정상 종료 시 마지막 상태를 기록합니다. 비정상 종료 시 마지막 커밋 이후 진행은 손실될 수 있습니다. 빈 샤드는 정지합니다. 월드 DB는 단일 서버 프로세스가 관리합니다. `storage`가 무결성을 검사하며 `--backup`으로 생성한 사본은 `serve --store`의 입력이 됩니다. 로드 테스트에는 매번 새 DB 경로를 사용하세요.
 
-기본 서비스 범위는 로컬 및 신뢰하는 사설망입니다. 프로필은 재접속용 비밀 값이므로 공개 저장소에 넣지 마세요. 공개 서비스용 로그인·TLS 종단, 운영자 권한, 서버 간 캐릭터 이전, 장애 조치와 매치메이킹은 별도 작업이 필요합니다. 하나의 거대한 공유 월드나 무중단 클러스터로 검증한 구성은 아닙니다.
+기본 서비스 범위는 로컬 및 신뢰하는 사설망입니다. 프로필은 재접속용 비밀 값이므로 공개 저장소에 넣지 마세요. 공개 서비스용 로그인·TLS 종단, 운영자 권한, 서버 간 캐릭터 이전, 장애 조치와 매치메이킹은 별도 작업이 필요합니다. 단일 월드의 최대 설정과 실제 달성한 처리량은 [검증 기록](validation.md)에서 확인하세요.
+
+### PC와 앱에서 같은 월드 열기
+
+```powershell
+.\haeon.cmd web examples/Foundry --out .\Shared
+$room = .\haeon.cmd serve .\Shared --port 8090 --players 8 --store .\out\world5.db | ConvertFrom-Json
+if (-not $room.ok) { throw $room.message }
+$room.url
+.\haeon.cmd run examples/Foundry --connect $room.url --updates 30 --profile .\out\windows.profile
+.\haeon.cmd android examples/Foundry --connect http://10.0.2.2:8090 --bundle dev.example.foundry --abi x86_64 --out .\coop.apk
+```
+
+서버는 종료 명령 `.\haeon.cmd server $room.session --stop`을 실행할 때까지 유지합니다. Windows에서 `--updates`를 빼면 창이 열립니다. 에뮬레이터용 예시 주소 `10.0.2.2`는 호스트 루프백입니다. 실기기에서는 [LAN 실행 절차](production.md)에 따라 실제 PC의 사설 주소로 서버를 바인딩하고 그 주소를 `--connect`에 넣습니다. iOS 프로젝트도 내보내기 시 같은 옵션을 사용합니다. 앱은 주소와 샤드 번호를 빌드에 포함합니다. 접속 대상과 프로젝트 리비전이 일치해야 합니다. 브라우저가 여러 월드 중 같은 곳을 선택하도록 `?shard=0`을 붙입니다.
+
+네이티브 클라이언트는 `POST /input?shard=0`에 입력과 프로젝트 리비전을 전송하며 시뮬레이션이 해당 입력을 처리한 후 응답을 받습니다. 0.45초 동안 입력이 없으면 이동을 멈추고 3초 이후에는 유휴 연결을 정리합니다. 온라인 모드에서 로컬 초기화, 저장과 불러오기는 비활성화됩니다. Android와 iOS는 접속 주소별 개인 키를 앱 데이터에 저장합니다. Windows에서는 `--profile`로 `join`과 같은 형식의 파일을 사용합니다. 같은 프로필이 동시 접속하지 않게 하세요. `--store`를 사용하는 서버에서만 재시작 후 위치가 유지됩니다. 프로젝트나 APK에 키를 포함하지 마세요.
+
+HTTP 접속은 사설 주소와 루프백 개발용입니다. 신뢰할 수 있는 네트워크에서만 테스트하세요. 브라우저와 CLI는 WebSocket을 사용하고 네이티브 앱은 전체 가시 상태를 HTTP로 받습니다. 공개 서버에 필요한 접근 제어와 운영 인프라는 제공하지 않습니다. 한 월드의 시작 위치는 `world.playerSpawns` 배열로 지정할 수 있습니다. 생략하면 `world.spawnSpacing` 간격(기본 0.85)으로 시작점 주변에 차례로 배치합니다.
 
 ## 네이티브 Android와 iOS
 
-공유 C++ 시뮬레이션과 [OpenGL ES 3 렌더러](../mobile/runtime.cpp)를 앱에 직접 링크합니다. 앱은 로컬 싱글플레이를 지원합니다. 네트워크 플레이는 현재 브라우저와 CLI에서 가능합니다. 휴대폰·태블릿의 왼쪽 드래그로 이동하고 오른쪽으로 시점을 회전합니다. 사용·점프·초기화 외에 프로젝트 바인딩이 버튼으로 추가됩니다. 앱이 비활성화될 때 진행을 저장합니다. 이미지가 포함된 게임은 먼저 `python -m pip install -r requirements-mobile.txt`를 실행하세요.
+공유 C++ 시뮬레이션과 [OpenGL ES 3 렌더러](../mobile/runtime.cpp)를 앱에 직접 링크합니다. 기본값은 로컬 싱글플레이이며 `--connect`로 서버 접속용 앱을 빌드할 수 있습니다. 휴대폰·태블릿의 왼쪽 드래그로 이동하고 오른쪽으로 시점을 회전합니다. 사용·점프·초기화 외에 프로젝트 바인딩이 버튼으로 추가됩니다. 로컬 플레이 중 앱이 비활성화될 때 진행을 저장합니다. 이미지가 포함된 게임은 먼저 `python -m pip install -r requirements-mobile.txt`를 실행하세요.
 
 ### Android
 
@@ -126,3 +185,11 @@ python3 build.py archive --team "$APPLE_TEAM_ID"
 ### 앱 안에서의 자동 검사
 
 `android`와 `ios`에 `--ops "@examples/Vesper/route.json"`을 추가하면 앱이 기존 저장을 건너뛰고 매 실행 시 처음부터 자동 경로를 실행합니다. `step`, 게임 동작, `inspect`, `pose`, `geometry`, `stream`, `state`, `contacts`, `ray`, `path`, `look`, `event`, `audit`, `assert`가 지원됩니다. 결과는 앱 저장 파일 옆의 `haeon-report.json`에 기록됩니다. Android 디버그 앱에서는 `adb shell run-as dev.haeon.vesper cat files/haeon-report.json`으로 읽을 수 있습니다. iOS 시뮬레이터의 앱 데이터 컨테이너에서는 `Documents/haeon-report.json`을 읽습니다. 일반 플레이용 빌드에는 `--ops`를 생략하세요.
+
+### Android 에뮬레이터로 결과 수집하기
+
+```powershell
+.\haeon.cmd android examples/Stride --bundle dev.example.stridecheck --abi x86_64 --out .\stridecheck.apk --ops "@examples/Stride/route.json" --emulator emulator-5554 --report .\report.json --capture .\frame.png
+```
+
+실행 중인 가상 기기의 일련번호와 ABI를 확인한 후 지정합니다. CLI는 가상 기기임을 확인하고 이미 설치된 패키지와 기존 보고서·캡처 파일을 덮어쓰지 않습니다. 기본 ADB 서버 포트는 5037이며 `--adb-port`로 바꿀 수 있습니다. 성공 여부, 프로젝트 리비전과 첫 화면 표시를 확인한 뒤 결과를 반환합니다. 자동 검사는 패키지를 설치된 상태로 둡니다. 온라인 검사는 `--ops` 대신 `--connect`를 지정합니다. 앱에서 최초 응답을 받으면 `players`와 `ack`를 기록하며 상태·인원이 바뀌거나 응답 30회마다 앱 내부의 보고서를 갱신합니다. PC에 복사된 파일은 최초 검사 시점의 사본입니다.

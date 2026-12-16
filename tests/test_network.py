@@ -111,6 +111,43 @@ class Multiplayer(unittest.TestCase):
             finally:
                 cli("server", srv["session"], "--stop")
 
+    @unittest.skipUnless(sys.platform == "win32", "WinHTTP desktop player")
+    def test_desktop_resume(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            token = Path(scratch) / "player.profile"
+            store = Path(scratch) / "game.db"
+            srv = cli("serve", self.game, "--players", 2, "--store", store)
+            try:
+                ops = json.dumps(
+                    [dict(op="step", buttons=["F"], move=[0, 1], frames=21), dict(op="step", frames=48)]
+                )
+                initial = cli("join", srv["url"], "--profile", token, "--ops", ops)
+            finally:
+                cli("server", srv["session"], "--stop")
+            srv = cli("serve", self.game, "--players", 2, "--store", store)
+            try:
+                desktop = cli(
+                    "run",
+                    BASE / "examples/Foundry",
+                    "--mute",
+                    "--connect",
+                    srv["url"],
+                    "--updates",
+                    5,
+                    "--profile",
+                    token,
+                )
+                self.assertTrue(desktop["resumed"])
+                self.assertTrue(desktop["state"]["impact"])
+                self.assertAlmostEqual(initial["self"]["at"][2], desktop["at"][2], places=3)
+                guest = cli(
+                    "run", BASE / "examples/Foundry", "--mute", "--connect", srv["url"], "--updates", 3
+                )
+                self.assertFalse(guest["resumed"])
+            finally:
+                cli("server", srv["session"], "--stop")
+            self.assertEqual(cli("storage", store)["worlds"][0]["players"], 1)
+
     def test_interest_and_deltas(self):
         import zlib
 
@@ -138,6 +175,83 @@ class Multiplayer(unittest.TestCase):
                         before = msg["world"]["frame"]
                     self.assertGreater(patches, 40)
                     self.assertLess(patches, 44)
+
+        try:
+            asyncio.run(run())
+        finally:
+            cli("server", srv["session"], "--stop")
+
+    def test_persistent_load(self):
+        with tempfile.TemporaryDirectory(dir=self.game.parent) as scratch:
+            result = cli(
+                "loadtest",
+                self.game,
+                "--clients",
+                32,
+                "--rounds",
+                10,
+                "--signal",
+                "F",
+                "released",
+                "true",
+                "--store",
+                Path(scratch) / "players.db",
+                "--reconnect",
+                "--hz",
+                10,
+            )
+            self.assertEqual(result["state_witnesses"], 32)
+            self.assertEqual(result["recovery"]["profiles"], 32)
+            self.assertEqual(result["recovery"]["within_cm"], 32)
+            self.assertTrue(result["recovery"]["shared_state_checked"])
+
+    def test_native_and_websocket(self):
+        srv = cli("serve", self.game, "--players", 4)
+        url = srv["url"]
+
+        async def run():
+            async with ClientSession() as http, http.ws_connect(url + "room") as socket:
+                first = (await socket.receive_json())["id"]
+                headers = {"X-Haeon-Profile": "d" * 64}
+                async with http.get(url + "room.json") as info:
+                    revision = (await info.json())["revision"]
+
+                async def submit(k, code=200, **extra):
+                    message = {"input": {"seq": k, **extra}, "revision": revision}
+                    async with http.post(url + "input", headers=headers, json=message) as r:
+                        self.assertEqual(r.status, code)
+                        if code == 200:
+                            return await r.json()
+
+                await submit(1, 400, at=[0, 1, 0])
+                state = await submit(1, buttons=["F"])
+                self.assertNotIn("checkpoint", state)
+                self.assertIn(first, state["players"])
+                self.assertEqual(state["players"][state["id"]]["ack"], 1)
+                await submit(1, 400)
+                await wait(socket, lambda m: m["world"]["state"]["impact"])
+                if sys.platform == "win32":
+                    worker = asyncio.create_task(
+                        asyncio.to_thread(
+                            cli,
+                            "run",
+                            BASE / "examples/Foundry",
+                            "--mute",
+                            "--connect",
+                            url,
+                            "--updates",
+                            12,
+                        )
+                    )
+                    # Drain full snapshots during process startup, just as the browser does.
+                    while not worker.done():
+                        await socket.receive_json(timeout=8)
+                    client = await worker
+                    self.assertGreaterEqual(client["players"], 2)
+                    self.assertTrue(client["state"]["impact"])
+                    self.assertEqual(client["updates"], 12)
+                self.assertTrue((await submit(2))["world"]["state"]["impact"])
+                await wait(socket, lambda m: len(m["players"]) == 1)
 
         try:
             asyncio.run(run())

@@ -313,6 +313,17 @@ void Physics::move(Character& c, V desired, bool jump, float jumpSpeed, float se
         auto resolve = [&](bool floorOnly) {
             for (auto& b : bodies)
                 if (b.active) {
+                    // A rotation-independent sphere bounds the entire box. Keep terrain
+                    // columns open below the surface so a low spawn can still recover.
+                    auto delta = c.feet - b.center;
+                    if (!b.terrain) {
+                        float extent = (b.shape == Shape::sphere ? b.half.x : b.half.len()) + c.radius;
+                        if (fabsf(delta.x) > extent || fabsf(delta.z) > extent || delta.y > extent ||
+                            delta.y + c.height < -extent)
+                            continue;
+                    } else if (fabsf(b.q.v.x) + fabsf(b.q.v.z) == 0 &&
+                               delta.x * delta.x + delta.z * delta.z > b.half.sq() + .01f)
+                        continue;
                     for (int k = 0; k < 4; k++) {
                         V center = c.feet + up * (c.radius + (c.height - 2 * c.radius) * k / 3.f), n;
                         float dep;

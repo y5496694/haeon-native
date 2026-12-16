@@ -5,6 +5,7 @@ import contextlib
 import copy
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -364,6 +365,24 @@ def run(a, root, game):
         log=str(log),
         mute=a.mute,
     )
+    if a.cmd == "run":
+        url = endpoint(a)
+        require(0 <= a.updates <= 10000 and (not a.updates or url), "--updates requires --connect")
+        require(not a.profile or url, "--profile requires --connect")
+        if url:
+            if a.profile:
+                profile = Path(a.profile).resolve()
+                profile.parent.mkdir(parents=True, exist_ok=True)
+                if not profile.exists():
+                    with os.fdopen(
+                        os.open(profile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii"
+                    ) as file:
+                        file.write(secrets.token_hex(32))
+                require(profile.is_file() and profile.stat().st_size == 64, "Invalid profile")
+                boot["profile"] = str(profile)
+            boot.update(endpoint=url, updates=a.updates)
+            if a.updates:
+                a.wait = True
     if play:
         boot["ready"] = str(job / "ready.json")
     if live:
@@ -376,7 +395,7 @@ def run(a, root, game):
         boot["restore"] = s
     if not play:
         boot["ops"] = commands(a, game, job)
-    head = (not play) or (live and a.headless)
+    head = (not play) or (live and a.headless) or bool(boot.get("updates"))
     boot["headless"] = head
     w, h = map(int, a.size.lower().split("x"))
     require(320 <= w <= 7680 and 180 <= h <= 4320, "Invalid resolution")
@@ -403,6 +422,8 @@ def run(a, root, game):
             if not a.wait:
                 return res
         rc = proc.wait(timeout=None if play else a.timeout)
+        if play and boot.get("endpoint") and out.exists():
+            return read(out)
         if play:
             return dict(ok=rc == 0, exit=rc, log=str(log))
         require(out.exists(), "Runtime failed without a report")
@@ -428,6 +449,46 @@ def run(a, root, game):
             proc.kill()
             proc.wait()
         raise Invalid(str(e) + " | " + str(log)) from e
+
+
+def endpoint(a):
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    remote = getattr(a, "connect", None)
+    require(remote or not getattr(a, "shard", 0), "--shard needs a game server")
+    if not remote:
+        return None
+    url = urlsplit(remote)
+    require(
+        remote.startswith(("http://", "https://"))
+        and url.port != 0
+        and "@" not in url.netloc
+        and remote.isascii()
+        and not any(c.isspace() or c == "\\" for c in remote),
+        "Invalid server origin",
+    )
+    require(
+        url.scheme in ("https", "http")
+        and url.hostname
+        and not url.username
+        and not url.password
+        and url.path in ("", "/")
+        and not url.query
+        and not url.fragment
+        and 0 <= a.shard < 128,
+        "Use a server origin and shard 0..127",
+    )
+    if url.scheme == "http":
+        require(
+            url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_private,
+            "Plain HTTP only for trusted LAN or loopback",
+        )
+    require(
+        getattr(a, "ops", None) is None and not getattr(a, "load", None),
+        "Online clients use authoritative state",
+    )
+    return remote.rstrip("/") + "/input?shard=" + str(a.shard)
 
 
 def dispatch(a):
@@ -539,29 +600,56 @@ def dispatch(a):
     if cmd == "loadtest":
         require(not a.store or not Path(a.store).exists(), "Load testing requires a new store")
         require(
-            1 <= a.shards <= 128 and a.shards <= a.clients <= min(512, a.shards * 32),
-            "Maximum 32 clients per shard",
+            1 <= a.shards <= 128 and a.shards <= a.clients <= 512,
+            "Use up to 512 clients",
         )
         import asyncio
 
-        from room import test_room
+        from room import check_reconnect, test_room
 
-        server = dispatch(
-            argparse.Namespace(
-                cmd="serve",
-                project=a.project,
-                players=(a.clients + a.shards - 1) // a.shards,
-                shards=a.shards,
-                hz=a.hz,
-                store=a.store,
-                port=0,
-                bind="127.0.0.1",
+        signal = None
+        if a.signal:
+            config = read(Path(a.project) / "game.json")
+            key, field, value = a.signal
+            signal = (key, field, decode(value))
+            require(
+                a.shards == 1
+                and key in config.get("bindings", {})
+                and field in config["state"]
+                and config["state"][field] != signal[2],
+                "Use a binding and changed state value in one shared world",
             )
+
+        require(not a.reconnect or a.store, "--reconnect requires a new --store")
+        tokens = [secrets.token_hex(32) for _ in range(a.clients)] if a.reconnect else None
+        config = argparse.Namespace(
+            cmd="serve",
+            project=a.project,
+            players=(a.clients + a.shards - 1) // a.shards,
+            shards=a.shards,
+            interest=a.interest,
+            hz=a.hz,
+            store=a.store,
+            port=0,
+            bind="127.0.0.1",
         )
+        server = dispatch(config)
         try:
-            return dict(hz=a.hz, **asyncio.run(test_room(server["url"], a.clients, a.rounds, a.shards)))
+            result = asyncio.run(
+                test_room(server["url"], a.clients, a.rounds, a.shards, a.interest, signal, tokens)
+            )
+            result["hz"] = a.hz
         finally:
             dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+        if tokens:
+            server = dispatch(config)
+            try:
+                result["recovery"] = asyncio.run(
+                    check_reconnect(server["url"], a.store, tokens, a.shards, signal, a.rounds)
+                )
+            finally:
+                dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+        return result
     if cmd == "join":
         import asyncio
         from urllib.parse import urlsplit
@@ -615,7 +703,7 @@ def dispatch(a):
                 "Install requirements-server.txt with Python",
             )
             require(report.get("platform") == "web", "Export with web before hosting")
-            require(0 <= a.port <= 65535 and 0 <= a.players <= 32, "Invalid port or player limit")
+            require(0 <= a.port <= 65535 and 0 <= a.players <= 512, "Invalid port or player limit")
             bind = ipaddress.IPv4Address(a.bind)
             require(bind.is_private or bind.is_loopback, "Use loopback or a private LAN IPv4 address")
             if a.players:
@@ -629,7 +717,8 @@ def dispatch(a):
             interest = getattr(a, "interest", 0)
             store = str(Path(a.store).resolve()) if getattr(a, "store", None) else None
             require(
-                1 <= shards <= 128 and 0 <= interest <= 1000000, "Invalid shard count or interest radius"
+                1 <= shards <= 128 and (interest == 0 or 0.001 <= interest <= 1000000),
+                "Invalid shard count or interest radius",
             )
             require(
                 a.players or (shards == 1 and not store and not interest),
@@ -676,7 +765,7 @@ def dispatch(a):
         root.mkdir(parents=True, exist_ok=True)
         if a.template == "highlands":
             raw = highlands(a.side, a.density, a.seed)
-        elif a.template in ("vesper", "foundry", "atrium", "studio"):
+        elif a.template in ("vesper", "foundry", "atrium", "studio", "stride"):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
             if (example / "assets").exists():
@@ -749,6 +838,7 @@ def dispatch(a):
     if cmd in ("android", "ios"):
         import mobile
 
+        a.endpoint = endpoint(a)
         a.ops = data(a.ops)
         if a.ops is not None:
             check(a.ops, "ops")
@@ -842,6 +932,7 @@ def parser():
             add("--backup")
             continue
         if name in ("serve", "loadtest"):
+            add("--interest", type=float, default=0)
             add("--shards", type=int, default=1)
             add(
                 "--hz",
@@ -852,6 +943,17 @@ def parser():
             )
             add("--store")
         if name == "loadtest":
+            add(
+                "--signal",
+                nargs=3,
+                metavar=("KEY", "STATE", "JSON"),
+                help="A single sender changes a state value observed by every socket",
+            )
+            add(
+                "--reconnect",
+                action="store_true",
+                help="Save individual test profiles and validate them after a full server restart. Requires --store.",
+            )
             add("--clients", type=int, default=8)
             add("--rounds", type=int, default=100)
         if name == "join":
@@ -881,7 +983,7 @@ def parser():
             add("--bind", default="127.0.0.1")
             add("--port", type=int, default=0)
             add("--players", type=int, default=0)
-            add("--interest", type=float, default=0)
+
         add("project", help="Project directory" if name != "verify" else "Build directory")
         if name in ("android", "ios"):
             add("--out", required=True)
@@ -894,13 +996,21 @@ def parser():
                 add("--jar")
                 add("--abi", choices=["arm64-v8a", "x86_64", "both"], default="arm64-v8a")
                 add("--unsigned", action="store_true")
+                add(
+                    "--emulator",
+                    help="Install a fresh QA package only on this emulator serial and verify startup replay",
+                )
+                add("--adb", help="Android platform-tools adb path")
+                add("--adb-port", type=int, default=5037)
+                add("--report", help="Write a new JSON report for an emulator run")
+                add("--capture", help="Write a new emulator PNG screenshot")
             else:
                 add("--mode", choices=["project", "simulator", "device", "archive"], default="project")
                 add("--team")
         if name == "init":
             add(
                 "--template",
-                choices=["blank", "vesper", "foundry", "highlands", "atrium", "studio"],
+                choices=["blank", "vesper", "foundry", "highlands", "atrium", "studio", "stride"],
                 default="blank",
             )
             add("--title")
@@ -959,7 +1069,17 @@ def parser():
             add("--resume", action="store_true")
         if name == "send":
             add("session")
+        if name in ("android", "ios", "run"):
+            add("--connect", help="Native multiplayer server origin, such as http://127.0.0.1:8080")
+            add("--shard", type=int, default=0)
         if name == "run":
+            add(
+                "--updates",
+                type=int,
+                default=0,
+                help="Headless Windows network test with a fixed acknowledgment count",
+            )
+            add("--profile", help="Private resume key file for a trusted server with --store")
             add("--wait", action="store_true")
         if name in ("benchmark", "capture", "trace", "record", "simulate", "send"):
             add("--ops", default="[]", help="Operation array, @file or - for stdin")

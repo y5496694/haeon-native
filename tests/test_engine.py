@@ -86,6 +86,32 @@ class Engine(unittest.TestCase):
         self.root = self.base / "Studio"
         self.cli("init", "--template", "studio")
 
+    def test_motion_matching_morph_and_restore(self):
+        self.root = self.base / "Stride"
+        self.cli("init", "--template", "stride")
+        save = self.base / "actor.json"
+        route = self.cli("simulate", "--ops", "@" + str(self.root / "route.json"), "--save", save)
+        results = route["results"]
+        self.assertEqual([p["clip"] for p in results[::2]], ["Walk", "Run", "Stand", "Stand"])
+        self.assertEqual(results[0]["anim"]["match"]["candidates"], 48)
+        self.assertGreater(results[3]["at"][0] - results[1]["at"][0], 1.6)
+        self.assertEqual(results[3]["at"], results[7]["at"])
+        self.assertEqual(results[6]["morphs"][1]["name"], "Smile")
+        self.assertAlmostEqual(results[6]["morphs"][1]["weight"], 1)
+        pose = dict(op="pose", id="bot")
+        restored = self.sim(pose, dict(op="inspect", id="bot"), flags=("--load", save))["results"]
+        self.assertEqual(restored[0]["morphs"], results[6]["morphs"])
+        self.assertEqual(restored[1]["at"], results[7]["at"])
+        control = dict(op="morph", id="bot", node=4, index=0)
+        poses = self.sim(dict(op="step", frames=28), pose, dict(control, weight=0), pose, control, pose)[
+            "results"
+        ]
+        weights = [p["morphs"][0]["weight"] for p in poses]
+        self.assertGreater(weights[0], 0.96)
+        self.assertEqual(weights[1], 0)
+        self.assertEqual(weights[0], weights[2])
+        self.sim(dict(control, index=8, weight=0.5), pose, fail=True)
+
     def test_virtual_import(self):
         source = self.base / "model.obj"
         source.write_text("v -1 0 0\nv 1 0 0\nv 1 2 0\nv -1 2 0\nf 1 2 3 4\n", encoding="ascii")

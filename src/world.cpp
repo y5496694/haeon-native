@@ -88,6 +88,7 @@ void World::addEntities(const J& dict, const string& cell) {
         e.id = id;
         e.cell = cell;
         e.spec = &d;
+        if (d.has("radius")) sensorIds.insert(id);
         e.pos = vec(d.at("at"));
         e.rot = Q::euler(vec(d.at("rot")));
         e.clip = d.str("clip");
@@ -205,6 +206,11 @@ void World::animate(Entity& e) {
             break;
         }
     }
+    if (e.anim.has("match")) {
+        driveMotion(e);
+        return;
+    }
+    if (e.anim.has("anchor")) e.pos = vec(e.anim.at("anchor"));
     auto& m = d.at("motion");
     if (m.null()) return;
     float t = frame * dt + m.num("phase"), phase = t / m.num("period", 4);
@@ -335,6 +341,16 @@ void World::action(const J& a, int depth) {
         asset(name);
         if (a.yes("loop")) loops[name] = a.num("db");
         sounds.push_back({name, a.num("db"), a.yes("loop"), {}});
+    } else if (op == "morph") {
+        auto& e = entity(id);
+        require(e.spec->str("kind") == "model", "Morph requires a model");
+        string name = std::to_string(a.integer("node")) + "/" + std::to_string(a.integer("index"));
+        if (a.has("weight")) {
+            auto control = a;
+            control["start"] = frame;
+            e.anim["morph"][name] = std::move(control);
+        } else if (e.anim.has("morph"))
+            e.anim["morph"].erase(name);
     } else if (op == "layer" || op == "ik") {
         auto& e = entity(id);
         require(e.spec->str("kind") == "model", "Rig operation requires a model");
@@ -352,16 +368,22 @@ void World::action(const J& a, int depth) {
             } else
                 e.anim["ik"][root] = a;
         }
+    } else if (op == "match") {
+        match(entity(id), a);
     } else if (op == "clip") {
         auto& e = entity(id);
         require(e.spec->str("kind") == "model", "Clip needs a model");
         if (a.integer("fade") > 0)
             e.anim["from"] = J{{"name", e.clip},
                                {"frame", e.clipStart},
+                               {"offset", e.anim.num("offset")},
                                {"rate", e.anim.num("rate", 1)},
                                {"loop", e.anim.yes("loop", true)}};
         else
             e.anim.erase("from");
+        if (e.anim.has("match")) e.anim["anchor"] = e.pos.json();
+        e.anim.erase("match");
+        e.anim.erase("offset");
         e.anim["rate"] = a.num("rate", 1);
         e.anim["loop"] = a.yes("loop", true);
         e.anim["fade"] = a.integer("fade");
@@ -381,6 +403,9 @@ void World::action(const J& a, int depth) {
         auto& e = entity(id);
         require(!e.spec->has("motion") && (e.colliders.empty() || e.dynamic >= 0),
                 "Cannot place static geometry or scripted motion");
+        e.anim.erase("match");
+        e.anim.erase("offset");
+        e.anim.erase("anchor");
         e.pos = vec(a.at("at"));
         if (a.has("rot")) e.rot = Q::euler(vec(a.at("rot")));
         travel[id] = J{{"at", e.pos.json()}, {"rot", e.rot.angles().json()}, {"path", J::list()}};
@@ -401,6 +426,9 @@ void World::action(const J& a, int depth) {
     } else if (op == "navigate") {
         auto& e = entity(id);
         require(e.loaded && e.colliders.empty() && !e.spec->has("motion"), "Cannot navigate " + id);
+        e.anim.erase("match");
+        e.anim.erase("offset");
+        e.anim.erase("anchor");
         travel[id] = J{{"speed", a.num("speed")},
                        {"at", e.pos.json()},
                        {"rot", e.rot.angles().json()},
@@ -421,25 +449,26 @@ void World::sensors(bool use) {
     float dist = 1e30f;
     string target;
     prompt.clear();
-    for (auto& [id, e] : entities)
-        if (e.loaded && e.spec->has("radius")) {
-            auto& spec = *e.spec;
-            float d = (e.pos - player.feet - up * (player.height * .48f)).len();
-            if (e.visible && d <= spec.num("radius")) {
-                if (!inside.has(id)) {
-                    inside[id] = true;
-                    trigger("enter", id);
-                }
-                if (e.visible && spec.has("prompt") && d < dist) {
-                    dist = d;
-                    target = id;
-                    prompt = spec.str("prompt");
-                }
-            } else if (inside.has(id)) {
-                inside.erase(id);
-                trigger("exit", id);
+    for (auto& id : sensorIds) {
+        auto& e = entities.at(id);
+        if (!e.loaded) continue;
+        auto& spec = *e.spec;
+        float d = (e.pos - player.feet - up * (player.height * .48f)).len();
+        if (e.visible && d <= spec.num("radius")) {
+            if (!inside.has(id)) {
+                inside[id] = true;
+                trigger("enter", id);
             }
+            if (e.visible && spec.has("prompt") && d < dist) {
+                dist = d;
+                target = id;
+                prompt = spec.str("prompt");
+            }
+        } else if (inside.has(id)) {
+            inside.erase(id);
+            trigger("exit", id);
         }
+    }
     if (use && !target.empty()) {
         trigger("use", target);
         if (!entity(target).visible) prompt.clear();

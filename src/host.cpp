@@ -8,7 +8,7 @@ struct Peer {
     V spawn;
     J inside = J::obj();
     string prompt;
-    int ack = 0;
+    int ack = 0, slot = 0;
     void activate(World& w) const {
         w.player = body;
         w.spawn = spawn;
@@ -62,15 +62,33 @@ struct Room {
     }
     J advance(const J& packet) {
         auto& users = packet.at("players");
-        require(users.object() && users.size() <= 32, "Invalid player count");
+        require(users.object() && users.size() <= 512, "Invalid player count");
         std::erase_if(peers, [&](const auto& entry) { return !users.has(entry.first); });
+        std::set<int> occupied;
+        for (auto& [_, peer] : peers)
+            occupied.insert(peer.slot);
+        int slot = 0;
         for (auto& [id, msg] : users.fields()) {
             if (!peers.contains(id)) {
                 auto& p = peers[id] = initial;
-                if (packet.at("restore").has(id))
-                    p.restore(packet.at("restore").at(id));
-                else if (peers.size() > 1)
-                    p.body.feet.x += (peers.size() - 1) * .85f;
+                while (occupied.contains(slot))
+                    ++slot;
+                p.slot = slot++;
+                auto& starts = w.settings().at("playerSpawns");
+                if (starts.size())
+                    p.spawn = p.body.feet = vec(starts[p.slot % starts.size()]);
+                else if (p.slot) {
+                    // Fill concentric squares so late joiners stay close to the authored spawn.
+                    int ring = int(ceilf((sqrtf(float(p.slot + 1)) - 1) / 2));
+                    int k = p.slot - (2 * ring - 1) * (2 * ring - 1);
+                    int side = k / (2 * ring), offset = k % (2 * ring) - ring;
+                    V step = side == 0   ? V{float(ring), 0, float(offset)}
+                             : side == 1 ? V{float(-offset), 0, float(ring)}
+                             : side == 2 ? V{float(-ring), 0, float(-offset)}
+                                         : V{float(offset), 0, float(-ring)};
+                    p.spawn = p.body.feet = p.spawn + step * w.settings().num("spawnSpacing", .85f);
+                }
+                if (packet.at("restore").has(id)) p.restore(packet.at("restore").at(id));
             }
             peers.at(id).ack = msg.integer("seq");
         }

@@ -41,6 +41,15 @@
 
 `schema cli`는 모든 선택지와 기본값을 포함합니다. `schema project`의 `$defs.action`은 규칙 안에서 가능한 동작, `schema ops`의 `$defs.op`는 모든 자동화 연산입니다. `validate`는 JSON Schema로 표현되지 않는 상호 참조도 확인합니다.
 
+### 네이티브 네트워크와 앱 검사
+
+- `run DIR --connect URL --shard 0 --profile out/player.profile --updates 30`은 Windows에서 창을 열지 않고 30회 서버 응답 후 `frame, players, updates, resumed, at, state, won`을 반환합니다. `players`는 본인을 포함한 마지막 응답의 가시 인원입니다. `--updates`를 빼면 직접 플레이할 수 있습니다. 프로필을 생략하면 임시 접속입니다.
+- `android`와 `ios`는 `--connect URL --shard N`을 빌드에 넣습니다. 오프라인에서 `--ops @파일`을 넣으면 시작 시 검사용 리플레이를 실행합니다. 두 모드를 섞을 수 없습니다.
+- `android`의 `--emulator emulator-5554 --report report.json --capture screen.png`는 지정한 가상 기기에서 새 디버그 패키지를 설치하고 앱의 보고서와 화면을 회수합니다. `--adb`와 `--adb-port`로 전용 도구와 서버를 선택합니다. 출력 파일과 패키지명은 새로 지정합니다.
+- `loadtest WEB --clients 512 --shards 1 --rounds 40 --hz 10 --signal F released true`는 한 연결만 F를 입력합니다. 모든 연결이 상태 변화를 관찰하지 못하면 실패합니다. `--signal`의 마지막 인수는 JSON 값입니다.
+
+`loadtest`에 `--store NEW.db --reconnect`를 지정하면 임시 비밀 키를 메모리에서 생성하고 첫 부하 시험을 마친 다음 서버를 새로 시작합니다. 키는 출력하거나 파일로 저장하지 않습니다. `recovery.profiles`와 `recovery.within_cm`은 각각 복구에 성공한 프로필 수와 첫 응답의 캐릭터 위치가 DB에서 1cm 이내인 수입니다. `recovery.max_displacement`는 최대 차이(m)입니다. 이동 중이거나 추락하는 캐릭터는 재접속 직후에도 물리가 적용됩니다. [검증용 넓은 경기장](validation.md)을 사용하면 재생성으로 인한 측정 오차를 줄일 수 있습니다.
+
 ### JSON과 경로
 
 `CHANGES`와 `--ops`에는 배열을 직접 쓰거나 `"@파일"`을 지정하거나 `-`로 표준 입력을 전달합니다. 상대 경로는 호출한 작업 폴더를 기준으로 합니다. `--save FILE`로 성공 시 최종 스냅샷을 쓰고 `--load FILE`로 같은 리비전의 저장을 먼저 복원합니다. `--size 1280x720`, `--quality medium`, `--driver auto`가 기본입니다. `--no-hud`는 UI를 숨깁니다. `--mute`는 창 실행의 오디오를 끕니다. 자동화 실행은 기본 무음입니다. `--timeout`의 단위는 초입니다.
@@ -100,7 +109,7 @@ finally:
     p.wait()
 ```
 
-## 게임 규칙과 자동화에서 공통인 동작 21개
+## 게임 규칙과 자동화에서 공통인 동작 23개
 
 형식은 `{"op":"동작", ...}`입니다. 아래 `?`는 옵션입니다.
 
@@ -112,6 +121,8 @@ finally:
 | `objective` · `message` | `text`로 목표 교체 · `seconds?` 동안 메시지 표시 |
 | `emit` · `after` · `cancel` | `event` 즉시 실행 · `frames` 후 예약 · 예약 취소. 같은 이름은 최신 예약 한 개를 유지 |
 | `layer` | `id, clip?, root?, weight?, rate?, additive?, loop?`로 마스크 혼합과 해제 |
+| `match` | `id, velocity, future?, drive?, fade?`로 모션 데이터베이스 검색과 루트 이동 적용 |
+| `morph` | `id, node, index, weight?, fade?`로 표정 목표 가중치 지정. weight 생략 시 클립으로 복귀 |
 | `ik` | `id, root, mid, tip, target, pole?, weight?`로 두 뼈 체인 조절 |
 | `sound` · `clip` | `asset, db?, loop?`로 전역 음원 재생 · `id, clip, fade?, rate?, loop?`로 모델 애니메이션 변경 |
 | `impulse` | `id, vector, at?`. 월드 지점 at에 충격량을 적용합니다. 생략하면 질량 중심에 작용합니다. |

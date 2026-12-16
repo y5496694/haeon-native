@@ -153,10 +153,31 @@ function controls(){
     const input={move,look,buttons,use:held("KeyE"),jump:held("Space"),sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
     pressed.clear();return input;
 }
+async function unpackGrid(raw){
+    const h=new DataView(raw);
+    const end=12+h.getUint32(4,true),count=h.getUint16(8,true),flags=h.getUint16(10,true);
+    if(h.getUint32(0)!==0x484e5032||end>=raw.byteLength||flags>1||count>512)throw Error("Invalid player block");
+    const inflate=bytes=>new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")));
+    const [data,peers]=await Promise.all([inflate(raw.slice(12,end)).json(),
+        flags?inflate(raw.slice(end)).arrayBuffer():raw.slice(end)]);
+    if(peers.byteLength!==count*51)throw Error("Mismatched player count");
+    const v=new DataView(peers);
+    data.players={};
+    for(let k=0;k<count;k++){
+        const o=k*51;
+        let id="";
+        for(let n=0;n<12;n++)id+=v.getUint8(o+n).toString(16).padStart(2,"0");
+        const f=n=>v.getFloat32(o+16+4*n,true);
+        data.players[id]={ack:v.getUint32(o+12,true),at:[f(0),f(1),f(2)],look:[f(3),f(4)],
+            velocity:[f(5),f(6),f(7)],grounded:!!v.getUint8(o+48),prompt:data.prompts[v.getUint16(o+49,true)]};
+    }
+    delete data.prompts;
+    return data;
+}
 function connect(){
     const key="haeon.resume."+game.revision;
     let shard=new URLSearchParams(location.search).get("shard");
-    const proto=["DecompressionStream" in window?"haeon.pack.v1":"haeon.delta.v1"];
+    const proto=["DecompressionStream" in window?"haeon.grid.v2":"haeon.delta.v1"];
     try {
         let token=sessionStorage.getItem(key);
         if(!token){
@@ -172,8 +193,8 @@ function connect(){
     ws.onmessage=e=>{
         receiving=receiving.then(async()=>{
             if(typeof e.data==="string")return apply(JSON.parse(e.data));
-            const stream=e.data.stream().pipeThrough(new DecompressionStream("deflate"));
-            apply(await new Response(stream).json());
+            if(ws.protocol!=="haeon.grid.v2")throw Error("Unexpected binary snapshot");
+            apply(await unpackGrid(await e.data.arrayBuffer()));
         }).catch(error=>{console.error(error);ws.close()});
     };
     function apply(msg){

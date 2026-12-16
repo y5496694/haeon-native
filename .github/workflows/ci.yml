@@ -47,6 +47,8 @@ jobs:
           .\haeon.cmd verify build/FoundryWeb
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_network.py build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd loadtest build/FoundryWeb --clients 48 --shards 1 --rounds 12 --hz 10 --signal F released true --store build/load.db --reconnect
   ios:
     runs-on: macos-15
     timeout-minutes: 25
@@ -58,7 +60,7 @@ jobs:
       - name: Compile native iOS app for simulator and unsigned device
         run: |
           python3 cli/haeon.py ios examples/Vesper --bundle dev.haeon.vesper --out build/simulator --mode simulator
-          python3 cli/haeon.py ios examples/Studio --bundle dev.haeon.studio --out build/device --mode device
+          python3 cli/haeon.py ios examples/Stride --bundle dev.haeon.stride --out build/device --mode device --connect https://example.org
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

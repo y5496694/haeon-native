@@ -216,9 +216,9 @@ void Scene::addPart(const Entity& e, const J& d, M local) {
         auto& model = models.at(part.model);
         for (size_t i = 0; i < model.nodes.size(); i++) {
             auto& node = model.nodes[i];
-            if (node.mesh < 0 || node.skin < 0) continue;
+            if (node.mesh < 0) continue;
             for (auto prim : model.parts.at(node.mesh))
-                if (model.weights.contains(prim.mesh)) {
+                if ((node.skin >= 0 && model.weights.contains(prim.mesh)) || model.shapes.contains(prim.mesh)) {
                     int copy = addMesh(meshes.at(prim.mesh));
                     part.skinMeshes[{int(i), prim.mesh}] = copy;
                 }
@@ -288,6 +288,7 @@ void Scene::reconcile(const World& w) {
     for (auto& [id, epoch] : tiles)
         if (!live.contains(id) || live.at(id) != epoch) parts.erase(id);
     std::set<int> active;
+    if (avatar >= 0) active.insert(avatar);
     for (auto& [key, page] : resident)
         active.insert(page.mesh);
     for (auto& [id, list] : parts)
@@ -354,34 +355,63 @@ void Scene::collect(const World& w, float aspect, bool full, int height) {
                                   d.str("kind") == "spot" ? cosf(d.num("angle", 45) * rad) : -2});
             } else if (!part.model.empty()) {
                 const auto& model = models.at(part.model);
-                auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame);
+                vector<NodePose> resolved;
+                auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);
                 for (size_t i = 0; i < model.nodes.size(); i++) {
                     auto& node = model.nodes[i];
                     if (node.mesh < 0) continue;
                     for (auto& p : model.parts.at(node.mesh)) {
                         M transform = tx * pose[i];
                         int meshId = p.mesh;
-                        if (node.skin >= 0 && model.weights.contains(p.mesh)) {
-                            auto& skin = model.skins.at(node.skin);
-                            auto& vertex = meshes[p.mesh].vertices;
+                        if (part.skinMeshes.contains({int(i), p.mesh})) {
                             meshId = part.skinMeshes.at({int(i), p.mesh});
-                            auto& weight = model.weights.at(p.mesh);
-                            auto& anim = deformed[meshId];
-                            anim = vertex;
-                            for (size_t k = 0; k < anim.size(); k++) {
-                                V pos{}, n{};
-                                for (int j = 0; j < 4; j++) {
-                                    auto index = weight[k].bones[j];
-                                    float influence = weight[k].weight[j];
-                                    if (influence <= 0) continue;
-                                    M joint = pose.at(skin.joints.at(index)) * skin.inverse.at(index);
-                                    pos += (joint * vertex[k].p) * influence;
-                                    n += joint.dir(vertex[k].n) * influence;
+                            auto& vertices = deformed[meshId];
+                            vertices = meshes[p.mesh].vertices;
+                            if (model.shapes.contains(p.mesh)) {
+                                auto& targets = model.shapes.at(p.mesh);
+                                for (size_t t = 0; t < targets.size(); t++) {
+                                    float amount = resolved[i].morph[t];
+                                    if (amount == 0) continue;
+                                    auto& delta = targets[t];
+                                    for (size_t k = 0; k < vertices.size(); k++) {
+                                        if (!delta.position.empty())
+                                            vertices[k].p += delta.position[k] * amount;
+                                        if (!delta.normal.empty()) vertices[k].n += delta.normal[k] * amount;
+                                    }
                                 }
-                                anim[k].p = pos;
-                                anim[k].n = n.unit();
                             }
-                            transform = tx;
+                            if (node.skin >= 0 && model.weights.contains(p.mesh)) {
+                                auto& skin = model.skins.at(node.skin);
+                                auto& weight = model.weights.at(p.mesh);
+                                vector<M> palette;
+                                for (size_t j = 0; j < skin.joints.size(); j++)
+                                    palette.push_back(pose.at(skin.joints[j]) * skin.inverse.at(j));
+                                for (size_t k = 0; k < vertices.size(); k++) {
+                                    V pos{}, n{};
+                                    for (int j = 0; j < 4; j++) {
+                                        float influence = weight[k].weight[j];
+                                        if (influence <= 0) continue;
+                                        auto& joint = palette.at(weight[k].bones[j]);
+                                        pos += (joint * vertices[k].p) * influence;
+                                        n += joint.dir(vertices[k].n) * influence;
+                                    }
+                                    vertices[k].p = pos;
+                                    vertices[k].n = n.unit();
+                                }
+                                transform = tx;
+                            } else
+                                for (auto& v : vertices)
+                                    v.n = v.n.unit();
+                            // Animated bounds must also cover targets outside the bind pose.
+                            auto& output = meshes[meshId];
+                            V lo = vertices.front().p, hi = lo;
+                            for (auto& v : vertices)
+                                for (int k = 0; k < 3; k++) {
+                                    lo[k] = std::min(lo[k], v.p[k]);
+                                    hi[k] = std::max(hi[k], v.p[k]);
+                                }
+                            output.center = (lo + hi) * .5f;
+                            output.radius = (hi - lo).len() * .5f;
                         }
                         emit(meshId, d.has("mat") ? part.material : p.material, transform, part);
                     }
@@ -414,6 +444,7 @@ void Scene::collect(const World& w, float aspect, bool full, int height) {
             }
         }
     }
+    drawPeers(w);
     if (!hierarchies.empty()) virtualDraw(w, aspect, full, height);
     std::sort(lights.begin(), lights.end(),
               [&](auto& a, auto& b) { return (a.pos - view.eye).sq() < (b.pos - view.eye).sq(); });
