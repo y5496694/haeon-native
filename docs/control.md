@@ -2,15 +2,27 @@
 
 `.\haeon.cmd`와 `python -B cli/haeon.py`는 같은 진입점입니다. 도움말 이외에는 호출마다 UTF-8 JSON 한 개를 출력합니다. 성공은 `ok:true`와 종료값 0, 실패는 `ok:false`와 종료값 2로 구분합니다. 입력 오류는 `message`, 플레이어 오류는 `errors`를 확인하세요.
 
-## 명령 20개
+## 명령 30개
+
+[월드·웹·협동 제작 가이드](production.md)에서 실행 순서와 플랫폼별 차이를 확인할 수 있습니다. 옵션 전체는 `schema cli`로 조회합니다.
 
 | 명령 | 기능 |
 |---|---|
+| `rebuild-web` | Emscripten으로 WebAssembly 런타임 컴파일 |
+| `cook DIR` | 스태틱 월드의 공간 분할, 팩 캐시 생성과 통계 |
+| `html DIR --out FILE.html` | 싱글플레이 오프라인 파일 생성 |
+| `web DIR --out DIR` | 브라우저 배포 폴더와 SHA-256 목록 생성 |
+| `browser WEB --device phone --play --out FILE.png` | 웹 리플레이, 터치 검사, 캡처 |
+| `serve WEB --players 4` | HTTP 제공 및 협동 세션 생성. 0은 싱글플레이 |
+| `server SESSION [--stop]` | 로컬 서버 상태 조회와 종료 |
+| `join URL --ops OPS` | 서버에 플레이 입력 전송 및 공유 상태 검사 |
+| `loadtest WEB --clients 8 --rounds 100` | 로컬 전용 방 다중 접속 시험 |
+| `trace DIR --out FILE.png` | CPU 패스 트레이싱. `--panorama`로 환경 맵 생성 |
 | `rebuild [--build-dir DIR]` | CMake로 네이티브 플레이어와 셰이더를 빌드하고 CTest 실행 |
 | `test` · `doctor` | CLI 통합 테스트 · Python과 플레이어 확인 |
 | `schema cli` · `schema project` · `schema ops` | 명령·인수 목록 또는 JSON Schema 2020-12 반환 |
 | `rpc` | 표준 입출력에서 JSON Lines 처리 |
-| `init DIR [--template blank/vesper/foundry]` | 비어 있는 위치에 새 프로젝트 생성 |
+| `init DIR [--template blank/vesper/foundry/atrium/highlands]` | 비어 있는 위치에 새 프로젝트 생성 |
 | `get DIR [POINTER] [--compiled]` | 전체 또는 일부 값 조회 |
 | `validate DIR` | 형식, 프리팹, 참조, 에셋과 리비전 검사 |
 | `asset DIR ID FILE` | 모델·이미지·PCM 음원 등록 |
@@ -116,6 +128,8 @@ finally:
 | `assert` | `check`에 점으로 구분한 경로와 기댓값을 넣습니다. 실패하면 뒤 연산을 중단합니다. 앞서 적용된 런타임 동작은 유지됩니다. |
 | `hud` · `pause` | `value` 불리언으로 HUD와 자동 진행 제어. 일시 정지 중에도 step은 처리됩니다. |
 | `reset` · `reload` · `quit` | 초기화 · 최신 제작 데이터 반영 · 세션 종료 |
+| `stream` | `wait?`로 적재 대기를 선택합니다. 타일 목록, 교체 횟수, 데이터 크기와 충돌체 슬롯을 반환합니다. |
+| `trace` | `path, samples?, bounces?, focus?, aperture?, seed?, panorama?, denoise?`로 오프라인 렌더링을 제어합니다. |
 | `capture` · `benchmark` | `path, warmup?`으로 현재 상태의 PNG 저장 · `frames?` 동안 렌더링 측정 |
 
 조회 연산은 순서대로 `results`에 추가됩니다. `snapshot`에는 frame, at, velocity, look, spawn, state, fired, hidden, bodies, travel, cells, timers, clips, won 등이 담깁니다. `events`는 최근 128개 규칙의 실행 이력입니다. `physics`에는 강체·접촉·후보 수와 소단계 수가 있고 `metrics`에는 렌더러와 장치, 패스 합산 드로 콜, 삼각형, 인스턴스 수가 들어갑니다.

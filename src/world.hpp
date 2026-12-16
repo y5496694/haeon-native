@@ -1,6 +1,9 @@
 #pragma once
 #include "physics.hpp"
 #include <set>
+#ifndef __EMSCRIPTEN__
+#include <future>
+#endif
 
 namespace hn {
 struct Entity {
@@ -62,6 +65,27 @@ class World {
     fs::path asset(const string& name) const;
     Entity& entity(const string& id);
     void stream();
+    struct Page {
+        J values;
+        int bytes;
+        size_t serial;
+    };
+    std::map<string, Page> pages;
+    std::set<string> wanted;
+    string lastCenter;
+    vector<V> observers;
+#ifndef __EMSCRIPTEN__
+    std::map<string, std::future<J>> reading;
+#endif
+    size_t reads = 0, drops = 0, resident = 0, peak = 0, pageEpoch = 0;
+    void install(const string& key, J page);
+    void pump(bool wait = false);
+    J streamInfo() const;
+    bool ready(V pos) const;
+    string address(V pos, int x = 0, int z = 0) const;
+    void moveAvatar(const Input& input);
+    void guest(const Input& input);
+    void replicate(const J& state, const string& id);
     void look(const J& angles);
     void tick(Input input);
     Camera camera() const;

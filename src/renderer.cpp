@@ -20,6 +20,7 @@ struct Target {
     ComPtr<ID3D11ShaderResourceView> srv;
 };
 struct Buffers {
+    size_t version = 0;
     ComPtr<ID3D11Buffer> vertices, indices;
     UINT count = 0;
 };
@@ -221,16 +222,24 @@ struct Renderer::Impl {
         ctx->GenerateMips(maps.at(key).Get());
     }
     void upload(const World& w, const Scene& scene) {
-        if (surfaces.empty()) {
-            for (auto& m : scene.meshes) {
-                Buffers b;
-                b.vertices =
-                    buffer(m.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, m.vertices.data());
-                b.indices =
-                    buffer(m.indices.size() * sizeof(uint32_t), D3D11_BIND_INDEX_BUFFER, m.indices.data());
-                b.count = UINT(m.indices.size());
-                meshes.push_back(std::move(b));
+        meshes.resize(scene.meshes.size());
+        for (size_t k = 0; k < scene.meshes.size(); k++) {
+            auto& m = scene.meshes[k];
+            if (meshes[k].version == m.version) continue;
+            if (!m.version) {
+                meshes[k] = {};
+                continue;
             }
+            Buffers b;
+            b.version = m.version;
+            b.vertices =
+                buffer(m.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, m.vertices.data());
+            b.indices = buffer(m.indices.size() * sizeof(uint32_t), D3D11_BIND_INDEX_BUFFER, m.indices.data());
+            b.count = UINT(m.indices.size());
+            meshes[k] = std::move(b);
+        }
+        if (surfaces.empty()) {
+            loadMap(w, scene, w.settings().str("environment"));
             for (auto& m : scene.materials) {
                 loadMap(w, scene, m.albedo);
                 loadMap(w, scene, m.normal);
@@ -288,7 +297,7 @@ struct Renderer::Impl {
         }
         V x = cross(fabsf(sun.y) > .99f ? right : up, sun).unit(), y = cross(sun, x);
         f.shadowX = {x, d.yes("shadows", true) ? 1.f / resolution : 0};
-        f.shadowY = {y, 0};
+        f.shadowY = {y, d.has("environment") ? d.num("ibl", 1) : 0};
         for (int i = 0; i < 2; i++) {
             float range = i ? 82.f : 22.f, texel = range * 2 / resolution;
             V pos = cam.eye + cam.forward * range * .52f;
@@ -361,6 +370,8 @@ struct Renderer::Impl {
         }
         viewport(rw, rh);
         ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), nullptr);
+        ID3D11ShaderResourceView* env = maps[w.settings().str("environment")].Get();
+        ctx->PSSetShaderResources(8, 1, &env);
         screen(skyPS.Get());
         ctx->ClearDepthStencilView(depth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
         ctx->OMSetRenderTargets(0, nullptr, depth.depth.Get());

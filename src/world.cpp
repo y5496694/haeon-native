@@ -63,6 +63,7 @@ World::World(J project, fs::path dir, const J& save) : data(std::move(project)),
             e.rot = Q::euler(vec(nv.at("rot")));
         }
     }
+    pump(true);
     syncBodies();
     stream();
     if (!restoring) trigger("start");
@@ -130,6 +131,8 @@ void World::syncBodies() {
 void World::stream() {
     for (auto& [id, c] : data.at("cells").fields()) {
         float d = (player.feet - vec(c.at("center"))).len(), r = c.num("radius");
+        for (auto p : observers)
+            d = std::min(d, (p - vec(c.at("center"))).len());
         if (d <= r)
             loaded.insert(id);
         else if (d > r + c.num("margin", 8))
@@ -401,6 +404,8 @@ void World::sensors(bool use) {
 }
 void World::tick(Input input) {
     if (won) return;
+    pump();
+    if (!ready(player.feet)) return;
     ++frame;
     vector<string> due;
     for (auto& [name, deadline] : timers.fields())
@@ -413,15 +418,9 @@ void World::tick(Input input) {
         require(data.at("bindings").has(button), "Unknown binding " + button);
         trigger(data.at("bindings").str(button));
     }
-    bool wasGrounded = player.grounded;
-    V dir = Q::axis(up, yaw * rad) * V{input.side, 0, -input.forward};
-    if (dir.sq() > 1) dir = dir.unit();
-    float speed = settings().num("speed", 5.2f) * (input.sprint ? settings().num("sprint", 1.7f) : 1);
     physics.step(dt);
     syncBodies();
-    physics.move(player, dir * speed, input.jump, settings().num("jump", 7), dt);
-    if (!wasGrounded && player.grounded) trigger("land");
-    if (wasGrounded && input.jump) trigger("jump");
+    moveAvatar(input);
     J current = J::obj();
     for (auto& contact : physics.contacts) {
         const auto& a = physics.bodies[contact.a].id;
@@ -434,6 +433,21 @@ void World::tick(Input input) {
         current[pair] = true;
     }
     touching = std::move(current);
+    stream();
+    for (auto& [id, e] : entities)
+        if (e.loaded) animate(e);
+    updateTravel();
+    sensors(input.use);
+    trigger("tick");
+}
+void World::moveAvatar(const Input& input) {
+    bool wasGrounded = player.grounded;
+    V dir = Q::axis(up, yaw * rad) * V{input.side, 0, -input.forward};
+    if (dir.sq() > 1) dir = dir.unit();
+    float speed = settings().num("speed", 5.2f) * (input.sprint ? settings().num("sprint", 1.7f) : 1);
+    physics.move(player, dir * speed, input.jump, settings().num("jump", 7), dt);
+    if (!wasGrounded && player.grounded) trigger("land");
+    if (wasGrounded && input.jump) trigger("jump");
     if (player.feet.y < settings().num("kill_y", -12)) {
         player.feet = spawn;
         player.velocity = {};
@@ -441,12 +455,12 @@ void World::tick(Input input) {
         look(settings().at("look"));
         trigger("respawn");
     }
-    stream();
-    for (auto& [id, e] : entities)
-        if (e.loaded) animate(e);
-    updateTravel();
+}
+void World::guest(const Input& input) {
+    for (auto& key : input.buttons)
+        if (data.at("bindings").has(key)) trigger(data.at("bindings").str(key));
+    moveAvatar(input);
     sensors(input.use);
-    trigger("tick");
 }
 J World::snapshot() const {
     J hidden = J::obj(), rigid = J::obj(), clips = J::obj(), cells = J::list();
@@ -491,9 +505,16 @@ J World::status() const {
     for (auto& [_, e] : entities)
         active += e.loaded;
     J snap = snapshot();
-    return J{{"snapshot", snap}, {"events", events},           {"grounded", player.grounded},
-             {"active", active}, {"loaded", snap.at("cells")}, {"paused", paused},
-             {"hud", hud},       {"prompt", prompt},           {"physics", physics.stats()}};
+    return J{{"snapshot", snap},
+             {"events", events},
+             {"grounded", player.grounded},
+             {"active", active},
+             {"loaded", snap.at("cells")},
+             {"paused", paused},
+             {"hud", hud},
+             {"prompt", prompt},
+             {"physics", physics.stats()},
+             {"stream", streamInfo()}};
 }
 J World::query(const J& op) {
     auto name = op.str("op");

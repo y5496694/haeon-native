@@ -33,6 +33,7 @@ Texture2D<float4> scene : register(t4);
 Texture2D<float4> bloom : register(t5);
 Texture2D<float> depthMap : register(t6);
 Texture2D<float4> overlay : register(t7);
+Texture2D<float4> environmentMap : register(t8);
 SamplerState wrapTex : register(s0);
 SamplerState clampTex : register(s1);
 SamplerComparisonState depthCompare : register(s2);
@@ -107,7 +108,12 @@ float3 viewRay(float2 uv) {
     float2 p=(uv*2-1)*float2(rightTan.w,-upTan.w);
     return normalize(forwardFar.xyz+rightTan.xyz*p.x+upTan.xyz*p.y);
 }
+float3 probe(float3 d,float level){
+    float2 uv=float2(.5+atan2(d.z,d.x)/(2*PI),acos(clamp(d.y,-1,1))/PI);
+    return pow(max(0,environmentMap.SampleLevel(wrapTex,uv,level).rgb),2.2)*shadowY.w;
+}
 float3 sky(float3 d, bool clouds) {
+    if(shadowY.w>0)return probe(d,clouds?0:2);
     float h=max(d.y,0);
     float light=saturate(dot(d,sunPower.xyz));
     float gap=max(.000001,2-2*light);
@@ -240,7 +246,11 @@ float4 MainPS(RasterData i):SV_Target{
     float3 color=base*ambientFill.rgb*ambientFill.w*hemi*ao*(1-.62*metal);
     color+=directBRDF(n,v,sunPower.xyz,base,rough,metal)*sunlightCloud.rgb*sunPower.w*shadow*2.52;
     float3 r=reflect(-v,n);
-    color+=lerp(.04,base,metal)*lerp(.4,.045,rough)*lerp(horizonFog.rgb,zenithScatter.rgb,saturate(r.y))*ao;
+    if(shadowY.w>0){
+        float3 F0=lerp(.04,base,metal);
+        float3 F=F0+(max(1-rough,F0)-F0)*pow(1-saturate(dot(n,v)),5);
+        color+=ao*(probe(r,rough*8)*F+probe(n,7)*base*(1-metal)*.38);
+    }else color+=lerp(.04,base,metal)*lerp(.4,.045,rough)*lerp(horizonFog.rgb,zenithScatter.rgb,saturate(r.y))*ao;
     if(params.z==2)color+=base*.46*saturate(dot(-n,sunPower.xyz));
     [loop] for(int j=0;j<(int)display.z;j++){
         Light lt=lights[j];

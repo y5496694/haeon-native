@@ -30,7 +30,10 @@ HeightField::HeightField(const J& d)
             float u = float(x) / n - .5f, v = float(z) / n - .5f;
             float f = freq, amplitude = .52f, value = 0;
             for (int k = 0; k < 6; k++) {
-                value += noise(u * size.x * f, v * size.z * f, d.integer("seed", 1) + k) * amplitude;
+                auto origin = vec(d.at("origin"));
+                value +=
+                    noise((u * size.x + origin.x) * f, (v * size.z + origin.z) * f, d.integer("seed", 1) + k) *
+                    amplitude;
                 amplitude *= .5f;
                 f *= 2.05f;
             }
@@ -80,6 +83,12 @@ Bounds Body::bounds() const {
 int Physics::add(Body b) {
     require(b.half.x > 0 && b.half.y > 0 && b.half.z > 0, "Body must have positive dimensions");
     if (b.shape == Shape::terrain) require(b.invMass == 0 && b.terrain, "Heightfield must be fixed");
+    if (!vacant.empty()) {
+        int idx = vacant.back();
+        vacant.pop_back();
+        bodies[idx] = std::move(b);
+        return idx;
+    }
     bodies.push_back(std::move(b));
     return int(bodies.size()) - 1;
 }

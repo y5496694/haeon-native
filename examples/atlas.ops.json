@@ -1,0 +1,8 @@
+[
+  {"op":"step","frames":180},
+  {"op":"assert","check":{"stream.loaded":25,"grounded":true}},
+  {"op":"warp","at":[4096,12,0]},
+  {"op":"stream"},
+  {"op":"step","frames":180},
+  {"op":"assert","check":{"grounded":true,"stream.ready":true,"stream.evicted":25,"stream.loaded":25,"stream.bodySlots":25}}
+]

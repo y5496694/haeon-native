@@ -16,3 +16,6 @@ _tests/
 *.log
 *.zip
 .DS_Store
+.ruff_cache/
+.venv/
+*.hpk

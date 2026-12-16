@@ -1,4 +1,4 @@
-name: Native build and replay checks
+name: Native, WebAssembly and multiplayer checks
 
 on: [push, pull_request]
 
@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,3 +24,26 @@ jobs:
           .\haeon.cmd build examples/Vesper --out build/Vesper
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\haeon.cmd verify build/Vesper
+      - name: Compile the shared simulation for browsers
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP emsdk
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git $sdk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk\emsdk.bat" install 4.0.14
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk\emsdk.bat" activate 4.0.14
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:EM_CONFIG = "$sdk\.emscripten"
+          $env:HAEON_EMXX = "$sdk\upstream\emscripten\em++.bat"
+          .\haeon.cmd rebuild-web
+      - name: Validate browser export and cooperative simulation
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-server.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd web examples/Foundry --out build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd verify build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_network.py build/FoundryWeb

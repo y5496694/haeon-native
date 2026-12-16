@@ -49,6 +49,7 @@ struct Hit {
 };
 struct Physics {
     vector<Body> bodies;
+    vector<int> vacant;
     vector<Contact> contacts;
     vector<std::pair<int, int>> pairs;
     float gravity = 18;

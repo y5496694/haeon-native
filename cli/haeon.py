@@ -12,17 +12,19 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+
 from spec import (
+    FORMATS,
     VERSION,
     Invalid,
-    require,
-    schema,
     check,
     compile_project,
     file_hash,
     inspect_asset,
-    FORMATS,
+    require,
+    schema,
 )
+from terrain import bake, cached, highlands
 
 HOME = Path(__file__).resolve().parents[1]
 BIN = HOME / "bin"
@@ -206,7 +208,7 @@ def package(root, game, dest, quality, refs):
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / rel, out)
             require(file_hash(out) == refs[k]["sha256"], "Asset changed during build")
-        write(tmp / "game/game.json", {**game, "quality": quality})
+        write(tmp / "game/game.json", {**bake(game, tmp / "game"), "quality": quality})
         hashes = {p.relative_to(tmp).as_posix(): file_hash(p) for p in tmp.rglob("*") if p.is_file()}
         write(tmp / "manifest.json", {"version": VERSION, "revision": game["revision"], "sha256": hashes})
         tmp.rename(dest)
@@ -270,6 +272,20 @@ def commands(a, game, base):
         if frame % stride:
             expanded.append(dict(op="capture", path=str(directory / f"frame_{sample:06d}.png")))
         ops = expanded
+    if a.cmd == "trace":
+        action = dict(
+            op="trace",
+            panorama=a.panorama,
+            denoise=not a.raw,
+            samples=a.samples,
+            bounces=a.bounces,
+            path=a.out,
+            focus=a.focus,
+            aperture=a.aperture,
+            seed=a.seed,
+        )
+        check(action, "op")
+        ops.append(action)
     if a.cmd == "capture":
         ops.append({"op": "capture", "path": a.out})
     elif a.cmd == "benchmark":
@@ -280,7 +296,7 @@ def commands(a, game, base):
         check_save(s, game)
         ops.insert(0, {"op": "restore", "snapshot": s})
     for op in ops:
-        if op["op"] == "capture":
+        if op["op"] in ("capture", "trace"):
             path = Path(op["path"]).resolve()
             require(path.suffix == ".png", "Capture needs a PNG filename")
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -310,6 +326,8 @@ def wait_file(path, timeout, proc=None):
 
 
 def run(a, root, game):
+    if game:
+        game = cached(game, root)
     base = root / ".haeon"
     base.mkdir(exist_ok=True)
     sid = uuid.uuid4().hex
@@ -414,6 +432,10 @@ def run(a, root, game):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "rebuild-web":
+        from webbuild import compile_web
+
+        return compile_web()
     if cmd == "rebuild":
         os.environ.setdefault("VSLANG", "1033")
         build = Path(a.build_dir).resolve() if a.build_dir else HOME / "build"
@@ -446,6 +468,8 @@ def dispatch(a):
         )
         return dict(ok=process.returncode == 0, report=process.stdout + process.stderr)
     if cmd == "doctor":
+        import importlib.util
+
         files = {f.name: f.stat().st_size if f.is_file() else 0 for f in [EXE]}
         return dict(
             ok=sys.version_info >= (3, 11) and os.name == "nt" and all(files.values()),
@@ -453,6 +477,13 @@ def dispatch(a):
             python=sys.version.split()[0],
             home=str(HOME),
             files=files,
+            capabilities={
+                "wasm": all((BIN / "web" / n).is_file() for n in ("haeon.js", "haeon.wasm")),
+                "server": (BIN / ("HaeonHost.exe" if os.name == "nt" else "HaeonHost")).is_file(),
+                "em++": bool(os.environ.get("HAEON_EMXX") or shutil.which("em++")),
+                "aiohttp": importlib.util.find_spec("aiohttp") is not None,
+                "playwright": importlib.util.find_spec("playwright") is not None,
+            },
         )
     if cmd == "schema":
         s = schema()
@@ -461,16 +492,94 @@ def dispatch(a):
         if a.topic == "cli":
             return dict(commands=catalog(), version=VERSION)
         return s
-    if cmd == "verify":
+    if cmd == "browser":
+        from browser import replay
+
+        server = dispatch(
+            argparse.Namespace(cmd="serve", project=a.project, players=0, port=0, bind="127.0.0.1")
+        )
+        try:
+            return replay(a, data(a.ops), server)
+        finally:
+            dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+    if cmd == "loadtest":
+        import asyncio
+
+        from room import test_room
+
+        server = dispatch(
+            argparse.Namespace(cmd="serve", project=a.project, players=a.clients, port=0, bind="127.0.0.1")
+        )
+        try:
+            return asyncio.run(test_room(server["url"], a.clients, a.rounds))
+        finally:
+            dispatch(argparse.Namespace(cmd="server", session=server["session"], stop=True))
+    if cmd == "join":
+        import asyncio
+
+        from room import join
+
+        return asyncio.run(join(a.url, data(a.ops)))
+    if cmd == "server":
+        check(a.session, "id")
+        job = BIN / "rooms" / a.session
+        info_file = read(job / "ready.json")
+        if a.stop:
+            (job / "stop").touch()
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not (job / "closed").exists():
+                time.sleep(0.05)
+            require((job / "closed").exists(), "Shutdown not acknowledged")
+        return dict(**info_file, closed=(job / "closed").exists())
+    if cmd in ("serve", "verify"):
         root = Path(a.project).resolve()
         report = read(root / "manifest.json")
-        require({"Haeon.exe", "game/game.json"}.issubset(report["sha256"]), "Not a Haeon game manifest")
+        required = (
+            {"index.html", "haeon.js", "haeon.wasm", "game.json"}
+            if report.get("platform") == "web"
+            else {"Haeon.exe", "game/game.json"}
+        )
+        require(required.issubset(report["sha256"]), "Not a Haeon game manifest")
         for name, expected in report["sha256"].items():
             p = (root / name).resolve()
             require(
                 p.is_relative_to(root) and p.is_file() and file_hash(p) == expected,
                 "Missing or modified " + name,
             )
+        if cmd == "serve":
+            import importlib.util
+            import ipaddress
+
+            require(
+                importlib.util.find_spec("aiohttp") is not None,
+                "Install requirements-server.txt with Python",
+            )
+            require(report.get("platform") == "web", "Export with web before hosting")
+            require(0 <= a.port <= 65535 and 0 <= a.players <= 32, "Invalid port or player limit")
+            bind = ipaddress.IPv4Address(a.bind)
+            require(bind.is_private or bind.is_loopback, "Use loopback or a private LAN IPv4 address")
+            if a.players:
+                require(
+                    (BIN / ("HaeonHost.exe" if os.name == "nt" else "HaeonHost")).is_file(),
+                    "Build HaeonHost with rebuild",
+                )
+            job = BIN / "rooms" / ("r" + uuid.uuid4().hex)
+            job.mkdir(parents=True)
+            write(job / "config.json", dict(bind=str(bind), port=a.port, players=a.players, root=str(root)))
+            with (job / "server.log").open("wb") as log:
+                proc = subprocess.Popen(
+                    [sys.executable, "-B", str(HOME / "cli/room.py"), str(job)],
+                    cwd=job,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            try:
+                return wait_file(job / "ready.json", 55, proc)
+            except Exception as e:
+                (job / "stop").touch()
+                raise Invalid(str(e) + " - check " + str(job / "server.log"))
         return dict(files=len(report["sha256"]), revision=report["revision"])
     root = Path(a.project).resolve()
     file = root / "project.json"
@@ -480,7 +589,9 @@ def dispatch(a):
             "New project requires an empty directory",
         )
         root.mkdir(parents=True, exist_ok=True)
-        if a.template in ("vesper", "foundry"):
+        if a.template == "highlands":
+            raw = highlands(a.side, a.density, a.seed)
+        elif a.template in ("vesper", "foundry", "atrium"):
             example = HOME / "examples" / a.template.capitalize()
             raw = read(example / "project.json")
             if (example / "assets").exists():
@@ -539,10 +650,28 @@ def dispatch(a):
     if cmd == "get" and not a.compiled:
         return dict(value=find(raw, a.pointer))
     game, refs = compile_project(root, raw)
+    if cmd == "cook":
+        index = cached(game, root).get("paging", {})
+        return dict(
+            revision=game["revision"],
+            tiles=len(index.get("chunks", {})),
+            **{k: index[k] for k in ("bytes", "instances", "path") if k in index},
+        )
     if cmd == "validate":
         return info(game, refs)
     if cmd == "get":
         return dict(value=find(game, a.pointer))
+    if cmd == "html":
+        from webbuild import export, single_file
+
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / "web"
+            export(root, game, folder, a.quality, refs, write)
+            return single_file(folder, Path(a.out).resolve())
+    if cmd == "web":
+        from webbuild import export
+
+        return export(root, game, Path(a.out).resolve(), a.quality, refs, write)
     require(EXE.is_file(), "Native player missing. Run haeon rebuild first.")
     if cmd == "build":
         return package(root, game, Path(a.out).resolve(), a.quality, refs)
@@ -550,6 +679,16 @@ def dispatch(a):
 
 
 HELP = {
+    "loadtest": "Launch a private local room and measure input acknowledgments from multiple agents.",
+    "trace": "Offline CPU path tracing. Render the current world to a PNG.",
+    "html": "Embed a single-player web game and all assets in one local HTML file.",
+    "browser": "Verify a local WebGL export and write a browser screenshot with Playwright.",
+    "serve": "Start an HTTP game server. Use --players N to host a shared simulation.",
+    "server": "Inspect a local server session or request shutdown.",
+    "join": "Drive a multiplayer client with step, state and assert.",
+    "rebuild-web": "Compile the C++ core for WebAssembly.",
+    "web": "Export an independent WebGL 2 game for desktop or touch browsers.",
+    "cook": "Bake immutable spatial page packs and report instance and byte budgets.",
     "rebuild": "Build the native player, shaders and tests with CMake.",
     "test": "Run end-to-end tests against the built native player.",
     "doctor": "Check the bundled Windows runtime and Python.",
@@ -590,12 +729,39 @@ def parser():
             add("topic", choices=["project", "ops", "cli"], nargs="?", default="project")
         if name == "rebuild":
             add("--build-dir", help="CMake binary directory")
-        if name in ("doctor", "schema", "rpc", "rebuild", "test"):
+        if name in ("doctor", "schema", "rpc", "rebuild", "test", "rebuild-web"):
             continue
+        if name == "loadtest":
+            add("--clients", type=int, default=8)
+            add("--rounds", type=int, default=100)
+        if name == "join":
+            add("url")
+            add("--ops", default="[]")
+            continue
+        if name == "server":
+            add("session")
+            add("--stop", action="store_true")
+            continue
+        if name == "browser":
+            add("--device", choices=["desktop", "phone", "tablet", "landscape"], default="desktop")
+            add("--engine", choices=["chrome", "edge", "chromium", "webkit"], default="chrome")
+            add("--out", required=True)
+            add("--ops", default="[]")
+            add("--play", action="store_true")
+            add("--intro", action="store_true")
+        if name == "serve":
+            add("--bind", default="127.0.0.1")
+            add("--port", type=int, default=0)
+            add("--players", type=int, default=0)
         add("project", help="Project directory" if name != "verify" else "Build directory")
         if name == "init":
-            add("--template", choices=["blank", "vesper", "foundry"], default="blank")
+            add(
+                "--template", choices=["blank", "vesper", "foundry", "highlands", "atrium"], default="blank"
+            )
             add("--title")
+            add("--side", type=int, default=32)
+            add("--seed", type=int, default=732)
+            add("--density", type=int, default=3600)
         if name == "get":
             add("pointer", nargs="?", default="")
             add("--compiled", action="store_true")
@@ -610,18 +776,37 @@ def parser():
                 add("--dry-run", action="store_true")
             else:
                 q.set_defaults(dry_run=False)
+        if name == "trace":
+            add("--panorama", action="store_true")
+            add("--raw", action="store_true")
+            add("--samples", type=int, default=16)
+            add("--bounces", type=int, default=4)
+            add("--aperture", type=float, default=0)
+            add("--focus", type=float, default=5)
+            add("--seed", type=int, default=42)
         if name == "record":
             add("--fps", type=int, choices=[15, 20, 30, 60], default=30)
-        if name in ("capture", "build", "record"):
+        if name in ("capture", "trace", "build", "record", "web", "html"):
             add("--out", required=True)
-        if name in ("run", "live", "benchmark", "capture", "record", "simulate", "build"):
+        if name in (
+            "run",
+            "live",
+            "benchmark",
+            "capture",
+            "trace",
+            "record",
+            "simulate",
+            "build",
+            "web",
+            "html",
+        ):
             add("--quality", choices=["low", "medium", "high"], default="medium")
-        if name in ("run", "live", "benchmark", "capture", "record", "simulate"):
+        if name in ("run", "live", "benchmark", "capture", "trace", "record", "simulate"):
             add("--size", default="1280x720", help="Window size in pixels")
             add("--driver", choices=["auto", "hardware", "warp"], default="auto")
             add("--mute", action="store_true", help="Mute interactive audio")
             add("--no-hud", action="store_true")
-        if name in ("live", "send", "run", "benchmark", "capture", "record", "simulate"):
+        if name in ("live", "send", "run", "benchmark", "capture", "trace", "record", "simulate"):
             add("--load", help="Load snapshot JSON")
             add("--timeout", type=float, default=120)
         if name == "live":
@@ -631,7 +816,7 @@ def parser():
             add("session")
         if name == "run":
             add("--wait", action="store_true")
-        if name in ("benchmark", "capture", "record", "simulate", "send"):
+        if name in ("benchmark", "capture", "trace", "record", "simulate", "send"):
             add("--ops", default="[]", help="Operation array, @file or - for stdin")
             add("--save", help="Write final snapshot JSON")
         if name == "benchmark":

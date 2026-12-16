@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#101c22">
+<link rel="icon" href="data:,">
+<title>Haeon</title>
+<link rel="stylesheet" href="style.css">
+<canvas id="world" aria-label="게임 화면"></canvas>
+<section id="intro">
+  <header><svg viewBox="0 0 48 37" width="40" height="32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="24" cy="14" r="11"/><path d="M1 23Q12 17 24 23T47 23 M1 29Q12 23 24 29T47 29 M7 34Q16 31 24 34T41 34"/></g></svg> HAEON</header>
+  <article>
+    <p id="label">REALTIME &nbsp; / &nbsp; 3D</p>
+    <h1 id="title"></h1>
+    <h2 id="subtitle"></h2>
+    <button id="play" disabled>장면 준비 중</button>
+  </article>
+  <footer><span id="instructions"></span><span id="mode"></span></footer>
+</section>
+<section id="hud" hidden>
+  <div id="task"><span id="chapter"></span><b id="goal"></b><span id="count"></span></div>
+  <button id="pause" aria-label="메뉴">Ⅱ</button>
+  <div id="aim"></div><div id="hint"></div><div id="toast"></div><div id="online"></div>
+  <div id="touch">
+    <div id="stick"><div></div></div>
+    <div id="buttons"><button data-key="KeyE">사용</button><button data-key="Space">점프</button></div>
+  </div>
+</section>
+<dialog id="menu">
+  <h2 id="heading">일시 정지</h2>
+  <button id="resume">계속하기</button><button id="save">저장</button><button id="load">불러오기</button>
+  <button id="reset">다시 시작</button>
+</dialog>
+<pre id="error" hidden></pre>
+<script src="haeon.js"></script>
+<script type="module" src="player.js"></script>
+</html>

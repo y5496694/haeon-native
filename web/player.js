@@ -1,0 +1,215 @@
+import {prepare} from "./core.js";
+import {graphics} from "./gl.js";
+const $=s=>document.getElementById(s);
+const canvas=$("world"),touch=matchMedia("(pointer:coarse)").matches||navigator.maxTouchPoints>0;
+function fail(e){
+    $("error").hidden=false;$("error").textContent=String(e.stack||e);
+    console.error(e);
+}
+window.addEventListener("unhandledrejection",e=>fail(e.reason));
+window.addEventListener("error",e=>fail(e.error||e.message));
+async function bytes(path,start,len){
+    if(window.localGame){
+        const data=atob(window.localGame[path]);const bytes=new Uint8Array(data.length);
+        for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
+        return bytes;
+    }
+    const opts=start===undefined?{}:{headers:{Range:"bytes="+start+"-"+(start+len-1)}};
+    const resp=await fetch(path,opts);
+    if(!resp.ok)throw Error(path+" "+resp.status);
+    return new Uint8Array(await resp.arrayBuffer());
+}
+const mod=await window.Haeon(window.localGame?{wasmBinary:await bytes("haeon.wasm")}:{});
+const {run,fill,game,files,init}=await prepare(mod,bytes);
+const gpu=await graphics(canvas,mod,game,init,files);
+const online=JSON.parse(new TextDecoder().decode(await bytes("room.json"))).players;
+const preset=game.world.look||[0,0], hud=game.hud||{};
+let look=[...preset],last=0,acc=0,playing=false,overlay=true,keys=new Set(),pressed=new Set(),axis=[0,0],drag=null,paused=false;
+let audio,clips=new Map(),loops=new Map(),sounds=[],ws,ident,seq=0,lastSend=0,prev,packet,arrival=0;
+document.title=game.title;
+$("title").textContent=game.title.split("/")[0].trim().toUpperCase();
+$("subtitle").textContent=game.title.split("/").slice(1).join(" / ").trim()||hud.location||hud.objective||"";
+$("mode").textContent=online?"CO-OP   /   "+online:"SINGLE PLAYER";
+$("instructions").textContent=touch?"왼쪽 이동  ·  오른쪽 시점 조절  ·  버튼으로 상호작용":"WASD 이동     ·     마우스 시점     ·     Space 점프     ·     E 사용";
+$("label").textContent=hud.chapter||"HAEON    /    EXPLORER";
+$("chapter").textContent=hud.location||hud.chapter||game.title;
+if(touch)$("touch").style.display="block";
+async function audioStart(){
+    if(!window.AudioContext)return;
+    audio=new AudioContext();await audio.resume();
+    for(const [id,path] of Object.entries(game.assets)){
+        if(path.endsWith(".wav"))clips.set(id,await audio.decodeAudioData(files.get(id).slice().buffer));
+    }
+}
+function mix(events){
+    sounds.push(...events);
+    if(!audio)return;
+    sounds=sounds.filter(([key,db,loop])=>{
+        if(!clips.has(key))return true;
+        if(loop&&loops.has(key))return false;
+        const node=audio.createBufferSource(),gain=audio.createGain();
+        node.buffer=clips.get(key);node.loop=loop;gain.gain.value=Math.min(1,10**(db/20));
+        node.connect(gain).connect(audio.destination);node.start();
+        if(loop)loops.set(key,node);
+        return false;
+    });
+}
+function resize(){
+    const maxPixels=game.quality==="low"?580000:game.quality==="high"?3000000:1500000;
+    const resolution=Math.min(devicePixelRatio,Math.sqrt(maxPixels/(innerWidth*innerHeight)));
+    canvas.width=Math.floor(innerWidth*resolution);canvas.height=Math.floor(innerHeight*resolution);
+}
+resize();
+window.addEventListener("resize",()=>{resize();if(!playing)render()});
+let stats;
+function render(){
+    const s=run({op:"draw",aspect:canvas.width/canvas.height});
+    gpu.render(s);mix(s.sounds);
+    if(s.stream.requests.length)fill(s.stream);
+    $("goal").textContent=s.won?(hud.ending||"완료"):s.objective;
+    $("count").textContent=hud.counter?(s.state[hud.counter]||0)+"  /  "+hud.count:"";
+    $("toast").textContent=s.message;
+    $("hint").textContent=s.prompt;
+    $("aim").hidden=hud.reticle===false;
+    stats={frame:s.frame,draws:s.draw.length,eye:s.eye,stream:s.stream,players:packet?Object.keys(packet.players).length:0};
+}
+function resetInput(){keys.clear();pressed.clear();drag=null;axis=[0,0];$("stick").firstElementChild.style.transform=""}
+function turn(x,y){
+    look[0]=Math.max(-89,Math.min(89,look[0]-y*.16));look[1]=(look[1]-x*.16)%360;
+}
+function grab(){
+    if(!touch&&document.pointerLockElement!==canvas)canvas.requestPointerLock?.()?.catch(()=>{});
+}
+canvas.onpointerdown=e=>{
+    if(e.pointerType==="mouse")grab();
+    else{canvas.setPointerCapture(e.pointerId);drag=e;}
+};
+canvas.onpointermove=e=>{
+    if(document.pointerLockElement===canvas)turn(e.movementX,e.movementY);
+    else if(drag&&drag.pointerId===e.pointerId){turn((e.clientX-drag.clientX)*1.8,(e.clientY-drag.clientY)*1.8);drag=e;}
+};
+canvas.onlostpointercapture=()=>{drag=null};
+const stick=$("stick");
+function steer(e){
+    if(!stick.hasPointerCapture(e.pointerId))return;
+    const b=stick.getBoundingClientRect(),dx=e.clientX-b.left-b.width*.5,dy=e.clientY-b.top-b.height*.5;
+    const k=Math.max(38,Math.hypot(dx,dy));
+    axis=[dx/k,-dy/k];stick.firstElementChild.style.transform="translate("+axis[0]*34+"px,"+(-axis[1]*34)+"px)";
+}
+stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId);steer(e);};
+stick.onpointermove=steer;
+stick.onlostpointercapture=()=>{axis=[0,0];stick.firstElementChild.style.transform=""};
+for(const name of Object.keys(game.bindings||{})){
+    const el=document.createElement("button");el.textContent=name;el.dataset.key="Key"+name;$("buttons").append(el);
+}
+for(const el of $("buttons").children){
+    const code=el.dataset.key;
+    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(code);pressed.add(code)};
+    el.onlostpointercapture=()=>keys.delete(code);
+}
+function toggle(){
+    if(!playing)return;
+    paused=!paused;resetInput();
+    if(paused){document.exitPointerLock?.();$("menu").showModal();}
+    else{$("menu").close();grab();}
+}
+window.onkeydown=e=>{
+    if(!playing||e.repeat)return;
+    if(["F1","Space","F5","F9"].includes(e.code))e.preventDefault();
+    if(e.code==="KeyP"){toggle();return}
+    if(e.code==="F1"){overlay=!overlay;$("hud").hidden=!overlay;return}
+    if(paused)return;
+    if(!online&&e.code==="KeyR")$("reset").click();
+    if(!online&&e.code==="F5")$("save").click();
+    if(!online&&e.code==="F9")$("load").click();
+    keys.add(e.code);pressed.add(e.code);
+};
+window.onkeyup=e=>keys.delete(e.code);
+window.onblur=resetInput;
+$("pause").onclick=$("resume").onclick=toggle;
+$("menu").oncancel=e=>{e.preventDefault();toggle()};
+const saveKey="haeon:"+game.revision;
+$("save").onclick=()=>{localStorage.setItem(saveKey,JSON.stringify(run({op:"state"}).snapshot));if(paused)toggle()};
+async function restart(snapshot){
+    if(online)return;
+    for(const node of loops.values())node.stop();
+    loops.clear();gpu.clear();resetInput();
+    run(snapshot?{op:"restore",snapshot}:{op:"reset"});look=[...(snapshot?.look||preset)];
+    if(paused)toggle();
+    await fill();render();
+}
+$("load").onclick=()=>{const state=localStorage.getItem(saveKey);if(state)restart(JSON.parse(state))};
+$("reset").onclick=()=>restart();
+if(online){
+    $("heading").textContent="연결 중  ·  게임 진행 중";
+    for(const k of ["save","load","reset"])$(k).hidden=true;
+}
+function controls(){
+    const held=code=>keys.has(code)||pressed.has(code);
+    const clamp=x=>Math.max(-1,Math.min(1,x));
+    const move=[clamp(axis[0]+Number(keys.has("KeyD"))-Number(keys.has("KeyA"))),
+                clamp(axis[1]+Number(keys.has("KeyW"))-Number(keys.has("KeyS")))];
+    const buttons=Object.keys(game.bindings||{}).filter(k=>pressed.has("Key"+k));
+    const input={move,look,buttons,use:held("KeyE"),jump:held("Space"),sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
+    pressed.clear();return input;
+}
+function connect(){
+    ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/room");
+    ws.onmessage=e=>{
+        const msg=JSON.parse(e.data);
+        if(msg.id){
+            if(msg.revision!==game.revision){ws.close();throw Error("Game revision mismatch")}
+            ident=msg.id;return;
+        }
+        if(!msg.players[ident])return;
+        prev=packet;packet=msg;arrival=performance.now();
+        $("online").textContent="ONLINE   •   "+Object.keys(msg.players).length+" / "+online;
+        mix(msg.sounds.map(a=>[a.asset,a.db,a.loop]));
+    };
+    ws.onclose=()=>{$("online").textContent="연결 종료 · 새로 고침으로 재접속";resetInput()};
+}
+function network(now){
+    if(ws.readyState===1&&now-lastSend>=48){
+        ws.send(JSON.stringify({...controls(),seq:++seq}));lastSend=now;
+    }
+    if(!packet)return;
+    const t=Math.max(0,Math.min(1,(now-arrival)/50));
+    const players={};
+    for(const [id,p] of Object.entries(packet.players)){
+        const before=prev?.players[id]?.at;
+        const at=before&&Math.hypot(...p.at.map((x,j)=>x-before[j]))<5?p.at.map((x,j)=>before[j]+t*(x-before[j])):p.at;
+        players[id]={...p,at};
+    }
+    run({op:"replica",id:ident,packet:{...packet,players,sounds:[]}});
+    run({op:"look",look});
+}
+function loop(now){
+    acc+=Math.min(.12,(now-last)/1000);last=now;
+    if(online)network(now);
+    else if(!paused&&acc>=1/60){
+        const frames=Math.floor(acc*60);acc-=frames/60;
+        run({op:"step",...controls(),frames});
+    }else if(paused)acc=0;
+    render();requestAnimationFrame(loop);
+}
+$("play").onclick=()=>{
+    if(playing)return;
+    playing=true;$("intro").hidden=true;$("hud").hidden=false;
+    grab();audioStart().catch(console.warn);
+    if(online)connect();
+    last=performance.now();requestAnimationFrame(loop);
+};
+render();
+$("play").disabled=false;$("play").textContent=online?"함께 플레이":"플레이";
+window.haeon={
+    stats:()=>({...stats,glError:gpu.error()}),
+    execute:async ops=>{
+        if(online||playing)throw Error("Run browser automation on a local, idle single-player export");
+        const results=[];
+        for(const op of ops){
+            if(op.op==="reset"||op.op==="restore"){await restart(op.snapshot);continue}
+            results.push(run(op));await fill();
+        }
+        render();return results;
+    }
+};

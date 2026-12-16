@@ -10,6 +10,7 @@ struct Mesh {
     vector<uint32_t> indices;
     V center;
     float radius = 0;
+    size_t version = 0;
     void finish();
 };
 struct Material {
@@ -76,6 +77,11 @@ struct Draw {
 };
 struct Scene {
     vector<Mesh> meshes;
+    size_t generation = 0, pageEpoch = 0, fixed = 0;
+    vector<int> unused;
+    std::map<string, size_t> tiles;
+    const World* building = nullptr;
+    void reconcile(const World& w);
     vector<Material> materials;
     std::map<string, string> embedded;
     std::map<string, Model> models;
@@ -90,7 +96,7 @@ struct Scene {
     int makeMesh(const J& spec);
     void addPart(const Entity& e, const J& d, M local);
     Model loadModel(const fs::path& file, const string& id);
-    void collect(const World& world, float aspect);
+    void collect(const World& world, float aspect, bool full = false);
     J audit(const World& w) const;
 };
 } // namespace hn

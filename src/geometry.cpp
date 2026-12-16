@@ -15,6 +15,13 @@ void Mesh::finish() {
 }
 int Scene::addMesh(Mesh m) {
     m.finish();
+    m.version = ++generation;
+    if (!unused.empty()) {
+        int k = unused.back();
+        unused.pop_back();
+        meshes[k] = std::move(m);
+        return k;
+    }
     meshes.push_back(std::move(m));
     return int(meshes.size()) - 1;
 }
@@ -74,6 +81,38 @@ Mesh geometry(const J& d) {
             V r{cosf(a), 0, sinf(a)}, normal = r * cosf(b) + up * sinf(b);
             return Vertex{r * ((s.x - s.y) * .5f) + normal * (s.y * .5f), normal, u, v};
         });
+    } else if (k == "fir") {
+        // Phyllotactic branch whorls with irregular, folded sprays.
+        Rng rng{7528};
+        auto tri = [&](V a, V b, V c, V n, float v) {
+            auto idx = uint32_t(m.vertices.size());
+            m.vertices.push_back({a, n, 0, 0});
+            m.vertices.push_back({b, n, 1, v});
+            m.vertices.push_back({c, n, .5f, v});
+            m.indices.insert(m.indices.end(), {idx, idx + 1, idx + 2});
+        };
+        for (int i = 0; i < 7; i++) {
+            float a = tau * i / 7, b = tau * (i + 1) / 7;
+            V n{cosf(a), 0, sinf(a)};
+            tri(n * .15f - up * .3f, V{cosf(b), 0, sinf(b)} * .15f - up * .3f, up * 9, n, 0);
+        }
+        for (int j = 0; j < (d.yes("coarse") ? 24 : 105); j++) {
+            float t = j / (d.yes("coarse") ? 24.f : 105.f), a = j * 2.399963f + rng.unit() * .32f;
+            float r = (.17f + 1.87f * powf(1 - t, .69f)) * rng.range(.52f, 1.08f);
+            V axis{cosf(a), 0, sinf(a)}, side = cross(axis, up);
+            V start = up * (1.5f + 8 * t + rng.unit() * .23f), end = start + axis * r - up * (r * .34f - .16f);
+            for (float sign : {-1.f, 1.f}) {
+                V wing = side * sign * (.11f + .27f * r),
+                  norm = (axis * .75f + up * .55f + side * sign * .5f).unit();
+                V mid = mix(start, end, .47f) + wing - up * .27f;
+                tri(start, mid, end, norm, 1);
+                for (int k = 0; k < (d.yes("coarse") ? 0 : 3); k++) {
+                    V p = mix(start, end, .24f + .205f * k);
+                    tri(p, p + wing * (1.25f - .21f * k) + axis * (.29f * r) - up * rng.range(.16f, .53f),
+                        p + axis * (.35f * r), norm, 1);
+                }
+            }
+        }
     } else if (k == "grass") {
         Rng rng{514};
         for (int i = 0; i < 10; i++) {
@@ -103,7 +142,8 @@ Mesh geometry(const J& d) {
 } // namespace
 int Scene::makeMesh(const J& spec) {
     J key = J::obj();
-    for (auto k : {"kind", "size", "sides", "tip", "seed", "resolution", "frequency", "island"})
+    for (auto k :
+         {"kind", "size", "sides", "tip", "seed", "resolution", "frequency", "island", "origin", "coarse"})
         if (spec.has(k)) key[k] = spec.at(k);
     auto code = key.dump();
     if (!meshIds.contains(code)) meshIds[code] = addMesh(geometry(key));
@@ -143,8 +183,15 @@ Scene::Scene(const World& w) {
     }
     for (auto& [key, rel] : w.data.at("assets").fields())
         if (path(rel.text()).extension() == ".glb") models[key] = loadModel(w.asset(key), key);
+    building = &w;
+    std::set<string> streamed;
+    for (auto& [key, p] : w.pages)
+        for (auto& [id, d] : p.values.fields())
+            streamed.insert(id);
     for (auto& [id, e] : w.entities)
-        addPart(e, *e.spec, {});
+        if (!streamed.contains(id)) addPart(e, *e.spec, {});
+    fixed = meshes.size();
+    reconcile(w);
     audit(w);
 }
 void Scene::addPart(const Entity& e, const J& d, M local) {
@@ -182,8 +229,17 @@ void Scene::addPart(const Entity& e, const J& d, M local) {
             Rng rng{unsigned(d.integer("seed", 1))};
             V area = vec(d.at("area"), {10, 0, 10});
             auto& scl = d.at("scales");
+            const HeightField* field = nullptr;
+            if (d.has("conform")) {
+                auto& land = building->entities.at(d.str("conform"));
+                field = building->physics.bodies.at(land.colliders.at(0)).terrain.get();
+            }
             for (int i = 0; i < d.integer("count", 1); i++) {
                 V p = rng.cube() * area;
+                if (field) {
+                    V normal;
+                    field->sample(p, p.y, normal);
+                }
                 float yaw = rng.unit() * tau;
                 float scale = rng.range(scl[0].f(.7f), scl[1].f(1.3f));
                 part.instances.push_back(M::pose(p, Q::axis(up, yaw), one * scale));
@@ -219,7 +275,37 @@ J Scene::audit(const World& w) const {
              {"materials", surfaces.size() - 1},
              {"inactive", unseen}};
 }
-void Scene::collect(const World& w, float aspect) {
+void Scene::reconcile(const World& w) {
+    if (pageEpoch == w.pageEpoch) return;
+    std::map<string, size_t> live;
+    for (auto& [key, p] : w.pages)
+        for (auto& [id, d] : p.values.fields())
+            live[id] = p.serial;
+    for (auto& [id, epoch] : tiles)
+        if (!live.contains(id) || live.at(id) != epoch) parts.erase(id);
+    std::set<int> active;
+    for (auto& [id, list] : parts)
+        for (auto& part : list) {
+            active.insert(part.mesh);
+            for (auto& [_, mesh] : part.skinMeshes)
+                active.insert(mesh);
+        }
+    for (size_t i = fixed; i < meshes.size(); i++)
+        if (meshes[i].version && !active.contains(int(i))) {
+            meshes[i] = Mesh{};
+            unused.push_back(int(i));
+        }
+    std::erase_if(meshIds, [&](const auto& kv) { return !meshes[kv.second].version; });
+    for (auto& [id, epoch] : live)
+        if (!tiles.contains(id) || tiles.at(id) != epoch) {
+            auto& e = w.entities.at(id);
+            addPart(e, *e.spec, {});
+        }
+    tiles = std::move(live);
+    pageEpoch = w.pageEpoch;
+}
+void Scene::collect(const World& w, float aspect, bool full) {
+    reconcile(w);
     instanceCount = culled = 0;
     lights.clear();
     draws.clear();
@@ -239,7 +325,7 @@ void Scene::collect(const World& w, float aspect) {
         bool off = z + r < 0 || fabsf(dot(view.horizontal, rel)) > z * sx + r * sqrtf(1 + sx * sx) ||
                    fabsf(dot(view.vertical, rel)) > z * sy + r * sqrtf(1 + sy * sy);
         // Keep nearby off-screen shadow casters.
-        if (off && (!part.shadow || l - r > 85)) {
+        if (!full && off && (!part.shadow || l - r > 85)) {
             culled++;
             return;
         }
@@ -305,9 +391,20 @@ void Scene::collect(const World& w, float aspect) {
                 }
             } else if (part.instances.empty())
                 emit(part.mesh, part.material, tx, part);
-            else
+            else {
+                auto& def = *part.definition;
+                if (def.has("area") && !def.has("instances") && part.farRange > 0) {
+                    float span = vec(def.at("area")).len() * .5f;
+                    float scale = sqrtf(std::max({tx.x.sq(), tx.y.sq(), tx.z.sq()}));
+                    float extent = scale * (span + meshes[part.mesh].radius * def.at("scales")[1].f(1.3f));
+                    if ((tx.p - view.eye).len() > part.farRange + extent) {
+                        culled += part.instances.size();
+                        continue;
+                    }
+                }
                 for (auto& inst : part.instances)
                     emit(part.mesh, part.material, tx * inst, part);
+            }
         }
     }
     std::sort(lights.begin(), lights.end(),

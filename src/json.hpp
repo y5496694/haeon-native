@@ -1,5 +1,6 @@
 #pragma once
 #include <charconv>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -33,7 +34,9 @@ class J {
     J(double d) : value(d) {}
     J(float f) : value(double(f)) {}
     J(int n) : value(double(n)) {}
+#if SIZE_MAX > UINT_MAX
     J(unsigned n) : value(double(n)) {}
+#endif
     J(size_t n) : value(double(n)) {}
     J(const char* s) : value(string(s)) {}
     J(string s) : value(std::move(s)) {}

@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = (
@@ -41,6 +41,8 @@ OPS = {
     **ACTIONS,
     "step": "buttons?:ids frames?:ticks move?:v2 look?:v2 jump?:bool use?:bool sprint?:bool",
     "audit": "",
+    "trace": "path:str panorama?:bool denoise?:bool samples?:samples bounces?:bounces focus?:pos aperture?:nonneg seed?:int",
+    "stream": "wait?:bool",
     "path": "at:v3 to:id",
     "look": "look:v2",
     "event": "event:id target?:id",
@@ -57,10 +59,10 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
-ENTITY = """prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
+ENTITY = """paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
 near:nonneg far:pos body:body mass:pos restitution:unit friction:nonneg drag:nonneg velocity:v3 angular:v3 hitbox:size offset:v3 parts:parts radius:pos prompt:str motion:motion
 area:v3 count:count seed:int instances:instances mesh:shape scales:v2 resolution:res frequency:pos island:bool
 lifetime:pos drift:v3 color:color range:pos angle:fov energy:nonneg asset:id db:num play:bool loop:bool clip:str"""
@@ -68,7 +70,8 @@ MATERIAL = """style:style color:color metal:unit roughness:unit glow:nonneg scal
 unlit:bool wind:nonneg amplitude:nonneg shallow:color moss:unit"""
 HUD = "chapter:str objective:str location:str help:str compass:bool reticle:bool ending:str targets:ids count:hudcount counter:id"
 TYPES = {
-    "project": "format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
+    "landscape": "side:tiles density:density seed:int",
+    "project": "landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
     "world": WORLD,
     "hud": HUD,
     "entity": ENTITY,
@@ -80,6 +83,7 @@ TYPES = {
     "shape": "kind:geo size:size sides:sides tip:nonneg resolution:res frequency:pos island:bool seed:int",
 }
 REQUIRED = {
+    "landscape": "side density seed",
     "project": "format title world entities",
     "rule": "on actions",
     "cell": "center radius entities",
@@ -106,6 +110,11 @@ LISTS = {
     "ops": ("op", 0, 10000),
 }
 LIMITS = {
+    "samples": (1, 4096),
+    "bounces": (1, 16),
+    "rings": (1, 4),
+    "tiles": (2, 256),
+    "density": (1, 20000),
     "substeps": (1, 16),
     "iterations": (1, 64),
     "ticks": (1, 216000),
@@ -372,6 +381,13 @@ def compile_project(root, raw):
         world.get("height", 1.78) > 2 * world.get("radius", 0.34), "Character height must exceed diameter"
     )
     require(world.get("far", 750) > 0.06, "Camera far plane too small")
+    if "environment" in world:
+        asset(world["environment"], "image")
+    if "landscape" in game:
+        require(
+            {"loam", "basalt", "reed", "cedar"} <= game["materials"].keys(), "Landscape materials missing"
+        )
+    require(8 <= world.get("tile", 128) <= 8192, "Tile width outside 8..8192")
     points = game.get("navigation", {})
     for name, point in points.items():
         for dest in point["links"]:
@@ -461,8 +477,27 @@ def compile_project(root, raw):
         for name, d in table.items():
             require(name not in names, "Duplicate entity " + name)
             names[name] = table[name] = expand(d, name)
+
+    def static(e):
+        return (
+            e.get("body") != "rigid"
+            and not any(k in e for k in ("radius", "motion", "clip"))
+            and e.get("kind") != "sound"
+            and all(static(child) for child in e.get("parts", []))
+        )
+
+    for name, e in names.items():
+        if "landscape" in game:
+            require(
+                not re.fullmatch(r"(ridge|cedar|reed|basalt|canopy)_-?\d+_-?\d+", name),
+                "Reserved landscape id",
+            )
+        if e.get("paged"):
+            require(
+                static(e) and name in game["entities"], name + " paging requires a static top-level entity"
+            )
     for key in game["hud"].get("targets", []):
-        require(key in names, "Missing compass target " + key)
+        require(key in names and not names[key].get("paged"), "Compass target must be resident " + key)
     for key, r in game["rules"].items():
         if r["on"] in ("enter", "exit", "use"):
             target = names.get(r.get("target"), {})
@@ -490,6 +525,12 @@ def compile_project(root, raw):
                     model["kind"] == "model" and a["clip"] in refs[model["asset"]]["animations"],
                     key + " missing clip",
                 )
+    for rule in game["rules"].values():
+        for a in rule["actions"]:
+            require(
+                not any(names.get(a.get(k), {}).get("paged") for k in ("id", "target")),
+                "Keep gameplay targets resident",
+            )
     game.pop("prefabs")
     game["revision"] = digest([raw, refs])
     return game, refs

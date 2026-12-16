@@ -1,0 +1,4 @@
+[
+  {"op":"add","path":"/world/environment","value":"gallery"},
+  {"op":"add","path":"/world/ibl","value":1.1}
+]

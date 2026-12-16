@@ -82,6 +82,82 @@ class Engine(unittest.TestCase):
     def sim(self, *ops, flags=(), fail=False):
         return self.cli("simulate", "--ops", "-", *flags, doc=list(ops), fail=fail)
 
+    def test_streaming_pages(self):
+        self.root = self.base / "hills"
+        self.cli("init", "--template", "highlands", "--side", "32", "--density", "16")
+        cooked = self.cli("cook")
+        self.assertEqual(cooked["tiles"], 1024)
+        steps = []
+        for x in [0, 832, 1408, -1100, -384, 0]:
+            steps.extend(
+                [
+                    dict(op="warp", at=[x, 19, 0]),
+                    dict(op="stream"),
+                    dict(op="step", frames=160),
+                    dict(
+                        op="assert", check={"grounded": True, "stream.loaded": 25, "stream.bodySlots": 25}
+                    ),
+                ]
+            )
+        response = self.sim(*steps)
+        self.assertGreater(response["stream"]["evicted"], 100)
+        self.assertEqual(response["results"][0]["pages"], response["stream"]["pages"])
+        self.assertLess(response["stream"]["peakBytes"], cooked["bytes"] * 0.04)
+        demo = self.base / "portable"
+        self.cli("build", "--out", demo)
+        index = json.loads((demo / "game/game.json").read_text(encoding="utf8"))
+        self.assertEqual(index["paging"]["path"], "pages")
+        self.assertEqual(len(list((demo / "game/pages").glob("*.hpk"))), 16)
+        self.assertEqual(
+            subprocess.run(
+                [str(demo / "Haeon.exe"), "--headless", "--frames", "10"], timeout=30
+            ).returncode,
+            0,
+        )
+
+    def test_explicit_tiles_and_mesh_recycling(self):
+        self.add(
+            {
+                "world/tile": 16,
+                "world/rings": 1,
+                "entities/arch": dict(kind="box", at=[1, 1, 0], size=[2, 2, 2], paged=True, body="static"),
+                "entities/boulder": dict(
+                    kind="ball", at=[1024, 1, 0], size=[3, 3, 3], paged=True, body="static"
+                ),
+            }
+        )
+        ops = []
+        for k, x in enumerate([0, 1024, 0, 1024]):
+            ops.extend(
+                [
+                    dict(op="warp", at=[x, 0, 6]),
+                    dict(op="stream"),
+                    dict(op="inspect", id="arch" if not x else "boulder"),
+                    dict(op="capture", path=str(self.base / f"frame{k}.png")),
+                ]
+            )
+        res = self.sim(*ops, flags=["--driver", "warp", "--size", "320x180"])
+        self.assertEqual(res["stream"]["bodySlots"], 2)
+        self.assertEqual(res["stream"]["evicted"], 3)
+        self.assertEqual((self.base / "frame0.png").read_bytes(), (self.base / "frame2.png").read_bytes())
+        self.assertNotEqual(
+            (self.base / "frame0.png").read_bytes(), (self.base / "frame1.png").read_bytes()
+        )
+        self.cli("patch", "-", doc=[dict(op="add", path="/entities/arch/body", value="rigid")], fail=True)
+
+    def test_trace_and_environment(self):
+        first = self.base / "light.png"
+        args = ["--size", "360x180", "--panorama", "--samples", "2", "--out", first]
+        report = self.cli("trace", *args)
+        self.assertTrue(report["results"][0]["nodes"] > 0)
+        image = first.read_bytes()
+        self.cli("trace", *args)
+        self.assertEqual(first.read_bytes(), image)
+        self.cli("asset", "probe", first)
+        self.add({"world/environment": "probe", "world/ibl": 0.88})
+        self.cli("capture", "--driver", "warp", "--out", self.base / "reflection.png", "--size", "320x180")
+        self.cli("trace", "--samples", "0", "--out", first, fail=True)
+
     def test_transactions(self):
         path = self.root / "project.json"
         before = path.read_bytes()

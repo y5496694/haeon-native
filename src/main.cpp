@@ -7,6 +7,7 @@
 #include <iostream>
 namespace hn {
 using Clock = std::chrono::steady_clock;
+J trace(World&, Scene&, int, int, const J&);
 namespace {
 void verify(const J& checks, const J& report) {
     for (auto& [field, want] : checks.fields()) {
@@ -134,7 +135,10 @@ struct App {
                     results.push_back(status());
                 else if (name == "inspect" || name == "contacts" || name == "ray" || name == "path")
                     results.push_back(world->query(op));
-                else if (name == "assert")
+                else if (name == "stream") {
+                    world->pump(op.yes("wait", true));
+                    results.push_back(world->streamInfo());
+                } else if (name == "assert")
                     verify(op.at("check"), status());
                 else if (name == "reset")
                     load(world->data);
@@ -148,9 +152,13 @@ struct App {
                         if (ext.text() == ".png" || ext.text() == ".jpg" || ext.text() == ".jpeg")
                             decodeImage(bytesOf(world->asset(id)));
                     results.push_back(std::move(report));
+                } else if (name == "trace") {
+                    world->pump(true);
+                    results.push_back(trace(*world, *scene, width, height, op));
                 } else if (name == "capture") {
                     auto file = path(op.str("path"));
                     require(file.extension() == ".png", "PNG extension required");
+                    world->pump(true);
                     auto& gpu = graphics();
                     for (int i = 0; i <= op.integer("warmup"); i++)
                         gpu.draw(*world, *scene, false);
@@ -168,6 +176,7 @@ struct App {
                                 "Invalid animation clip");
                     }
                     world->action(op);
+                    if (name == "warp") world->pump(true);
                 }
             } catch (std::exception& e) {
                 errors.push_back(e.what());

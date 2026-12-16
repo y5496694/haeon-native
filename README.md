@@ -1,16 +1,29 @@
 # Haeon Native
 
-**A C++20 3D game engine for Windows, driven by a JSON CLI.** The renderer, HLSL shaders, collision detection, rigid-body solver, scene runtime and replay protocol live in this repository.
+**C++20 · Direct3D 11 · WebAssembly · WebGL 2 · Authoritative co-op**
+
+A 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows and browser players share the C++ simulation and scene code.
 
 ![Vesper rendered by Haeon Native](docs/vesper.png)
 
-해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 Windows x64용 3D 게임 엔진입니다. 렌더러는 Direct3D 11을 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
+해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 Windows 및 웹용 3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11과 WebGL 2를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.2.0 · 개발 프리뷰** — 대형 3D 게임 제작에 필요한 기반을 개발하는 단계입니다. 현재 검증 대상은 Windows 단일 플레이어와 두 예제 장면입니다. [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.3.0** · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+
+| 제작 대상 | 빠른 시작 |
+|---|---|
+| Windows | `.\haeon.cmd run examples/Vesper` |
+| 오프라인 브라우저 | `.\haeon.cmd html examples/Vesper --out .\Vesper.html` |
+| 모바일·태블릿 웹 | `.\haeon.cmd web examples/Vesper --out .\Web` |
+| 협동 서버 | `.\haeon.cmd serve .\Web --players 4` |
+| 스트리밍 월드 | `.\haeon.cmd init .\Hills --template highlands --side 128` |
+| 오프라인 패스 트레이싱 | `.\haeon.cmd trace examples/Atrium --out .\study.png --samples 16 --timeout 300` |
+
+위 예시는 SDK 기준입니다. 소스 ZIP에서는 아래 빌드 과정이 먼저 필요합니다. 일반 프로젝트를 지원하는 독자 엔진이며, 목표한 상용 AAA 규모의 운영 안정성과 기능 범위는 아직 검증 중입니다.
 
 ## 1. 소스에서 빌드하기
 
-Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Windows SDK의 `fxc.exe`, CMake 3.24 이상, Python 3.11 이상을 준비합니다. CLI에는 Python 표준 라이브러리만 사용합니다. PowerShell에서 이 저장소의 루트로 이동해 실행합니다.
+Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Windows SDK의 `fxc.exe`, CMake 3.24 이상, Python 3.11 이상을 준비합니다. 로컬 프로젝트 편집과 네이티브 실행에는 Python 표준 라이브러리만 사용합니다. PowerShell에서 이 저장소의 루트로 이동해 실행합니다.
 
 ```powershell
 .\haeon.cmd rebuild
@@ -19,6 +32,21 @@ Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Wi
 ```
 
 `rebuild`가 C++ 코드와 HLSL 셰이더를 컴파일하고 네이티브 테스트를 실행합니다. 결과는 `bin/Haeon.exe`입니다. Windows 실행 패키지에 이미 들어 있는 플레이어를 사용할 때는 다시 빌드하지 않아도 됩니다.
+
+웹 대상은 emsdk 4.0.14를 활성화한 터미널에서 다음을 실행합니다. `aiohttp`는 서버와 네트워크 클라이언트에, Playwright는 선택적인 웹 자동 검사에 사용합니다. 웹 게임을 플레이하는 기기에 이 개발 도구들은 필요 없습니다.
+
+```powershell
+.\haeon.cmd rebuild-web
+python -m pip install -r requirements-qa.txt
+.\haeon.cmd web examples/Vesper --out .\Web
+.\haeon.cmd browser .\Web --device phone --play --out .\phone.png
+$room = .\haeon.cmd serve .\Web --players 4 | ConvertFrom-Json
+$room.url
+```
+
+같은 PC에서 반환된 주소를 두 브라우저로 열면 협동할 수 있습니다. 종료 명령은 `.\haeon.cmd server $room.session --stop`입니다. 다른 기기에서 플레이하려면 [사설망 실행 절차](docs/production.md)를 참고하세요.
+
+![두 브라우저로 함께 플레이한 Vesper](docs/coop.png)
 
 ## 2. 게임 실행과 자동 플레이
 
@@ -62,14 +90,28 @@ Windows x64, Visual Studio 2022 이상에서 C++ 데스크톱 워크로드와 Wi
 
 고리 재질과 프리팹을 추가하고, 플레이어가 가까이 간 후 E 키로 수집할 수 있는지 검사합니다. `build`는 새 경로에 실행 파일과 게임 데이터, SHA-256 목록을 만듭니다. 게임 실행에는 Python과 개발 도구가 필요 없습니다. **배포할 때는 Release 폴더 전체를 함께 전달하세요.**
 
-## 4. 에이전트 연결
+## 4. 월드와 조명
+
+**Northfall**은 타일 팩에서 필요한 부분을 읽어 지형, 식생, 정적 충돌체를 생성합니다. 실험한 128×128 월드는 16.384km × 16.384km입니다. 아래 이미지는 Windows 실시간 렌더러에서 캡처했습니다.
+
+![Northfall streamed environment](docs/highlands.png)
+
+**Atrium**은 재질과 조명을 비교하는 장면입니다. 아래 결과는 CPU 오프라인 패스 트레이서에서 픽셀당 64샘플과 최대 5회 반사 설정으로 출력했습니다. [실시간 환경 반사 결과](docs/ibl.png)도 확인할 수 있습니다.
+
+![Atrium CPU path tracing](docs/atrium.png)
+
+## 5. 에이전트 연결
 
 | 목적 | 진입점 |
 |---|---|
 | 에이전트 작업 절차 | [프로젝트 스킬](.agents/skills/haeon-native/SKILL.md) |
-| 명령 20개와 런타임 연산 36개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
+| 명령 30개와 런타임 연산 38개 | [CLI 명세와 JSON Lines 예제](docs/control.md) |
 | 프로젝트 포맷, 재질, 물리, 게임 규칙 | [장면 제작 명세](docs/project.md) |
 | 기계 판독용 인터페이스 | `.\haeon.cmd schema cli`, `schema project`, `schema ops` |
+| 월드 분할과 적재 | [공간 분할](cli/terrain.py) · [타일 로더](src/stream.cpp) |
+| 협동 | [전용 서버](src/host.cpp) · [전송 계층](cli/room.py) |
+| 브라우저 | [C++ 브리지](src/web.cpp) · [WebGL 2](web/gl.js) · [터치 UI](web/player.js) |
+| 오프라인 렌더링 | [경로 추적](src/trace.cpp) |
 | 렌더링 소스 | [Direct3D 11 구현](src/renderer.cpp) · [HLSL](shaders/scene.hlsl) |
 | 물리 소스 | [솔버](src/physics.cpp) · [수치 테스트](tests/physics_tests.cpp) |
 | 예제 생성 코드 | [Vesper](examples/create_vesper.py) · [Foundry](examples/create_foundry.py) |

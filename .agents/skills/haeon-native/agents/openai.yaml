@@ -1,4 +1,4 @@
 interface:
   display_name: "해온 네이티브"
-  short_description: "C++ 자체 엔진으로 3D 게임을 제작하고 CLI로 검증합니다"
-  default_prompt: "$haeon-native 스킬로 새 3D 게임을 만들고 자동 플레이와 GPU 캡처로 검증해 줘."
+  short_description: "C++ 3D 월드를 제작하고 Windows, 웹, 모바일 터치와 협동 서버를 CLI로 검증합니다"
+  default_prompt: "$haeon-native 스킬로 스트리밍 월드를 만들고 웹과 Windows 빌드를 자동 검증해 줘."

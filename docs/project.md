@@ -1,5 +1,8 @@
 # 장면과 게임 규칙
 
+[대규모 월드와 환경 조명](production.md)에서 `world.tile`, `world.rings`, `landscape`, `paged`, `world.environment`와 `world.ibl` 필드의 사용법과 제약을 확인하세요. `terrain.origin`은 높이 노이즈 좌표의 XZ 오프셋입니다. 이웃 지형의 크기와 시드, 해상도와 주파수를 맞추고 `origin`에 타일 중심을 지정하면 경계의 높이가 이어집니다.
+
+
 ### 프로젝트와 편집
 
 한 프로젝트는 UTF-8 `project.json`과 `assets/`로 구성됩니다. `format: 1`, `title`, `world`, `entities`가 필수입니다. 선택 항목은 `materials`, `prefabs`, `assets`, `cells`, `state`, `bindings`, `rules`, `navigation`, `hud`입니다. ID는 영문자 또는 밑줄로 시작하며 영숫자·밑줄·하이픈을 포함해 80자까지 가능합니다. 표시 문구에는 한글을 쓸 수 있습니다.
