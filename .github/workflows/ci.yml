@@ -1,0 +1,112 @@
+name: Native, WebAssembly and multiplayer checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build C++ and HLSL, then run CTest
+        run: .\haeon.cmd rebuild
+      - name: Check the agent interface and WARP output
+        run: .\haeon.cmd test
+      - name: Build and verify a standalone game
+        shell: pwsh
+        run: |
+          .\haeon.cmd build examples/Vesper --out build/Vesper
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd verify build/Vesper
+      - name: Compile the shared simulation for browsers
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP emsdk
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git $sdk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk\emsdk.bat" install 4.0.14
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk\emsdk.bat" activate 4.0.14
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:EM_CONFIG = "$sdk\.emscripten"
+          $env:HAEON_EMXX = "$sdk\upstream\emscripten\em++.bat"
+          .\haeon.cmd rebuild-web
+      - name: Exercise virtual mesh reads and sphere sweeps in WebAssembly
+        shell: pwsh
+        run: |
+          .\haeon.cmd web examples/Studio --out build/StudioWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/web_geometry.mjs build/StudioWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd web examples/Stride --out build/StrideWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/web_blend.mjs build/StrideWeb
+      - name: Validate browser export and cooperative simulation
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-server.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd web examples/Foundry --out build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd verify build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_network.py build/FoundryWeb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_network.py build/FoundryWeb --workers 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_roaming.py build/FoundryWeb --workers 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_playerpage.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_standby.py build/FoundryWeb --workers 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/party.py build/FoundryWeb --clients 16 --workers 2 --mirror
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\haeon.cmd loadtest build/FoundryWeb --clients 48 --shards 1 --rounds 12 --hz 10 --signal F released true --store build/load.db --reconnect
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compile native iOS app for simulator and unsigned device
+        run: |
+          python3 cli/haeon.py ios examples/Vesper --bundle dev.haeon.vesper --out build/simulator --mode simulator
+          python3 cli/haeon.py ios examples/Stride --bundle dev.haeon.stride --out build/device --mode device --connect https://example.org
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK targets and EGL test tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          sudo apt-get update
+          sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri
+      - name: Compile the authoritative server, GLES player and native Android libraries
+        run: |
+          python3 cli/haeon.py rebuild --host-only
+          python3 cli/haeon.py android examples/Vesper --ndk "$ANDROID_HOME/ndk/28.2.13676358" --abi both --bundle dev.haeon.vesper --out build/Vesper.apk
+          python3 cli/haeon.py ios examples/Vesper --ops @examples/Vesper/route.json --out build/check
+          cmake -S . -B build-host -DHAEON_GLES_CHECK=ON
+          cmake --build build-host --target mobile_gles -j 3
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 build-host/mobile_gles build/check/game build/save.json
+          python3 -c "import json; d=json.load(open('build/haeon-report.json')); assert d['ok'] and d['snapshot']['won']"
+          python3 cli/haeon.py ios examples/Stride --ops @examples/Stride/blend.json --out build/stride-test
+          EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 build-host/mobile_gles build/stride-test/game build/stride-save.json
+          python3 -c "import json; d=json.load(open('build/haeon-report.json')); assert d['ok'] and d['snapshot']['state']==dict(plants=3,foot='L')"
