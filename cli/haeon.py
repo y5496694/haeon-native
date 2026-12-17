@@ -1244,7 +1244,7 @@ def dispatch(a):
 
 
 HELP = {
-    "flight": "Build, simulate or photograph the Gwanghyewon flight sample.",
+    "flight": "Build, simulate or photograph the Mansung campus flight sample.",
     "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
     "narae": "Validate the signed-in Narae Bird session or sign in interactively.",
     "deploy": "Publish a game and its results server through Narae Domain.",

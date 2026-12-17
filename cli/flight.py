@@ -10,7 +10,7 @@ from pathlib import Path
 
 from spec import Invalid, require
 
-ROOT = Path(__file__).resolve().parents[1] / "samples" / "Gwanghyewon"
+ROOT = Path(__file__).resolve().parents[1] / "samples" / "Mansung"
 CHANNELS = ("forward", "right", "climb", "turn", "tilt", "fast", "tour")
 
 

@@ -12,7 +12,7 @@ from spec import Invalid
 
 class TestFlight(unittest.TestCase):
     def setUp(self):
-        self.args = SimpleNamespace(action="simulate", place=2, out=None, dusk=False)
+        self.args = SimpleNamespace(action="simulate", place=4, out=None, dusk=False)
 
     def test_flight_page(self):
         with tempfile.TemporaryDirectory() as d:
@@ -22,6 +22,29 @@ class TestFlight(unittest.TestCase):
             self.assertIn("haeonFlight", text)
             self.assertNotIn("__FILES__", text)
             self.assertNotIn("panoid=", text)
+            self.assertIn("requestPointerLock", text)
+            self.assertIn("pointerlockchange", text)
+            self.assertNotIn("village.gz", text)
+            self.assertNotIn("village.hit", text)
+            self.assertNotIn("광혜원 시가지", text)
+
+    def test_terraces(self):
+        import gzip
+        import struct
+
+        height = gzip.decompress((flight.ROOT / "gen" / "relief.gz").read_bytes())
+        self.assertEqual(len(height), 1025 * 1025 * 2)
+
+        def ground(x, z):
+            cell = (z * 2 + 512) * 1025 + x * 2 + 512
+            return struct.unpack_from("<h", height, cell * 2)[0] * 0.01
+
+        for z in (53, 89):
+            steps = [ground(x, z) for x in range(-45, -61, -1)]
+            self.assertEqual(steps, sorted(steps))
+            self.assertAlmostEqual(steps[-1] - steps[0], 4.9, places=2)
+        self.assertGreater(ground(0, 0) - ground(0, 81), 0.9)
+        self.assertGreater(ground(-36, 155) - ground(-36, 181), 2.8)
 
     def test_route_validation(self):
         for op in [
