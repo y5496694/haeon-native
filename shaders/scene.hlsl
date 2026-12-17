@@ -203,6 +203,14 @@ float4 MainPS(RasterData i):SV_Target{
     }
     if(dot(n,v)<0)n=-n;
     float2 uv=i.uv*params.w;
+    if(params.z==7)uv*=float2(3.875,4);
+    if(params.z==8)uv=(pos.xz+pos.y*float2(.34,.71))*.176;
+    if(params.z==11){
+        float edge=pow(1-saturate(dot(n,v)),2);
+        float scan=.5+.5*sin(pos.y*132+eyeTime.w*6);
+        clip(.26+.37*edge+.18*scan-hash(floor(i.screen.xy)));
+        return float4(.014,.39+.48*edge,.47+.32*scan,1);
+    }
     float3 base=baseRough.rgb;
     float rough=baseRough.w,metal=params.x,ao=1;
     float4 tex=albedo.Sample(wrapTex,uv);
@@ -210,7 +218,8 @@ float4 MainPS(RasterData i):SV_Target{
     clip(flags.w*lerp(1,tex.a,flags.x)-hash(floor(i.screen.xy))*.9999);
     if(flags.z>0){
         float3 channels=orm.Sample(wrapTex,uv).rgb;
-        ao=channels.r;rough*=channels.g;metal*=channels.b;
+        if(params.z==7||params.z==8)rough=lerp(.3,.91,channels.g);
+        else {ao=channels.r;rough*=channels.g;metal*=channels.b;}
     }
     float3 dx=ddx(pos),dy=ddy(pos);
     float2 du=ddx(uv),dv=ddy(uv);
@@ -221,6 +230,12 @@ float4 MainPS(RasterData i):SV_Target{
         float3 nt=normals.Sample(wrapTex,uv).xyz*2-1;
         if(dot(t,t)>.0000000001 && dot(b,b)>.0000000001)n=normalize(n*nt.z+s*(normalize(t)*nt.x+normalize(b)*nt.y));
     }
+    if(params.z==12){
+        float2 leather=(pos.xy+.71*pos.z)*815;
+        float pores=hash(floor(leather));
+        base*=.61+.72*pores;
+        rough=.58+.21*pores;
+    }
     if(params.z==10){
         float2 t=abs(uv-.5)*2;
         float edge=1-smoothstep(.65,.985,pow(pow(t.x,4)+pow(t.y,4),.25));
@@ -228,7 +243,7 @@ float4 MainPS(RasterData i):SV_Target{
         return float4(.004,.005,.008,1);
     }
     if(params.z==7){
-        float2 p=uv*float2(15.5,16);
+        float2 p=i.uv*float2(15.5,16);
         float ripple=noise(p*3.1)*.42+noise(p*11.6)*.28+noise(p*37)*.3;
         float grain=noise(p*131);
         float streak=abs(frac(p.x/3.81+.485+noise(p.yy*.074)*.04)-.5);
@@ -236,7 +251,9 @@ float4 MainPS(RasterData i):SV_Target{
         float vein=1-smoothstep(.001,.018,abs(noise(p*.77+noise(p*3)*.31)-.5));
         base*= (.51+ripple*.75+grain*.43)*(.61+.39*tracks)*(.80+.33*noise(p*float2(1,.061)));
         base*=1-vein*.28*smoothstep(.37,.78,noise(p*.25));
-        rough=.52+.2*grain+.1*tracks;
+        float patch=smoothstep(.48,.77,noise(p*.17)*.63+noise(p*float2(.81,.3))*.37);
+        base*=lerp(1,.6,patch);
+        rough=lerp(.64*rough+.13*grain+.11*tracks,.14+.23*grain,patch);
         float grainScale=.24*saturate(9./dist);
         n=normalize(n+float3(grain-.5,0,noise(p*121)-.5)*grainScale);
     }
@@ -311,6 +328,10 @@ float4 MainPS(RasterData i):SV_Target{
         float cone=lt.radianceCos.w< -1?1:smoothstep(lt.radianceCos.w,min(1,lt.radianceCos.w+.08),dot(-dir,lt.axis.xyz));
         color+=directBRDF(n,v,dir,base,rough,metal)*lt.radianceCos.rgb*falloff*falloff*cone*6;
     }
+    if(params.z==7){
+        float3 reflection=probe(r,rough*7);
+        color+=reflection*pow(1-saturate(dot(n,v)),5)*(1-rough)*.21*(.38+.62*shadow);
+    }
     if(params.z==6){
         float coat=.046+.79*pow(1-saturate(dot(n,v)),4);
         float2 q=normalize(r.xz+float2(.00001,.00001));
@@ -322,7 +343,9 @@ float4 MainPS(RasterData i):SV_Target{
         env=lerp(env,sky(r,true),smoothstep(ridge-.043,ridge+.042,r.y));
         float horizonLine=1-smoothstep(.008,.024,abs(r.y+.10));
         env+=float3(.41,.4,.37)*horizonLine;
-        color*=.57+.48*smoothstep(-.55,.24,r.y);
+        env=lerp(env,probe(r,rough*4),smoothstep(.32,.78,r.y)*.61);
+        color*=.48+.55*smoothstep(-.55,.24,r.y);
+        color+=base*.034*noise(pos.xz*174+pos.y*101)*shadow;
         color+=env*(coat+metal*.25)*(.54+.46*shadow);
         color+=sunlightCloud.rgb*pow(saturate(dot(r,sunPower.xyz)),770)*shadow*2;
     }

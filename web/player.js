@@ -52,6 +52,10 @@ function sprites(){
         screen.drawImage(source,(canvas.width-w*scale)/2,(canvas.height-h*scale)/2,w*scale,h*scale);
     }};
 }
+if(game.circuit){
+    $("title").textContent="HORIZON";$("label").textContent="N A R A E";
+    $("subtitle").textContent="코스타 벨라 준비 중";
+}
 const gpu=game.plane?sprites():await graphics(canvas,mod,game,init,files);
 const online=JSON.parse(new TextDecoder().decode(await bytes("room.json"))).players;
 const preset=game.world.look||[0,0], hud=game.hud||{};
@@ -177,6 +181,7 @@ function toggle(){
 }
 window.onkeydown=e=>{
     if(!playing||e.repeat)return;
+    if(race&&e.code.startsWith("Shift")){pressed.add("KeyN");return;}
     if(race&&e.code.startsWith("Arrow"))e.preventDefault();
     if(["F1","Space","F5","F9"].includes(e.code))e.preventDefault();
     if(e.code==="KeyP"){toggle();return}
@@ -200,7 +205,9 @@ async function restart(snapshot){
     if(online)return;
     for(const node of loops.values())node.stop();
     loops.clear();gpu.clear();resetInput();
-    run(snapshot?{op:"restore",snapshot}:{op:"reset"});look=[...(snapshot?.look||preset)];
+    run(snapshot?{op:"restore",snapshot}:{op:"reset"});
+    if(playing&&race)race.begin(run,false,!!snapshot);
+    look=[...(snapshot?.look||preset)];
     if(paused)toggle();
     await fill();await readyView();
 }
@@ -222,9 +229,9 @@ function controls(){
         move[0]=clamp(axis[0]+Number(held("KeyD")||held("ArrowRight"))-Number(held("KeyA")||held("ArrowLeft")));
         move[1]=Number(held("KeyW")||held("ArrowUp"))-Number(held("KeyS")||held("ArrowDown"));
     }
-    const slide=race&&race.controller(move,pressed);
+    const drifting=race&&race.controller(move,pressed);
     const buttons=Object.keys(game.bindings||{}).filter(k=>pressed.has("Key"+k));
-    const input={move,look,buttons,use:game.gallery||race?pressed.has("KeyE"):held("KeyE"),jump:held("Space")||!!slide,sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
+    const input={move,look,buttons,use:game.gallery||race?pressed.has("KeyE"):held("KeyE"),jump:held("Space")||!!drifting,sprint:keys.has("ShiftLeft")||Math.hypot(...axis)>.92};
     pressed.clear();return input;
 }
 async function unpackGrid(raw){
@@ -319,17 +326,23 @@ function loop(now){
     else if(!paused&&acc>=1/60){
         const frames=Math.floor(acc*60);acc-=frames/60;
         const input=controls();
+        if(race)input.move=input.move.map(v=>Math.round(v*1000)*.001);
         // Recovery is an edge event, even when a slow display batches several ticks.
+        let advanced;
         if(race&&input.use&&frames>1){
             run({op:"step",...input,frames:1});
-            run({op:"step",...input,buttons:[],use:false,frames:frames-1});
-        }else run({op:"step",...input,frames});
+            advanced=run({op:"step",...input,buttons:[],use:false,frames:frames-1});
+        }else advanced=run({op:"step",...input,frames});
+        if(race)race.record(input,Math.min(frames,advanced-(stats?.frame??0)));
     }else if(paused)acc=0;
     render();requestAnimationFrame(loop);
 }
 $("play").onclick=()=>{
     if(playing)return;
-    if(race&&!pressed.has("KeyG"))pressed.add("KeyE");
+    if(race){
+        race.begin(run,pressed.has("KeyG"),false);
+        if(!pressed.has("KeyG"))pressed.add("KeyE");
+    }
     playing=true;$("intro").hidden=true;$("hud").hidden=false;
     grab();audioStart().catch(console.warn);
     if(online)connect();

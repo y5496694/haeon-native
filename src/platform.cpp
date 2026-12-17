@@ -189,7 +189,8 @@ const void* Hud::race(const World& w) {
         text(129, 73, "H A E O N     /     M O T O R S P O R T", 15, snow);
         if (ready) {
             text(63, 219, "01      /      SOLO TIME ATTACK", 18, aqua);
-            text(51, 250, "MAREA", 112, snow, 0, true);
+            text(61, 238, "N A R A E", 40, aqua, 0, true);
+            text(51, 276, "HORIZON", 87, snow, 0, true);
             text(66, 376, "C O S T A    V E L A", 30, snow);
             text(68, 433, "VENTO GT       /       1.90 KM       /       " + std::to_string(laps) + " LAPS", 17,
                  snow);
@@ -197,7 +198,8 @@ const void* Hud::race(const World& w) {
             text(182, 530, "W    /    DRIVE     >>", 22, coal, 1, true);
             text(66, 601, "G    /    WATCH DEMO", 15, snow);
             text(67, 748,
-                 "W S   THROTTLE / BRAKE      A D   STEER      SPACE   SLIDE      C   CAMERA      E   RECOVER",
+                 "W S   THROTTLE / BRAKE      A D   STEER      SPACE   DRIFT    N   NITRO      C   CAMERA      "
+                 "E   RECOVER",
                  15, snow);
         } else {
             text(61, 186, s.yes("demo") ? "DEMO     /     COSTA VELA" : "COSTA VELA     /     TIME ATTACK", 18,
@@ -268,6 +270,16 @@ const void* Hud::race(const World& w) {
                 tick.push_back({x(sx + cosf(ang) * d), x(669 + sinf(ang) * d)});
             path(tick, j * 188 < s.num("rpm") ? (j > 37 ? red : aqua) : RGB(105, 123, 127), 4);
         }
+        text(mid, 682,
+             s.integer("boost") > 0 ? "BOOST"
+             : s.yes("drifting")    ? "DRIFT"
+                                    : "N   /   NITRO    " + std::to_string(s.integer("nitro")),
+             19, s.integer("boost") > 0 || s.yes("drifting") ? yellow : snow, 1, true);
+        block(mid - 98, 713, mid + 98, 719, coal);
+        float fill = s.integer("boost") > 0 ? s.num("boost") / 132.f : s.num("charge");
+        if (fill > .005f) block(mid - 98, 713, mid - 98 + fill * 196, 719, aqua);
+        for (int i = 0; i < 3; i++)
+            block(mid - 97 + 66 * i, 726, mid - 39 + 66 * i, 734, i < s.integer("nitro") ? yellow : coal, 3);
         int gear = s.integer("gear");
         text(sx, 609, std::to_string(s.integer("speed")), 76, snow, 1, true);
         text(sx, 691, "K M / H", 14, snow, 1);
@@ -648,6 +660,7 @@ Input Window::readInput(World& w) {
                 keys.use |= bool(down & XINPUT_GAMEPAD_B);
                 if (down & XINPUT_GAMEPAD_Y) keys.buttons.push_back("C");
                 if (down & XINPUT_GAMEPAD_X) keys.buttons.push_back("G");
+                if (down & XINPUT_GAMEPAD_RIGHT_SHOULDER) keys.buttons.push_back("N");
                 lastPad = p.wButtons;
             } else {
                 lastPad = 0;

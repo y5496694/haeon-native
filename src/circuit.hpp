@@ -58,6 +58,10 @@ void World::startRace() {
         state["auto"] = false;
         state["demo"] = false;
         state["hits"] = 0;
+        state["nitro"] = 0;
+        state["charge"] = 0;
+        state["boost"] = 0;
+        state["drifting"] = false;
         state["camera"] = 0;
     }
     poseCar();
@@ -82,6 +86,38 @@ void World::poseCar() {
     lights.visible = state.yes("braking") && !hood;
     contact.pos = player.feet + up * .019f;
     contact.rot = slope;
+    if (c.has("cockpit")) {
+        auto& parts = c.at("cockpit");
+        for (int i = 0; i < 4; i++) {
+            auto& e = entity(parts[i].text());
+            e.visible = hood;
+            V offset = i == 0   ? V{}
+                       : i == 1 ? V{-.283f, .799f, -.288f}
+                                : V{-.283f + (i == 2 ? -.08f : .08f), .879f, -.376f};
+            float dial = i == 2 ? state.num("rpm") / 8500.f : state.num("speed") / 280.f;
+            float angle = i == 0 ? 0.f : i == 1 ? -state.num("steer") * 1.86f : 2.356f - 4.712f * sat(dial);
+            e.pos = chassis.pos + chassis.rot * offset;
+            e.rot = chassis.rot * Q::axis({0, 0, 1}, angle);
+        }
+    }
+    if (c.has("ghost")) {
+        auto& e = entity(c.str("ghost"));
+        float time = std::max(0, frame - state.integer("start")) / 6.f;
+        size_t i = size_t(time);
+        e.visible = false;
+        if (i + 1 < rival.size() && state.str("phase") == "running") {
+            auto& a = rival[i];
+            auto& b = rival[i + 1];
+            float t = time - i;
+            V p = mix(vec(a), vec(b), t);
+            float yaw = a[3].f() + wrap(b[3].f() - a[3].f()) * t;
+            e.pos = p + up * .024f;
+            float pitch = atan2f(b[1].f() - a[1].f(), std::max(.1f, flat(vec(b) - vec(a)).len()));
+            e.rot = Q::axis(up, -yaw) * Q::axis(right, pitch);
+            e.visible = (e.pos - player.feet).sq() > 2.0f;
+            state["gap"] = state.num("distance") - std::lerp(a[4].f(), b[4].f(), t);
+        }
+    }
     auto& wheels = c.at("wheels");
     for (int i = 0; i < 4; i++) {
         auto& e = entity(wheels[i].text());
@@ -112,9 +148,16 @@ void World::raceCamera(Camera& cam) const {
         cam.fov = 55 + s * 11;
     } else if (mode == 2) {
         f = direction(state.num("heading"));
-        cam.eye = p + f * .42f + up * (1.08f + state.num("bounce") + .6f * grade);
-        focus = p + f * 20 + up * (.45f + grade * 18);
-        cam.fov = 65 + s * 15;
+        if (data.at("circuit").has("cockpit")) {
+            auto& car = entities.at(data.at("circuit").str("chassis"));
+            cam.eye = car.pos + car.rot * V{-.283f, 1.109f, .176f};
+            focus = cam.eye + car.rot * V{.02f, -.064f, -1.f} * 20;
+            cam.fov = 67 + s * 7;
+        } else {
+            cam.eye = p + f * .42f + up * (1.08f + state.num("bounce") + .6f * grade);
+            focus = p + f * 20 + up * (.45f + grade * 18);
+            cam.fov = 65 + s * 15;
+        }
     } else if (mode == 3) {
         cam.eye = p + f * 5.6f + side * 1.45f + up * (1.43f + grade * 5);
         focus = p + up * .62f;
@@ -128,6 +171,7 @@ void World::raceCamera(Camera& cam) const {
         focus = p + up * .72f - (side * cosf(orbit) + f * sinf(orbit)) * 1.65f;
         cam.fov = phase == "finish" ? 37.5f : 34.5f;
     }
+    cam.fov += state.num("surge") * 9;
     cam.forward = (focus - cam.eye).unit();
     cam.horizontal = Q::axis(cam.forward, -state.num("roll") * .0035f) * cross(cam.forward, up).unit();
     cam.vertical = cross(cam.horizontal, cam.forward);
@@ -138,9 +182,10 @@ void World::drive(const Input& input) {
     auto phase = state.str("phase");
     bool pressedUse = input.use && !state.yes("useHeld");
     state["useHeld"] = input.use;
-    bool automatic = state.yes("auto");
+    bool automatic = state.yes("auto"), nitroPressed = false;
     for (auto& button : input.buttons) {
         auto event = data.at("bindings").str(button);
+        if (event == "boost") nitroPressed = true;
         if (event == "view") state["camera"] = (state.integer("camera") + 1) % 4;
         if (event == "pilot") {
             automatic = !automatic;
@@ -196,6 +241,19 @@ void World::drive(const Input& input) {
         stick = std::clamp(2 * mag * sinf(error) / ahead / maxTurn + error * .43f, -1.f, 1.f);
         gas = std::clamp((guide - mag) * .8f, -1.f, 1.f);
     }
+    if (!automatic) {
+        maxTurn = std::min(2.44f / (1.f + .009f * mag), 23.2f / std::max(4.f, mag));
+        stick = std::copysign(.7f * fabsf(stick) + .30f * stick * stick, stick);
+    }
+    int bottles = state.integer("nitro"), boost = std::max(0, state.integer("boost") - 1);
+    if (recover) boost = 0;
+    if (nitroPressed && !recover && !automatic && !boost && bottles > 0 && v >= 0) {
+        --bottles;
+        boost = 132;
+        trigger("nitro");
+    }
+    float charge = state.num("charge");
+    bool drift = input.jump && !automatic && v > 8.f;
     bool brake = (v > 1 && gas < -.02f) || (v < -.8f && gas > .05f) || input.jump;
     float edge = fabsf(state.num("lateral"));
     bool curb = edge > width - .86f && edge < width + .18f;
@@ -204,16 +262,16 @@ void World::drive(const Input& input) {
     float accel =
         gas > 0 ? gas * (v < -.8f ? 15.f : std::max(3.2f, 9.55f - mag * .082f)) : gas * (v > 1 ? 15.2f : 4.6f);
     accel = accel * grip - 9.8f * grade * dot(direction(h), tangent);
-    float drag = .78f + .00071f * v * v + (grass ? 5 + mag * .18f : 0) + (input.jump ? 8.5f : 0);
+    if (boost > 0 && gas >= 0) accel += 13.f * grip;
+    float drag = .78f + .00071f * v * v + (grass ? 5 + mag * .18f : 0) + (drift ? 4.6f : 0);
     if (v > 1 && gas < 0 && v + accel * dt < 1) state["reverseWait"] = frame + 16;
     if (v <= 1 && v >= 0 && gas < 0 && frame < state.integer("reverseWait")) v = accel = 0;
-    v = std::clamp(v + accel * dt, -12.f, 74.f);
+    v = std::clamp(v + accel * dt, -12.f, boost ? 86.f : std::max(74.f, v - .24f));
     v = std::copysign(std::max(0.f, fabsf(v) - drag * dt), v);
     steer += (stick - steer) * (fabsf(stick) < .01f ? .21f : .138f);
-    float rate = steer * maxTurn * std::clamp(v / 8, -1.f, 1.f) * grip * (input.jump ? 1.45f : 1.f);
-    float desiredSlip =
-        steer * sat((mag - 6) / 18) * (input.jump ? .51f : .053f + sat((mag - 24) / 34) * .047f);
-    slip += (desiredSlip - slip) * (input.jump ? .105f : .077f);
+    float rate = steer * maxTurn * std::clamp(v / 8, -1.f, 1.f) * grip * (drift ? 1.29f : 1.f);
+    float desiredSlip = steer * sat((mag - 6) / 18) * (drift ? .47f : .053f + sat((mag - 24) / 34) * .047f);
+    slip += (desiredSlip - slip) * (drift ? .12f : .084f);
     h = wrap(h + rate * dt);
     V dir = direction(h - slip);
     player.feet += dir * (v * dt);
@@ -260,6 +318,21 @@ void World::drive(const Input& input) {
     if (next >= course.length) next = 0;
     float diff = std::remainder(next - m, course.length);
     state["distance"] = state.num("distance") + diff;
+    bool earning = drift && !grass && !boost && diff > .04f && fabsf(slip) > .108f &&
+                   frame > state.integer("hitFrame", -100) + 18;
+    if (earning && bottles < 3) {
+        charge += dt * (.51f + std::min(.92f, fabsf(slip) * 2.2f)) * sat(mag / 14);
+        if (charge >= 1) {
+            bottles++;
+            charge = bottles == 3 ? 0 : charge - 1;
+            trigger("charged");
+        }
+    }
+    state["drifting"] = earning;
+    state["charge"] = charge;
+    state["nitro"] = bottles;
+    state["boost"] = boost;
+    state["surge"] = std::lerp(state.num("surge"), boost ? 1.f : 0.f, .12f);
     int sector = state.integer("sector");
     int elapsed = frame - state.integer("start") + state.integer("penalty");
     int current = elapsed - state.integer("lapStart");
@@ -324,5 +397,45 @@ void World::drive(const Input& input) {
     state["bounce"] = state.num("shake") * sinf(frame * 2.32f);
     state["scrub"] = sat(fabsf(slip) * 2.8f + fabsf(rate * v) * .031f + (grass ? .35f : 0) - .28f);
     poseCar();
+}
+
+// Quantized inputs are replayed by the same fixed-step solver on the results server.
+// Rows: ticks, steering, pedal, buttons (1 drift, 2 boost, 4 recover).
+J World::raceOperation(const J& op) {
+    require(data.has("circuit"), "No active circuit");
+    if (op.str("op") == "rival") {
+        auto& track = op.at("samples");
+        require(data.at("circuit").has("ghost") && track.array() && track.size() <= 6100, "Invalid rival");
+        for (const auto& point : track.items())
+            require(point.size() == 5, "Invalid rival sample");
+        rival = track;
+        poseCar();
+        return true;
+    }
+    require(frame == 0 && state.str("phase") == "ready", "Replay needs a fresh race");
+    A trace;
+    int total = 0;
+    for (const auto& row : op.at("inputs").items()) {
+        int n = int(row[0].f()), steer = int(row[1].f()), gas = int(row[2].f()), bits = int(row[3].f());
+        require(row.size() == 4 && n > 0 && n <= 36000 && steer >= -1000 && steer <= 1000 && gas >= -1000 &&
+                    gas <= 1000 && bits >= 0 && bits < 8,
+                "Bad input row");
+        total += n;
+        require(total <= 36000, "Race exceeds ten minutes");
+        Input keys{steer * .001f, gas * .001f, false, bool(bits & 1), bool(bits & 4)};
+        if (bits & 2) keys.buttons.push_back("N");
+        for (int i = 0; i < n && !won; i++) {
+            tick(keys);
+            keys.buttons.clear();
+            if (state.str("phase") == "running" || won) {
+                int age = frame - state.integer("start");
+                if (age % 6 == 0 || won) {
+                    V p = player.feet;
+                    trace.push_back(A{p.x, p.y, p.z, state.num("heading"), state.num("distance")});
+                }
+            }
+        }
+    }
+    return J{{"won", won}, {"frame", frame}, {"state", state}, {"samples", trace}};
 }
 } // namespace hn

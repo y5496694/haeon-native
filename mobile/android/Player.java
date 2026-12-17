@@ -87,7 +87,7 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     private long previous;
     private String game,last="";
     private final List<MediaPlayer> playing=new ArrayList<>();
-    private volatile boolean failed,racing;
+    private volatile boolean failed,racing,driftHeld;
     private final Map<String,MediaPlayer> engines=new HashMap<>();
     private final Map<String,Float> volumes=new HashMap<>();
     private int presented;
@@ -106,6 +106,12 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
     }
     private void button(String text,final int mask){
         Button b=new Button(this);b.setText(text);b.setMinWidth(0);b.setMinimumWidth(0);
+        if(racing && mask==1)b.setOnTouchListener(new View.OnTouchListener(){public boolean onTouch(View v,MotionEvent event){
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN)driftHeld=true;
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)driftHeld=false;
+            return true;
+        }});
         b.setOnClickListener(new View.OnClickListener(){public void onClick(View v){synchronized(Player.this){flags|=mask;}}});
         buttons.addView(b);
     }
@@ -185,8 +191,8 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
             }
             final boolean offline=address.isEmpty();
             runOnUiThread(new Runnable(){public void run(){
-                buttons.removeAllViews();if(offline)button("↺",4);button(racing?"RESET CAR":"USE",2);button(racing?"SLIDE":"JUMP",1);
-                for(int j=0;j<custom.length();j++)button(custom.substring(j,j+1),8<<j);
+                buttons.removeAllViews();if(offline)button("↺",4);button(racing?"RESET CAR":"USE",2);button(racing?"DRIFT":"JUMP",1);
+                for(int j=0;j<custom.length();j++)button(racing&&custom.charAt(j)=='N'?"NITRO":custom.substring(j,j+1),8<<j);
             }});
             previous=System.nanoTime();
         }catch(Exception ex){fail(ex);}
@@ -227,7 +233,7 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
         if(failed||height<1||width<1)return;
         try{
             float dx,dy,dp,da;int keys;
-            synchronized(this){dx=x;dy=y;dp=pitch;da=yaw;keys=flags;pitch=yaw=0;flags=0;}
+            synchronized(this){dx=x;dy=y;dp=pitch;da=yaw;keys=flags|(driftHeld?1:0);pitch=yaw=0;flags=0;}
             long now=System.nanoTime();
             String title=draw(width,height,(now-previous)*1e-9,dx,dy,dp,da,keys);
             exchange();
@@ -245,6 +251,7 @@ public final class Player extends Activity implements GLSurfaceView.Renderer {
         }catch(Exception ex){fail(ex);}
     }
     @Override protected void onPause(){
+        driftHeld=false;
         if(surface!=null){surface.queueEvent(new Runnable(){public void run(){try{checkpoint();}catch(Exception ex){fail(ex);}}});surface.onPause();}
         for(MediaPlayer m:playing)if(m.isPlaying())m.pause();
         super.onPause();

@@ -93,6 +93,11 @@ J execute(const J& op) {
         original = readJson("/game/game.json");
         return start({});
     }
+    if (name == "verifyRace") {
+        if (!original.object()) original = readJson("/game/game.json");
+        World sim(original, path("/game"));
+        return sim.raceOperation(op);
+    }
     require(world != nullptr, "Not initialized");
     auto& w = *world;
     if (name == "reset") return start({});
@@ -102,6 +107,7 @@ J execute(const J& op) {
         w.replicate(op.at("packet"), local);
         return true;
     }
+    if (name == "trial" || name == "rival") return w.raceOperation(op);
     if (name == "draw") return collect(op.num("aspect", 1.6f), op.integer("height", 720));
     if (name == "geometryPage") {
         scene->acceptGeometry({op.str("asset"), op.integer("node")}, path("/cluster.bin"));

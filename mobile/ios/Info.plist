@@ -9,8 +9,8 @@ __NETWORK__
 <key>CFBundleIdentifier</key><string>__BUNDLE__</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>12</string>
-<key>CFBundleShortVersionString</key><string>0.12.0</string>
+<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>0.13.0</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UIRequiresFullScreen</key><true/>
 <key>UILaunchScreen</key><dict/>

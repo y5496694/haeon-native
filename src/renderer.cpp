@@ -364,7 +364,8 @@ struct Renderer::Impl {
             auto& mesh = meshes.at(d.mesh);
             auto& mat = scene.materials.at(d.material);
             if (outline && mat.style != 5) continue;
-            if (prepass && (mat.style == 10 || !mat.albedo.empty() || mat.opacity < 1)) continue;
+            if (prepass && (mat.style == 10 || mat.style == 11 || !mat.albedo.empty() || mat.opacity < 1))
+                continue;
             ID3D11Buffer* streams[] = {mesh.vertices.Get(), instances.Get()};
             UINT sizes[] = {sizeof(Vertex), sizeof(Instance)}, offs[] = {0, 0};
             ctx->IASetVertexBuffers(0, 2, streams, sizes, offs);

@@ -398,7 +398,7 @@ string frame(int width, int height, double seconds, float side, float forward, f
         if (w.won)
             return "FINISH     " + time(s.integer("elapsed")) + "     BEST     " + time(s.integer("best"));
         if (s.str("phase") == "ready")
-            return "MAREA    /    LEFT: STEER     RIGHT: GAS    /    DRAG DOWN: BRAKE     G: DEMO";
+            return "NARAE HORIZON    /    LEFT: STEER     RIGHT: GAS    /    DRAG DOWN: BRAKE     G: DEMO";
         if (s.str("phase") == "count")
             return "COSTA VELA     /     " + std::to_string((s.integer("count") + 49) / 50);
         string suffix = s.yes("wrong")                                ? "   WRONG WAY"
@@ -407,7 +407,9 @@ string frame(int width, int height, double seconds, float side, float forward, f
         return (s.yes("auto") ? string("DEMO   ") : string("")) + "LAP " + std::to_string(s.integer("lap")) +
                "/" + std::to_string(w.data.at("circuit").integer("laps")) + "    " +
                time(s.integer("current")) + "     " + std::to_string(s.integer("speed")) + " KM/H    " +
-               (s.integer("gear") < 0 ? "R" : std::to_string(s.integer("gear"))) + suffix;
+               (s.integer("gear") < 0 ? "R" : std::to_string(s.integer("gear"))) +
+               "   N " + std::to_string(s.integer("nitro")) + "   " +
+               (s.integer("boost") ? "BOOST" : std::to_string(int(100*s.num("charge")))+"%") + suffix;
     }
     if (w.won && w.data.has("gallery"))
         return prefix + "COMPLETE   /   " + std::to_string(w.state.integer("score")) + " PTS";

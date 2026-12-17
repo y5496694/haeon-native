@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()
@@ -44,6 +44,8 @@ ACTIONS = {
     "navigate": "id:id to:id speed:pos",
 }
 OPS = {
+    "trial": "inputs:controls",
+    "rival": "samples:ghostpath",
     **ACTIONS,
     "step": "buttons?:ids frames?:ticks move?:v2 look?:v2 jump?:bool use?:bool sprint?:bool",
     "audit": "",
@@ -97,7 +99,7 @@ TYPES = {
     "transition": "when:state clip:str fade:ticks rate:pos loop:bool",
     "landscape": "side:tiles density:density seed:int",
     "gallery": "rigs:ids cells:ids targets:ids radius:pos capacity:count duration:ticks pulse:id wave:id",
-    "circuit": "path:path halfWidth:pos laps:count chassis:id wheels:ids lamps:id contact:id wheelbase:pos track:pos radius:pos",
+    "circuit": "path:path halfWidth:pos laps:count chassis:id wheels:ids lamps:id contact:id cockpit:ids ghost:id wheelbase:pos track:pos radius:pos",
     "project": "circuit:circuit gallery:gallery plane:plane sequences:sequences landscape:landscape format:version title:str world:world hud:hud bindings:bindings assets:assets materials:materials prefabs:entities entities:entities cells:cells state:state rules:rules navigation:navigation",
     "world": WORLD,
     "hud": HUD,
@@ -167,6 +169,8 @@ LISTS = {
     "actions": ("action", 1, 1000),
     "parts": ("entity", 0, 10000),
     "path": ("v3", 2, 10000),
+    "controls": ("v4", 1, 36000),
+    "ghostpath": ("v5", 0, 6100),
     "instances": ("tx", 1, 250000),
     "ids": ("id", 0, 500),
     "ops": ("op", 0, 10000),
@@ -207,7 +211,7 @@ ENUM = {
     "body": ["none", "static", "rigid"],
     "style": ["pbr", "stone", "sea", "leaf", "toon"],
 }
-VECTORS = {"v2": 2, "v3": 3, "size": 3, "tx": 9}
+VECTORS = {"v4": 4, "v5": 5, "v2": 2, "v3": 3, "size": 3, "tx": 9}
 
 
 class Invalid(ValueError):

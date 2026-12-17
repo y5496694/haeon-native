@@ -11,6 +11,22 @@
   "source": "Marea.blend",
   "collection": "Wheel"
  },
+ "Cabin": {
+  "source": "Marea.blend",
+  "collection": "Cabin"
+ },
+ "Steering": {
+  "source": "Marea.blend",
+  "collection": "Steering"
+ },
+ "Needle": {
+  "source": "Marea.blend",
+  "collection": "Needle"
+ },
+ "Phantom": {
+  "source": "Marea.blend",
+  "collection": "Phantom"
+ },
  "Course": {
   "source": "Marea.blend",
   "collection": "Course"
@@ -54,6 +70,10 @@
  "Bush": {
   "source": "Marea.blend",
   "collection": "Bush"
+ },
+ "Tuft": {
+  "source": "Marea.blend",
+  "collection": "Tuft"
  },
  "Marina": {
   "source": "Marea.blend",

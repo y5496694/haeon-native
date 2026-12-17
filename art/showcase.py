@@ -1,4 +1,4 @@
-"""Reproduce the MAREA showcase from the actual 60 Hz Haeon simulation.
+"""Reproduce the Narae Horizon showcase from the actual 60 Hz Haeon simulation.
 Requires a Windows player, Python with NumPy and the FFmpeg CLI.
 """
 
@@ -89,6 +89,7 @@ def mix(project, route, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, default=HOME / "examples/Marea")
+    parser.add_argument("--route",type=Path)
     parser.add_argument("--frames", type=Path, help="Reuse an existing 30 fps showcase frame directory")
     parser.add_argument("--out", type=Path, required=True)
     a = parser.parse_args()
@@ -96,7 +97,7 @@ def main():
         parser.error("Choose a new output file")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     project = a.project.resolve()
-    route = project / "showcase.json"
+    route = a.route.resolve() if a.route else project / "showcase.json"
     with tempfile.TemporaryDirectory(dir=a.out.parent) as scratch:
         wav = Path(scratch) / "score.wav"
         n = mix(project, route, wav)

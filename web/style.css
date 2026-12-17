@@ -86,3 +86,74 @@ dialog h2{margin:6px 0 28px}dialog button{margin:5px}pre{position:fixed;inset:8%
     .circuit #buttons{gap:4px;max-width:58vw}
     .circuit #buttons #pedalKeyW,.circuit #buttons #pedalKeyS{width:62px}
 }
+
+/* Narae Horizon */
+.circuit #intro{background:linear-gradient(90deg,#020b15ed 0%,#06111a91 32%,transparent 67%),linear-gradient(0deg,#030b1887,transparent 26%);padding:5.5vh max(5vw,env(safe-area-inset-left))}
+.circuit #intro article{position:relative;width:max-content;max-width:96vw}
+.circuit #intro h1{font-size:min(7.55vw,12.1vh);margin:.04em 0 .095em -.036em;line-height:.96;font-weight:1000;letter-spacing:-.073em}
+.circuit #intro #label{letter-spacing:.22em;line-height:1.08;font-size:min(2.5vw,4.6vh);margin:0;font-weight:900;font-style:italic}
+.circuit #intro h2{font-size:min(1.7vw,3vh);letter-spacing:.44em}
+.circuit #trackInfo{margin-top:2.3vh;color:#e6eef5;font-size:clamp(10px,1vw,16px)}
+.circuit #driverForm{display:flex;align-items:stretch;margin-top:4vh;width:min(355px,82vw);gap:5px;min-height:40px}
+#driverName{font:600 14px Arial,sans-serif;user-select:text;touch-action:manipulation;color:white;padding:7px 12px;border:1px solid #cddad882;background:#122237b8;width:54%;border-radius:0}
+#driverName::placeholder{color:#adc6ce}
+#driverName:focus{outline:1px solid #71ffdb}
+.circuit #signIn{font-size:13px;padding:9px 14px;background:#8affda;color:#071319;border:0}
+.circuit #signIn:hover{background:#fff}
+#driverStatus{font:500 12px/1.5 "Malgun Gothic",sans-serif;margin:7px 0;min-height:18px;color:#f7ffff;max-width:400px}
+#neonSite{color:#80ffe3;margin-left:10px}
+.circuit #play,.circuit #demonstrate,.circuit #ranking{font-size:14px;margin-top:2vh;min-width:auto;padding:14px 20px}
+.circuit #ranking{transform:skew(-11deg);margin-left:10px;background:#071c29aa}
+.circuit #ranking:hover{background:#336171}
+.circuit #rivalName{position:absolute;bottom:-39px;left:0;background:#081a29b0;padding:7px 11px;border:0;border-left:3px solid currentColor;color:#74ffdc;font-size:12px}
+.circuit #board{min-width:min(520px,91vw);max-width:94vw;max-height:81vh;overflow:auto;padding:24px;border-radius:0;text-align:left;background:#0b1726f7;border:1px solid #72ffdb77;touch-action:pan-y}
+#boardTop{display:flex;align-items:center;justify-content:space-between;letter-spacing:.11em}
+.circuit #closeBoard{padding:8px 15px;font-size:12px}
+#boardHint,#firstClear{font:500 13px/1.5 "Malgun Gothic",sans-serif;color:#c3dbe6}
+#raceRows button{display:grid;align-items:center;grid-template-columns:45px 1fr 87px 63px;width:100%;padding:14px 8px;gap:9px;text-align:left;border:0;border-bottom:1px solid #6075775e;touch-action:pan-y}
+#raceRows button b{overflow-wrap:anywhere}
+#raceRows button b:last-child,#boardTitle{color:#78ffda}
+#raceRows button small{display:block;color:#a4b8cb;font-weight:500;margin-top:4px}
+.circuit #buttons [data-key=KeyN]{position:fixed;right:18vw;bottom:calc(6vh + 83px);height:36px;width:82px;border-radius:20px;font-weight:bold}
+.circuit #buttons [data-key=KeyN].charged{background:#73ffda;color:#071c2e}
+.circuit #pedalSpace{font-size:10px;width:56px;height:56px}
+.circuit #returnHome{position:absolute;bottom:13%;left:calc(5% + 196px);transform:skew(-11deg);padding:13px 22px}
+.circuit #rankResult{position:absolute;left:5%;bottom:23%;font-size:16px;color:#83ffdb}
+.circuit #menu button{margin:4px}
+@media(max-width:900px),(max-height:550px){
+ .circuit #driverForm{min-height:30px;margin-top:2.1vh}
+ .circuit #driverName,.circuit #signIn{font-size:12px;padding:6px 9px}
+ .circuit #driverStatus{max-width:75vw;font-size:10px;min-height:11px;margin:3px 0}
+ .circuit #intro #play,.circuit #demonstrate,.circuit #ranking{padding:9px 12px;font-size:11px;margin-top:1.6vh}
+ .circuit #intro #play:after{margin-left:11px}
+ .circuit #rivalName{font-size:10px;padding:3px 10px;bottom:-25px}
+ .circuit #rankResult{bottom:27%;font-size:11px}
+ .circuit #playAgain,.circuit #returnHome{padding:9px 15px;font-size:12px;min-width:auto}
+ .circuit #returnHome{left:calc(5% + 139px)}
+ .circuit #intro header{font-size:10px}
+ .circuit #intro footer{font-size:10px}
+ #raceRows button{grid-template-columns:32px 1fr 65px 45px;gap:5px;font-size:11px}
+}
+@media(orientation:portrait){
+ .circuit #intro h1{font-size:15.8vw}
+ .circuit #intro #label{font-size:6vw}
+ .circuit #intro h2{font-size:4vw}
+ .circuit #intro article{margin-bottom:5vh}
+ .circuit #intro #play,.circuit #demonstrate,.circuit #ranking{padding:10px 8px;font-size:11px;margin-left:4px}
+ .circuit #buttons [data-key=KeyN]{right:30vw;bottom:calc(6vh + 86px);width:68px;height:31px}
+ .circuit #driverName{font-size:16px}
+ .circuit #rankResult{bottom:28%}
+}
+
+.circuit header:after{content:"/    나래 호라이즌";font-weight:750;letter-spacing:.12em}
+.circuit #buttons #pedalSpace{width:63px;height:56px;font-size:11px;padding:0;white-space:nowrap}
+.circuit #driverStatus{max-width:410px}
+.circuit #hud #dials{z-index:0}
+.circuit #hud #buttons,.circuit #hud #stick{z-index:1}
+.circuit #board{overscroll-behavior:contain}
+.circuit #board::backdrop{backdrop-filter:blur(8px);background:#030b1799}
+@media(orientation:portrait){
+ .circuit #buttons #pedalSpace{width:51px;height:51px;font-size:10px}
+ .circuit #buttons{gap:3px;max-width:61vw}
+ .circuit #driverStatus{max-width:84vw}
+}

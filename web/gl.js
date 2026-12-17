@@ -92,6 +92,19 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     float r=rough,m=metal,ao=1.;
     vec2 tex=uv*repeatUV;
+    if(style==7)tex*=vec2(3.875,4.);
+    if(style==8)tex=(pos.xz+pos.y*vec2(.34,.71))*.176;
+    if(style==11){
+        float edge=pow(1.-clamp(dot(n,v),0.,1.),2.);
+        float scan=.5+.5*sin(pos.y*132.+seconds*6.);
+        if(pass==5){pixel=vec4(.13,.95,1.,.16+.42*edge+.06*scan);return;}
+        if(.26+.37*edge+.18*scan<hash(floor(gl_FragCoord.xy)))discard;
+        pixel=vec4(.086,.59+.39*edge,.74+.26*scan,1.);return;
+    }
+    if(style==12){
+        float pores=hash(floor((pos.xy+.71*pos.z)*815.));
+        b*=.61+.72*pores;r=.58+.21*pores;
+    }
     vec4 col=texture(albedo,tex);
     if(maps.x>0.)b*=pow(col.rgb,vec3(2.2));
     if(opacity*mix(1.,col.a,maps.x)<hash(floor(gl_FragCoord.xy)))discard;
@@ -101,7 +114,7 @@ void main(){
         vec3 nt=texture(normals,tex).xyz*2.-1.;
         if(dot(T,T)>1.e-12 && dot(B,B)>1.e-12)n=normalize(n*nt.z+sign(du.x*dv.y-du.y*dv.x)*(normalize(T)*nt.x+normalize(B)*nt.y));
     }
-    if(maps.z>0.){vec3 channels=texture(orm,tex).rgb;ao=channels.r;r*=channels.g;m*=channels.b;}
+    if(maps.z>0.){vec3 channels=texture(orm,tex).rgb;if(style==7||style==8)r=mix(.3,.91,channels.g);else {ao=channels.r;r*=channels.g;m*=channels.b;}}
     if(style==10){
         vec2 t=abs(uv-.5)*2.;
         float cover=1.-smoothstep(.57,1.,max(t.x,t.y));
@@ -112,6 +125,9 @@ void main(){
     if(style==7){
         vec2 p=uv*vec2(15.5,16.);
         float grain=noise(p*108.);
+        float wet=smoothstep(.48,.77,noise(p*.17)*.63+noise(p*vec2(.81,.3))*.37);
+        b*=mix(1.,.6,wet);
+        r=mix(.64*r+.13*grain+.09,.14+.23*grain,wet);
         float streak=abs(fract(p.x/3.81+.485+noise(p.yy*.074)*.04)-.5);
         float t=smoothstep(.05,.156,abs(streak-.22));
         b*=(.49+grain*.49+noise(p*5.)*.52+noise(p*21.)*.14)*(.63+.37*t)*(.78+.37*noise(p*vec2(1.,.061)));
@@ -159,6 +175,7 @@ void main(){
         c+=brdf(n,v,dir,b,r,m)*colors[i]*fall*fall*6.*cone;
     }
     if(style==3)c=mix(c,min(refl,vec3(1.5)),.1+.6*pow(1.-max(0.,dot(n,v)),4.));
+    if(style==7)c+=refl*pow(1.-clamp(dot(n,v),0.,1.),5.)*(1.-r)*.21*(.38+.62*vis);
     if(style==6){
         vec3 d=reflect(-v,n);
         vec2 q=normalize(d.xz+vec2(.00001));
@@ -167,7 +184,9 @@ void main(){
         ridge+=.21*smoothstep(.43,.68,noise(local*.92)*.45+noise(local*3.62)*.3+noise(local*8.1)*.25);
         vec3 under=mix(vec3(.013,.016,.018),vec3(.119,.115,.106),clamp(-d.y,0.,1.));
         vec3 env=mix(under,sky(d,0.),smoothstep(ridge-.04,ridge+.04,d.y));
-        c*=.57+.48*smoothstep(-.55,.24,d.y);
+        c*=.48+.55*smoothstep(-.55,.24,d.y);
+        env=mix(env,refl,smoothstep(.32,.78,d.y)*.61);
+        c+=b*.034*noise(pos.xz*174.+pos.y*101.)*vis;
         env+=vec3(.4)*(1.-smoothstep(.008,.024,abs(d.y+.10)));
         c+=env*(.046+.79*pow(1.-clamp(dot(n,v),0.,1.),4.)+m*.24)*(.54+.46*vis);
     }
@@ -298,7 +317,7 @@ export async function graphics(canvas,mod,game,init,files){
             r.draw.forEach(([id,mat,p,n,cast],j)=>{
                 if(depth&&!cast)return;
                 const m=init.materials[mat],b=cache[id];if(outline&&m.style!==5)return;
-                if((m.style===10)!==contact)return;
+                if((m.style===10||m.style===11)!==contact)return;
                 i("style",m.style);f("accent",m.accent);
                 if(!depth){
                     v("base",m.base);f("metal",m.metal);f("rough",m.rough);
@@ -327,7 +346,7 @@ export async function graphics(canvas,mod,game,init,files){
         gl.disable(gl.DEPTH_TEST);i("pass",2);gl.drawArrays(gl.TRIANGLES,0,3);
         gl.enable(gl.DEPTH_TEST);batches(false);
         if(t.outline!==0&&init.materials.some(m=>m.style===5))batches(false,true);
-        if(init.materials.some(m=>m.style===10)){
+        if(init.materials.some(m=>m.style===10||m.style===11)){
             gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
             gl.depthMask(false);batches(false,false,true);
             gl.depthMask(true);gl.disable(gl.BLEND);

@@ -118,6 +118,10 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
         mat.emission = vec(src.at("emissiveFactor")).len();
         mat.opacity = pbr.at("baseColorFactor")[3].f(1);
         auto label = src.str("name");
+        if (auto it = surfaces.find("bind_" + label); it != surfaces.end()) mat = materials[it->second];
+        if (label == "Ghost") mat.style = 11;
+        if (label == "GhostEdge") mat.emission = 3.2f;
+        if (label == "Nappa") mat.style = 12;
         if (label.starts_with("Coat")) mat.style = 6;
         if (label == "Asphalt") mat.style = 7;
         if (label == "Cliff" || label == "Ground" || label == "Hills" || label == "Grass" || label == "Ridge" ||

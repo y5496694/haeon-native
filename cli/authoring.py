@@ -41,6 +41,12 @@ def validate_media(root, game, refs):
             len(ids) == len(set(ids)) == 7 and "plane" not in game and "gallery" not in game,
             "Circuit requires a chassis, lamps, contact and four wheels",
         )
+        if "cockpit" in c:
+            require(len(c["cockpit"]) == 4, "Cockpit needs cabin, steering wheel and two needles")
+            ids.extend(c["cockpit"])
+        if "ghost" in c:
+            ids.append(c["ghost"])
+        require(len(set(ids)) == len(ids), "Duplicate vehicle part")
         for i in ids:
             movable(i)
         require(

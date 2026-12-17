@@ -125,6 +125,8 @@ struct App {
                     if (op.has("backend")) config["rayBackend"] = op.at("backend");
                     if (op.has("bounces")) config["rayBounces"] = op.at("bounces");
                     if (op.has("accumulate")) config["rayAccumulate"] = op.at("accumulate");
+                } else if (name == "trial" || name == "rival") {
+                    results.push_back(world->raceOperation(op));
                 } else if (name == "step") {
                     Input keys{op.at("move")[0].f(), op.at("move")[1].f(), op.yes("sprint"), op.yes("jump"),
                                op.yes("use")};

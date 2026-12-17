@@ -19,6 +19,7 @@ namespace hm = hn::mobile;
     CGPoint _anchor, _look;
     float _x, _y, _pitch, _yaw;
     int _flags;
+    BOOL _driftHeld;
     BOOL _live, _waiting, _racing;
     NSMutableDictionary<NSString*, AVAudioPlayer*>* _engines;
     NSMutableDictionary<NSString*, NSNumber*>* _volumes;
@@ -87,7 +88,7 @@ namespace hm = hn::mobile;
         }
         NSMutableArray* labels = [NSMutableArray arrayWithObjects:@"Jump", @"Use", @"↺", nil];
         if (_racing) {
-            labels[0] = @"Slide";
+            labels[0] = @"Drift";
             labels[1] = @"Recover";
         }
         for (char ch : keys)
@@ -108,6 +109,8 @@ namespace hm = hn::mobile;
             [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
             [b setTitle:labels[j] forState:UIControlStateNormal];
             b.tag = 1 << j;
+            if(_racing && j==0)
+                [b addTarget:self action:@selector(lift:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
             [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchDown];
             [bar addSubview:b];
         }
@@ -125,12 +128,15 @@ namespace hm = hn::mobile;
         _status.text = @(e.what());
     }
 }
+- (void)lift:(UIButton*)button { _driftHeld=NO; }
 - (void)press:(UIButton*)button {
+    if(_racing && button.tag==1)_driftHeld=YES;
     _flags |= int(button.tag);
 }
 - (void)suspend:(NSNotification*)notification {
     self.paused = YES;
     _left = _right = nil;
+    _driftHeld=NO;
     _x = _y = _pitch = _yaw = 0;
     for (AVAudioPlayer* p in _voices)
         [p pause];
@@ -235,7 +241,7 @@ namespace hm = hn::mobile;
     if (!_live || !view.drawableWidth || !view.drawableHeight) return;
     try {
         auto text = hm::frame(int(view.drawableWidth), int(view.drawableHeight), self.timeSinceLastDraw, _x, _y,
-                              _pitch, _yaw, _flags);
+                              _pitch, _yaw, _flags|(_driftHeld?1:0));
         _flags = 0;
         _pitch = _yaw = 0;
         [self exchange];

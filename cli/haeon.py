@@ -521,6 +521,10 @@ def start_service(job, script):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "narae":
+        import narae
+
+        return narae.account(a)
     if cmd == "rebuild-web":
         from webbuild import compile_web
 
@@ -1031,14 +1035,15 @@ def dispatch(a):
             "harbor",
             "pulse",
             "marea",
+            "horizon",
         ):
-            example = HOME / "examples" / a.template.capitalize()
+            example = HOME / "examples" / ("Marea" if a.template == "horizon" else a.template.capitalize())
             raw = read(example / "project.json")
             if (example / "art").exists():
                 shutil.copytree(example / "art", root / "art")
             if (example / "assets").exists():
                 shutil.copytree(example / "assets", root / "assets")
-            for name in ("route.json", "blend.json", "intro.json", "lap.json", "showcase.json"):
+            for name in ("route.json", "blend.json", "intro.json", "lap.json", "showcase.json", "teaser.json"):
                 if (example / name).is_file():
                     shutil.copyfile(example / name, root / name)
         else:
@@ -1209,6 +1214,10 @@ def dispatch(a):
         if a.ops is not None:
             check(a.ops, "ops")
         return mobile.package(a, root, game, refs)
+    if cmd == "deploy":
+        import narae
+
+        return narae.deploy(a, root, game, refs, write)
     if cmd == "html":
         from webbuild import export, single_file
 
@@ -1227,6 +1236,8 @@ def dispatch(a):
 
 
 HELP = {
+    "narae": "Validate the signed-in Narae Bird session or sign in interactively.",
+    "deploy": "Publish a game and its results server through Narae Domain.",
     "node": "Start a private simulation worker that hosts C++ worlds for a coordinator.",
     "travel": "Locate or transfer a persistent profile on an active roaming server.",
     "gpu": "List adapters, D3D12 features, shader model and DXR inline support.",
@@ -1282,6 +1293,21 @@ def parser():
         q = sub.add_parser(name, help=help_, description=help_)
         table[name] = q
         add = q.add_argument
+        if name == "narae":
+            add("action", choices=["status", "login"], default="status", nargs="?")
+            continue
+        if name == "deploy":
+            add("project")
+            add("--slug", required=True)
+            add("--port", type=int)
+            add("--workspace", default="Workspace")
+            add("--quality", choices=["low", "medium", "high"], default="high")
+            add("--neon", action="store_true")
+            add("--update", action="store_true")
+            mode = q.add_mutually_exclusive_group()
+            mode.add_argument("--dry-run", action="store_true")
+            mode.add_argument("--stage-only", action="store_true")
+            continue
         if name == "schema":
             add("topic", choices=["project", "ops", "cli"], nargs="?", default="project")
         if name == "rebuild":
@@ -1532,6 +1558,7 @@ def parser():
                     "harbor",
                     "pulse",
                     "marea",
+                    "horizon",
                     "highlands",
                     "atrium",
                     "studio",
@@ -1679,6 +1706,8 @@ def call(argv, stream=False):
                 "RPC accepts inline JSON or @file, no stdin or nested RPC",
             )
         a = top.parse_args(argv)
+        if stream and a.cmd == "narae" and a.action == "login":
+            raise Invalid("Use an interactive terminal to sign in")
         return {"ok": True, **dispatch(a)}
     except Exception as e:
         return dict(ok=False, error=type(e).__name__, message=str(e))

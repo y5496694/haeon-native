@@ -12,7 +12,9 @@ description: Haeon Native 자체 C++ 엔진에서 CLI로 Blender 모델, 컷신,
 - 3D 리소스는 Blender 원본을 `DIR/art`에 관리한다. 모델, 리깅과 클립을 Blender에서 제작하고 월드, 카메라, 입력, 규칙, 조명, 배포는 해온에서 다룬다. `init DIR --template pulse`로 편집 가능한 원본과 일괄 변환 목록을 복제한다.
 - `blender DIR --rev REV`로 `art/blender.json`의 컬렉션을 일괄 갱신한다. 선택 갱신은 `blender DIR ID FILE.blend --collection NAME`을 사용한다. `HAEON_BLENDER`로 실행 파일을 지정할 수 있다. `validate DIR`와 `simulate DIR --ops "@DIR/route.json"`으로 결과를 확인한다.
 - [제작 가이드](../../../docs/authoring.md)에서 `sequence` 키프레임과 자막, `record`, `world.toon` 프리셋을 확인한다. `patch DIR "@examples/toon-dusk.patch.json"` 적용 뒤 `capture`로 윤곽선과 명암을 검사한다.
-- 자동차 타임 어택은 `init DIR --template marea`에서 시작한다. [MAREA 제작 가이드](../../../docs/marea.md)를 읽고 `circuit.path`와 노면을 일치시킨다. `simulate DIR --ops "@DIR/route.json"`으로 완주, 세 구간과 거리, `snapshot.state.hits`를 확인한다. 직접 운전은 `step.move`로 조향과 페달을 지정한다. G는 시범 운전, C는 카메라다.
+- 자동차 타임 어택은 `init DIR --template horizon`에서 시작한다. [나래 호라이즌 제작 가이드](../../../docs/marea.md)를 읽고 `circuit.path`와 노면을 일치시킨다. `simulate DIR --ops "@DIR/route.json"`으로 완주, 세 구간과 거리, `snapshot.state.hits`를 확인한다. 직접 운전은 `step.move`로 조향과 페달을 지정한다. G는 시범 운전, C는 카메라다.
+- 드리프트는 `jump`와 조향을 함께 사용하고 `state.nitro`가 1 이상이면 `buttons:["N"]`으로 부스터를 작동한다. `trial`과 `rival`로 서버와 같은 입력·고스트를 재생한다.
+- [나래 배포 가이드](../../../docs/narae.md)에 따라 `narae status`로 관리자를 확인하고 `deploy DIR --slug SLUG --dry-run`으로 충돌을 검사한다. 요청받은 실제 배포는 `--dry-run`을 빼고 실행한다. 같은 PC의 네온 슈터와 연동하려면 `--neon`을 준다. 기존 세션이 만료된 경우 대화형 `narae login`을 사용한다. 프로필과 인증값을 프로젝트에 저장하지 않는다.
 - 2D 횡스크롤은 `--template glade`, 탑다운은 `--template harbor`에서 시작한다. `plane`, `actor2d`, `tile2d`를 사용한다. PNG 스프라이트 시트는 Pillow로 읽는다.
 - 미러 저장의 기본은 `--profile-format pages`이다. `storage DB --player ID`로 플레이어를 확인하고 `--expand-profiles`는 새 백업과 함께 쓴다. `--idle-hz`는 `--hz`의 양의 약수로 설정한다.
 

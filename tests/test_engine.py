@@ -154,6 +154,40 @@ class Engine(unittest.TestCase):
         )
         self.assertTrue(report["metrics"]["toonOutline"])
 
+    def test_horizon_drift_boost_and_ghost(self):
+        self.template("marea")
+        steps = [dict(op="step", frames=300, move=[0, 1])]
+        for side in [0.78, -0.78, 0.78, -0.78, 0.78]:
+            steps.append(dict(op="step", move=[side, 1], frames=31, jump=True))
+        steps.extend([dict(op="state"), dict(op="step", move=[0, 1], buttons=["N"], frames=15)])
+        result = self.media(*steps)
+        self.assertEqual(result["results"][0]["snapshot"]["state"]["nitro"], 1)
+        self.assertEqual(result["snapshot"]["state"]["nitro"], 0)
+        self.assertEqual(result["snapshot"]["state"]["boost"], 118)
+        trial = self.media(dict(op="trial", inputs=[[1, 0, 0, 4], [300, 0, 1000, 0]]))["results"][0]
+        self.assertEqual(trial["frame"], 301)
+        self.assertFalse(trial["won"])
+        self.assertGreater(len(trial["samples"]), 20)
+        result = self.media(
+            dict(op="rival", samples=trial["samples"]), dict(op="step", use=True, frames=265)
+        )
+        self.assertLess(result["snapshot"]["state"]["gap"], -3)
+
+    def test_narae_domain_auth_and_collision(self):
+        sys.path.insert(0, str(HOME / "cli"))
+        from types import SimpleNamespace
+
+        import narae
+        from spec import Invalid
+
+        for state in [dict(logged_in=False), dict(logged_in=True, admin_id="test", auth_error="offline")]:
+            bird = SimpleNamespace(status=lambda: dict(base_url=narae.BASE, **state))
+            with self.assertRaises(Invalid):
+                narae.session(bird)
+        cfg = SimpleNamespace(slug="unit-track", port=8175, update=False)
+        with self.assertRaises(Invalid):
+            narae.plan(cfg, dict(remote_sites=[{"slug": "unit-track"}], deployments=[]))
+
     def test_circuit_laps_and_sectors(self):
         self.template("marea")
         self.assertTrue((self.root / "art" / "Marea.blend").is_file())

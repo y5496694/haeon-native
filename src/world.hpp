@@ -108,6 +108,8 @@ class World {
         V point(float metres) const;
         float bend(float metres) const;
     } course;
+    J rival;
+    J raceOperation(const J&);
     void startRace();
     void drive(const Input&);
     void poseCar();

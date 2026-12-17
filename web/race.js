@@ -9,16 +9,19 @@ export function raceOverlay(game,$,touch){
     };
     const nodes=$("buttons");
     nodes.replaceChildren();
-    for(const [key,label] of [["KeyE","복귀"],["Space","SLIDE"],["KeyS","브레이크"],["KeyW","가속"]]){
+    for(const [key,label] of [["KeyE","복귀"],["Space","드리프트"],["KeyS","브레이크"],["KeyW","가속"]]){
         const b=tag("pedal"+key,"button",nodes,label);b.dataset.key=key;
     }
     const d=tag("dials","canvas",$("hud"));
     const g=d.getContext("2d");
     const title=$("title");
-    title.textContent="MAREA";
-    $("label").textContent="01     /     SOLO TIME ATTACK";
+    title.textContent="HORIZON";
+    title.setAttribute("aria-label","나래 호라이즌");
+    $("intro").querySelector("header").lastChild.textContent=" HAEON";
+    document.title="나래 호라이즌  /  COSTA VELA";
+    $("label").textContent="N A R A E";
     $("subtitle").textContent="COSTA VELA";
-    const recordId="haeon:race:"+game.revision;
+    let recordId="haeon:race:"+game.revision;
     let personal=0;
     try{personal=Number(localStorage.getItem(recordId))||0}catch{}
     const format=t=>{
@@ -28,8 +31,161 @@ export function raceOverlay(game,$,touch){
     const info=tag("trackInfo","div",$("subtitle").parentElement,"VENTO GT     /     1.90 KM     /     "+c.laps+" LAPS");
     $("play").before(info);
     $("mode").textContent=personal?"PB   "+format(personal):"CIRCUIT SERIES    /    01";
-    $("instructions").textContent=touch?"가로 화면 권장   ·   왼쪽 조향   ·   오른쪽 가속과 감속":"WASD 또는 방향키   주행       SPACE   슬라이드       C   시점       E   복귀       R   재시작";
+    $("instructions").textContent=touch?"가로 화면 권장   ·   왼쪽 조향   ·   오른쪽 가속과 감속":"WASD 또는 방향키   주행       SPACE   드리프트       N   니트로       C   시점       E   복귀       R   재시작";
     const demo=tag("demonstrate","button",$("play").parentElement,"시범 주행");
+
+    // The website and the standalone file share the same event recorder.
+    const article=title.parentElement;
+    const form=tag("driverForm","form",article);
+    $("play").before(form);
+    const driver=tag("driverName","input",form);
+    driver.placeholder="드라이버 이름";driver.maxLength=16;driver.autocomplete="off";
+    driver.setAttribute("aria-label","드라이버 이름");
+    const sign=tag("signIn","button",form,"이름 로그인");
+    const notice=tag("driverStatus","div",article);
+    $("play").before(notice);
+    const ranking=tag("ranking","button",article,"랭킹  /  고스트");
+    const board=tag("board","dialog",$body);
+    const top=tag("boardTop","div",board);
+    tag("boardTitle","strong",top,"COSTA VELA   /   랭킹");
+    tag("closeBoard","button",top,"닫기").onclick=()=>board.close();
+    const subtitle=tag("boardHint","p",board);
+    const rows=tag("raceRows","div",board);
+    const vs=tag("rivalName","button",article);
+    vs.hidden=true;
+    const home=tag("returnHome","button",$("hud"),"메인 메뉴");
+    home.hidden=true;home.onclick=()=>location.reload();
+    const feedback=tag("rankResult","div",$("hud"));
+    const menuHome=tag("raceHome","button",$("menu"),"메인 메뉴");
+    menuHome.onclick=()=>location.reload();
+    const nickname="haeon.horizon.name";
+    try{driver.value=localStorage.getItem(nickname)||""}catch{}
+    let identity=null,challenger=null,server=false,neon=false;
+    let raceNo=0,ticket=null,rowsIn=[],eligible=false,sent=false;
+    const ask=async(path,body)=>{
+        const resp=await fetch("./api/"+path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"omit"}:{cache:"no-store",credentials:"omit"});
+        if(!resp.headers.get("content-type")?.includes("json"))throw Error("기록 서버에 연결할 수 없습니다.");
+        const r=await resp.json();
+        if(!resp.ok||r.ok===false)throw Error(r.error||"서버 연결을 확인하세요.");
+        return r;
+    };
+    const ready=(async()=>{
+        if(!window.localGame){
+            try{
+                const meta=await ask("status");
+                server=meta.racing&&meta.revision===game.revision;neon=server&&meta.neon;
+            }catch{}
+        }
+        notice.textContent=server?(neon?"네온 슈터 연동  ·  이름, 완주 기록, 승수와 클리어 수 공개":"이름으로 로그인하면 완주 기록이 공개됩니다."):"오프라인 연습  ·  기록은 이 브라우저에 저장됩니다.";
+        if(neon)sign.textContent="이름 로그인";
+        if(!server)ranking.hidden=true;
+    })();
+    form.onsubmit=async e=>{
+        e.preventDefault();
+        await ready;
+        if(identity){
+            identity=null;driver.disabled=false;driver.focus();
+            sign.textContent="이름 로그인";
+            notice.textContent="새 드라이버 이름을 입력하세요.";
+            return;
+        }
+        const name=driver.value.normalize("NFKC").trim();
+        if(!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_]{1,16}$/.test(name)){
+            notice.textContent="한글, 영문, 숫자, _ 로 1~16자를 입력하세요.";return;
+        }
+        sign.disabled=true;
+        notice.textContent="프로필 확인 중…";
+        try{
+            identity=server?await ask("login",{name}):{name};
+            driver.value=identity.name;driver.disabled=true;
+            recordId="haeon:race:"+game.revision+":"+identity.name.toLowerCase();
+            personal=0;
+            try{personal=Number(localStorage.getItem(recordId))||0}catch{}
+            try{localStorage.setItem(nickname,identity.name)}catch{}
+            sign.textContent="이름 변경";
+            notice.textContent=neon?"NEON   /   "+identity.neon.wins+"승    ·    "+identity.neon.clears+"회 클리어    /    랭킹전 준비 완료":name+" 님  ·  "+(server?"랭킹전 준비 완료":"로컬 연습");
+            if(neon){
+                const a=tag("neonSite","a",notice,"네온 슈터 ↗");
+                a.href="../neon-shooter/";a.target="_blank";a.rel="noopener";
+            }
+        }catch(err){notice.textContent=err.message}
+        sign.disabled=false;
+    };
+    function showRival(){
+        vs.hidden=!challenger;
+        if(challenger)vs.textContent="VS   "+challenger.name+"    /    "+format(challenger.elapsed)+"    ×";
+    }
+    vs.onclick=()=>{challenger=null;showRival()};
+    function row(item,pos){
+        const el=tag("ghost-"+item.id,"button",rows);
+        tag("pos"+pos,"span",el,pos);
+        const pilot=tag("pilot"+pos,"b",el,item.name);
+        if(item.wins!=null)tag("neon"+pos,"small",pilot,"NEON   "+item.wins+"승  ·  "+item.clears+" 클리어");
+        tag("time"+pos,"span",el,format(item.elapsed));
+        tag("duel"+pos,"b",el,"대결 ↗");
+        el.onclick=async()=>{
+            el.disabled=true;
+            try{
+                const trace=await ask("ghost/"+item.id);
+                if(!Array.isArray(trace.samples))throw Error("고스트 데이터가 없습니다.");
+                challenger=trace;showRival();board.close();
+            }catch(e){subtitle.textContent=e.message}
+            el.disabled=false;
+        };
+    }
+    ranking.onclick=async()=>{
+        await ready;
+        rows.replaceChildren();board.showModal();
+        subtitle.textContent="기록 불러오는 중…";
+        try{
+            const data=await ask("ranking");
+            subtitle.textContent="3랩 합산 기록  ·  상대를 선택한 뒤 레이스를 시작하세요.";
+            row({id:"pace",name:"HORIZON GT",elapsed:data.pace},"기준");
+            data.ranking.forEach((item,i)=>row(item,String(i+1).padStart(2,"0")));
+            if(!data.ranking.length)tag("firstClear","p",rows,"아직 등록된 기록이 없습니다. 첫 완주에 도전하세요.");
+        }catch(e){subtitle.textContent=e.message;}
+    };
+    function begin(run,demoRun,restored){
+        const seq=++raceNo;
+        rowsIn=[];ticket=null;sent=false;feedback.textContent="";
+        eligible=!!(identity?.session&&!demoRun&&!restored);
+        if(challenger&&!demoRun)run({op:"rival",samples:challenger.samples});
+        if(eligible)ticket=ask("start",{session:identity.session}).catch(()=>{
+            if(raceNo===seq)eligible=false;
+            return null;
+        });
+    }
+    function append(n,x,y,b){
+        const tail=rowsIn.at(-1);
+        if(tail&&!(b&2)&&tail[1]===x&&tail[2]===y&&tail[3]===b)tail[0]+=n;
+        else rowsIn.push([n,x,y,b]);
+    }
+    function record(a,count){
+        const [x,y]=a.move.map(k=>Math.round(k*1000));
+        a.move=[x*.001,y*.001];
+        if(a.buttons.includes("G"))eligible=false;
+        if(!eligible||sent||count<1)return;
+        const flags=(a.buttons.includes("N")?2:0)|(a.use?4:0),drift=a.jump?1:0;
+        if(flags){append(1,x,y,flags|drift);count--}
+        if(count)append(count,x,y,drift);
+    }
+    async function finish(s){
+        if(sent)return;
+        sent=true;
+        const seq=raceNo,session=identity?.session,inputs=rowsIn,challenge=challenger;
+        const versus=challenge&&!s.state.demo?(s.state.elapsed<challenge.elapsed?"고스트 승리   /   ":s.state.elapsed===challenge.elapsed?"동점   /   ":"고스트 패배   /   "):"";
+        if(!eligible||s.state.demo||s.frame>36000){
+            feedback.textContent=versus+(s.state.demo?"시범 주행":"연습 기록  ·  랭킹 제외");
+            return;
+        }
+        feedback.textContent=versus+"서버가 완주 기록을 검증 중입니다…";
+        try{
+            const t=await ticket;
+            if(!t)throw Error("랭킹 서버 연결 실패");
+            const result=await ask("finish",{session,ticket:t.ticket,inputs});
+            if(seq===raceNo)feedback.textContent=versus+"전체 "+result.rank+"위    /    최고 "+format(result.personal);
+        }catch(e){if(seq===raceNo)feedback.textContent=versus+e.message;}
+    }
     const line=tag("raceGuide","div",$("intro"),"");
     const map=tag("courseMap","canvas",line);
     map.width=440;map.height=440;
@@ -88,6 +244,8 @@ export function raceOverlay(game,$,touch){
         const end=s.won;
         $body.classList.toggle("finished",end);
         $("playAgain").hidden=!end;
+        home.hidden=!end;feedback.hidden=!end;
+        if(end)finish(s);
         if(end){
             const haze=g.createLinearGradient(0,0,W*.62,0);
             haze.addColorStop(0,"#071017ef");haze.addColorStop(1,"#07101700");rect(0,0,W,H,haze);
@@ -115,6 +273,21 @@ export function raceOverlay(game,$,touch){
         rect(mid-165,40,330,5,dark);rect(mid-165,40,330*(a.progress||0)/a.length,5,mint);
         for(let j=1;j<3;++j)rect(mid-166+j*110,37,2,11,snow);
         label(a.auto?(touch?"D E M O   /   G 로 운전":"D E M O   /   G  TO DRIVE"):"S E C T O R     0"+(a.sector+1),mid,76,15,snow,"center");
+        if(challenger&&!a.demo&&a.phase==="running")label("VS  "+challenger.name+"     "+(a.gap>=0?"+":"")+Math.round(a.gap||0)+" M",mid,111,18,mint,"center");
+        const boost=Number(a.boost||0);
+        const by=touch?H-(H>W?160:91)/size:H-69;
+        if(boost){
+            const streak=g.createLinearGradient(0,0,W,0);
+            streak.addColorStop(0,"#17e8ff5a");streak.addColorStop(.2,"#00ffff00");streak.addColorStop(.8,"#00ffff00");streak.addColorStop(1,"#17e8ff5a");
+            rect(0,0,W,H,streak);
+        }
+        const bx=mid;
+        label(boost?"BOOST":a.drifting?"DRIFT":"NITRO   "+(a.nitro||0)+" / 3",bx,by-19,20,boost||a.drifting?lime:snow,"center",true);
+        rect(bx-103,by-7,206,7,"#101925ca");
+        rect(bx-103,by-7,206*(boost?boost/132:(a.charge||0)),7,mint);
+        for(let j=0;j<3;j++)rect(bx-103+70*j,by+7,65,9,a.nitro>j?lime:"#d2e5ee48");
+        const nitro=document.querySelector('[data-key="KeyN"]');
+        if(nitro){nitro.textContent="니트로 "+(a.nitro||0);nitro.classList.toggle("charged",!!a.nitro);}
         const lift=touch?Math.min(H*.31,(H>W?166:118)/size):0;
         const radius=touch?81:110,x=W-54-radius,y=H-radius-35-lift;
         drawMap(g,touch?132:150,H-145-lift,touch?131:171,a);
@@ -148,7 +321,7 @@ export function raceOverlay(game,$,touch){
         if(Math.abs(input)>Math.abs(move[0]))move[0]=input;
         if(Math.abs(gas)>.05&&!move[1])move[1]=gas;
         let mask=0;
-        for(const [button,code] of [[1,"KeyE"],[3,"KeyC"],[2,"KeyG"]]){
+        for(const [button,code] of [[1,"KeyE"],[3,"KeyC"],[2,"KeyG"],[5,"KeyN"]]){
             if(held(button)){
                 mask|=1<<button;
                 if(!(previous&1<<button))pressed.add(code);
@@ -159,5 +332,5 @@ export function raceOverlay(game,$,touch){
     }
     const again=tag("playAgain","button",$("hud"),"다시 달리기    ↗");
     again.hidden=true;again.onclick=()=>$("reset").click();
-    return {update,demo,controller};
+    return {update,demo,controller,record,begin};
 }

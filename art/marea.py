@@ -1,7 +1,8 @@
-"""Haeon | MAREA. Rebuild source collections with Blender --background --factory-startup --python art/marea.py.
+"""Haeon | Narae Horizon. Rebuild source collections with Blender --background --factory-startup --python art/marea.py.
 Author in metres, local forward +Y. The exporter maps +Y to -Z in Haeon."""
 
 import json
+import math
 import random
 from math import atan2, cos, exp, pi, sin, sqrt, tau
 from pathlib import Path
@@ -47,6 +48,10 @@ def mat(k, rgb, metal=0, rough=0.55, emit=0):
     mats[k] = m
 
 
+mat("Nappa", "2a2c32", 0.04, 0.73)
+mat("Stitch", "ef9f49", 0.01, 0.51)
+mat("Ghost", "049fbe", 0.3, 0.23, 0.36)
+mat("GhostEdge", "67ffe1", 0.1, 0.3, 0.94)
 mat("CoatSolar", "fd7406", 0.39, 0.19)
 mat("CoatAmber", "eb5e08", 0.39, 0.26)
 mat("CoatStripe", "171d24", 0.4, 0.24)
@@ -776,6 +781,197 @@ def inscription(b, k, t, s, x, z, h):
     b.text(k, t, p + r * x + Z * z, h, atan2(r.y, r.x))
 
 
+def cabin():
+    # Local axes +Y along the bonnet, Z vertical. Components have separate pivots.
+    b = Builder("Cabin")
+    cx = -0.283
+
+    def arc(k, center, rx, rz, r, lo=0, hi=tau, n=48):
+        x, y, z = center
+        b.tube(
+            k,
+            [
+                (x + rx * sin(lo + (hi - lo) * j / n), y, z + rz * cos(lo + (hi - lo) * j / n))
+                for j in range(n + 1)
+            ],
+            r,
+            7,
+        )
+
+    b.grid(
+        "Nappa",
+        74,
+        15,
+        lambda u, v: (
+            (u - 0.5) * 1.82,
+            0.36 + 0.77 * v,
+            0.827 + 0.06 * sin(v * pi) + 0.032 * sin(3 * u * pi) - 0.16 * v + 0.025 * cos(7 * u * pi),
+        ),
+    )
+    b.grid(
+        "Nappa",
+        70,
+        14,
+        lambda u, v: (
+            (u - 0.5) * 1.82,
+            0.371 - 0.045 * sin(v * pi),
+            0.823 - 0.43 * v + 0.02 * cos(u * 7 * pi),
+        ),
+    )
+    b.box("Carbon", (0, 0.71, 0.43), (1.79, 0.73, 0.53))
+    b.box("Nappa", (0, -0.12, 0.316), (0.245, 1.27, 0.365))
+    b.box("Mid", (0, -0.084, 0.51), (0.185, 0.46, 0.016))
+    b.rod("Carbon", (0, 0.025, 0.51), (0, 0.025, 0.647), 0.033, 0.018, 12)
+    b.ellipse("Nappa", (0, 0.025, 0.655), (0.041, 0.035, 0.032))
+    for s in (-1, 1):
+        # Pillars, door trims and bucket seats, bolsters and seams.
+        b.box("Nappa", (0.846 * s, -0.02, 0.49), (0.124, 1.78, 0.604))
+        b.tube(
+            "Carbon",
+            [
+                (s * 0.707, 0.85, 0.75),
+                (s * 0.675, 0.62, 0.953),
+                (s * 0.581, 0.162, 1.243),
+                (s * 0.586, -0.65, 1.203),
+            ],
+            0.041,
+            12,
+        )
+        b.tube(
+            "CoatAmber",
+            [(s * 0.756, 0.882, 0.768), (s * 0.71, 0.635, 0.981), (s * 0.615, 0.164, 1.26)],
+            0.014,
+            9,
+        )
+        b.rod("Carbon", (s * 0.701, 0.72, 0.81), (s * 0.95, 0.59, 0.882), 0.026, 0.019)
+        b.ellipse("CoatAmber", (s * 0.977, 0.6, 0.88), (0.134, 0.067, 0.069))
+        b.ellipse("CoatChrome", (s * 0.977, 0.557, 0.88), (0.12, 0.036, 0.055))
+        b.box("Mid", (s * 0.776, -0.073, 0.682), (0.017, 0.26, 0.037))
+        b.box("CoatAmber", (s * 0.783, 0.04, 0.733), (0.009, 1.11, 0.009))
+        x = s * 0.354
+        b.ellipse("Nappa", (x, -0.35, 0.349), (0.253, 0.375, 0.089))
+        b.ellipse("Nappa", (x, -0.595, 0.727), (0.225, 0.113, 0.352))
+        b.ellipse("Carbon", (x, -0.655, 1.065), (0.127, 0.084, 0.113))
+        for q in (-1, 1):
+            b.ellipse("Carbon", (x + q * 0.201, -0.567, 0.716), (0.072, 0.146, 0.312))
+            b.tube(
+                "Stitch",
+                [
+                    (x + q * 0.172, -0.447, 0.528),
+                    (x + q * 0.18, -0.466, 0.836),
+                    (x + q * 0.126, -0.514, 0.973),
+                ],
+                0.003,
+            )
+        for j in range(8):
+            b.box("Mid", (x, -0.475, 0.545 + j * 0.048), (0.269, 0.009, 0.008))
+        b.rod("Nappa", (s * 0.53, -0.612, 1.152), (s * 0.338, -0.357, 0.36), 0.031, 0.02)
+    b.box("Nappa", (0, -0.135, 1.286), (1.18, 0.964, 0.064))
+    b.box("Carbon", (0, 0.37, 0.758), (1.54, 0.034, 0.112))
+    b.box("Mid", (0, 0.351, 0.81), (1.54, 0.01, 0.006))
+    b.box("CoatAmber", (0, 0.346, 0.709), (1.52, 0.01, 0.004))
+    for x in [-0.628, 0.046, 0.212, 0.603]:
+        b.box("Shadow", (x, 0.345, 0.764), (0.149, 0.016, 0.069))
+        for j in range(5):
+            b.box("Mid", (x, 0.332, 0.74 + j * 0.012), (0.146, 0.012, 0.004))
+        b.box("Aluminum", (x, 0.326, 0.759), (0.025, 0.006, 0.009))
+    # Twin instrument bezels, illuminated scale marks, real moving pointers.
+    b.ellipse("Nappa", (cx, 0.587, 0.875), (0.256, 0.173, 0.115), 36, 18)
+    b.box("Carbon", (cx, 0.442, 0.871), (0.347, 0.08, 0.125))
+    for index, x in enumerate([cx - 0.08, cx + 0.08]):
+        b.rod("Shadow", (x, 0.386, 0.879), (x, 0.471, 0.879), 0.079, 0.079, 42)
+        arc("Mid", (x, 0.383, 0.879), 0.078, 0.078, 0.004)
+        arc("Cool", (x, 0.381, 0.879), 0.074, 0.074, 0.00092, -2.36, 2.36)
+        for j in range(41):
+            angle = -2.356 + 4.712 * j / 40
+            u = V((sin(angle), 0, cos(angle)))
+            p = V((x, 0.38, 0.879))
+            b.rod(
+                "Lamp" if j < 33 else "RedLED",
+                p + u * (0.06 if j % 5 == 0 else 0.065),
+                p + u * 0.071,
+                0.0012,
+                None,
+                5,
+            )
+            if j % 5 == 0:
+                b.text("Plate", str(j // 5 if not index else j * 7), p + u * 0.048, 0.011)
+        b.text("Cool", "RPM" if not index else "KM/H", (x, 0.381, 0.849), 0.009)
+    b.box("Carbon", (0.076, 0.317, 0.659), (0.223, 0.027, 0.109))
+    b.box("Shadow", (0.076, 0.299, 0.659), (0.213, 0.006, 0.098))
+    b.text("Cool", "N A R A E", (0.076, 0.293, 0.664), 0.024)
+    b.text("Lamp", "H O R I Z O N", (0.076, 0.293, 0.633), 0.0095)
+    for j in range(4):
+        x = 0.222 + j * 0.051
+        b.rod("Carbon", (x, 0.322, 0.653), (x, 0.366, 0.653), 0.021, None, 16)
+        arc("Aluminum", (x, 0.321, 0.653), 0.019, 0.019, 0.0015, n=16)
+    # Near field body panels with twin raised fenders.
+    b.grid(
+        "CoatSolar",
+        58,
+        25,
+        lambda u, v: (
+            (u - 0.5) * 1.852,
+            1.032 + 1.23 * v,
+            0.719 - 0.168 * v + 0.038 * cos(u * 2 * pi) + 0.061 * abs(2 * u - 1) ** 4,
+        ),
+    )
+    for s in [-1, 1]:
+        b.tube(
+            "Carbon", [(s * 0.32, 1.045, 0.742), (s * 0.56, 1.56, 0.674), (s * 0.732, 2.115, 0.627)], 0.012
+        )
+    b.finish()
+    b = Builder("Steering")
+    arc("Nappa", (0, 0, 0), 0.18, 0.167, 0.0195, n=72)
+    arc("CoatAmber", (0, 0, 0), 0.18, 0.167, 0.0204, -0.043, 0.043, 4)
+    for s in [-1, 1]:
+        arc("Carbon", (0, 0, 0), 0.177, 0.168, 0.022, s * 0.96, s * 2.12, 20)
+        arc("Stitch", (0, -0.014, 0), 0.165, 0.154, 0.00158, s * 0.971, s * 2.10, 17)
+        b.tube("Carbon", [(s * 0.17, 0.003, -0.021), (s * 0.092, -0.004, -0.012), (0, 0, 0)], 0.021, 9)
+        b.tube(
+            "Mid",
+            [(s * 0.144, -0.016, -0.038), (s * 0.067, -0.021, -0.045), (s * 0.027, -0.014, -0.135)],
+            0.005,
+        )
+        b.box("Shadow", (s * 0.107, -0.022, -0.01), (0.071, 0.01, 0.049))
+        for j in range(3):
+            b.box("Aluminum", (s * (0.089 + 0.014 * j), -0.029, 0.002), (0.006, 0.002, 0.005))
+        b.box("Red", (s * 0.105, -0.029, -0.017), (0.02, 0.003, 0.005))
+        b.box("Mid", (s * 0.142, 0.052, 0.056), (0.024, 0.019, 0.115))
+    b.box("Carbon", (0, 0, -0.116), (0.047, 0.02, 0.092))
+    b.rod("Nappa", (0, -0.029, 0), (0, 0.046, 0), 0.074, 0.069, 40)
+    arc("Mid", (0, -0.031, 0), 0.068, 0.068, 0.0014)
+    b.tube("Aluminum", [(-0.027, -0.031, 0.014), (0, -0.031, -0.009), (0.027, -0.031, 0.014)], 0.003)
+    b.text("Plate", "GT", (0, -0.034, -0.029), 0.014)
+    b.finish()
+    b = Builder("Needle")
+    b.box("RedLED", (0, 0, 0.024), (0.003, 0.002, 0.079))
+    b.rod("Mid", (0, -0.002, 0), (0, 0.003, 0), 0.0075, None, 12)
+    b.finish()
+    b = Builder("Phantom")
+
+    def shell(u, v):
+        y = v * 4.68 - 2.34
+        w = 0.903 + 0.083 * cos(y * 3.97) - 0.059 * (abs(y) / 2.34) ** 5
+        a = tau * u
+        h = 0.59 + 0.422 * exp(-(((y + 0.105) / 1.21) ** 4))
+        return (
+            w * math.copysign(abs(sin(a)) ** 0.59, sin(a)) * (1 - 0.213 * max(0, cos(a))),
+            y,
+            0.166 + h * (0.5 + 0.5 * math.copysign(abs(cos(a)) ** 0.47, cos(a))),
+        )
+
+    b.grid("Ghost", 28, 49, shell)
+    for s in [-1, 1]:
+        b.box("GhostEdge", (s * 0.568, -2.35, 0.59), (0.616, 0.021, 0.045))
+        for p in [-1.375, 1.375]:
+            b.rod("Ghost", (0.712 * s, p, 0.35), (0.974 * s, p, 0.35), 0.353, None, 26)
+        b.box("Ghost", (s * 0.576, -2.077, 0.855), (0.022, 0.166, 0.311))
+    b.box("GhostEdge", (0, -2.14, 1.01), (1.923, 0.211, 0.027))
+    b.box("Ghost", (0, -2.31, 0.43), (1.67, 0.023, 0.491))
+    b.finish()
+
+
 def circuit():
     road = Builder("Course")
     road.grid(
@@ -995,7 +1191,8 @@ def island():
             noise = sin(7 * t + phase) * 0.12 + sin(t * 17 + 2 * v) * 0.069 + sin(t * 3 + phase) * 0.13
             r = 0.022 + v * (1 + 0.25 * sin(3 * t) + noise)
             z = (
-                h * (1 - v**1.93)
+                h * (1 - v**1.59)
+                + 0.061 * h * sin(8 * t + phase + v * 8) * sin(v * pi) ** 0.6
                 + v * (1 - v) * noise * 1.41 * h
                 + sin(4 * v + phase) * h * 0.065
                 - h * 0.25 * v
@@ -1004,7 +1201,7 @@ def island():
             )
             return (x + a * (r * cos(t) + 0.14 * v), y + w * r * sin(t), z)
 
-        b.grid(k, n, 10, peak, True)
+        b.grid(k, n + 14, 18, peak, True)
 
     mountain(20, -7, 9, 246, 290, "Ground", 42, 2)
     for i in range(24):
@@ -1034,7 +1231,7 @@ def island():
         profile = 0.66 + 0.21 * sin(a * 7) + 0.13 * cos(13 * a) - 0.08 * sin(a * 26) + 0.04 * cos(a * 53)
         valley = 0.23 + 0.77 * limit((cos(a) + 0.93) * 4)
         swell = sin(v * pi) ** 1.13
-        z = -24 + valley * swell * (profile * 130 + rough * 0.83 - 34 + 8 * sin(a * 38 + v * 4))
+        z = -24 + valley * swell * (profile * 92 + rough * 0.67 - 34 + 8 * sin(a * 38 + v * 4))
         z += swell * (5.3 * sin(p * 0.083) * cos(q * 0.092) + 2.5 * sin(p * 0.28 + q * 0.16))
         return (p + 30, q, z)
 
@@ -1050,7 +1247,7 @@ def island():
         (-541, 527, 223),
         (-410, 560, 177),
     ]:
-        mountain(x, y, h * 0.54, h * 1.11, h * 0.78, "Cliff" if h < 76 else "Hills", 67, y)
+        mountain(x, y, h * 0.43, h * 1.19, h * 0.89, "Cliff" if h < 76 else "Hills", 67, y)
     b.finish()
     for kind in ["PineTree", "CypressTree", "Palm", "Stonecrop", "Bush"]:
         b = Builder(kind)
@@ -1157,12 +1354,18 @@ def island():
                     return p + d * t * f + Z * (rise * t + 1.34 * sin(t * pi))
 
                 k = rng.choice(["Pine", "Cypress", "Leaf"])
-                for j in range(8):
-                    t = j / 8
+                for j in range(26):
+                    t = j / 26
                     w = 0.57 * (0.22 + sin(t * pi))
                     for sign in [-1, 1]:
                         tip = right * sign * w + d * 0.34 - Z * (0.31 + 0.05 * sin(i + j))
-                        b.quad(k, leaf(t), leaf(t + 0.125), leaf(t + 0.115) + tip * 0.88, leaf(t) + tip)
+                        b.quad(
+                            k,
+                            leaf(t),
+                            leaf(t + 0.039),
+                            leaf(t + 0.016) + tip * (0.86 + 0.25 * sin(j * 3 + i)),
+                            leaf(t) + tip * (0.92 + 0.25 * sin(j * 3 + i)),
+                        )
         b.finish()
     for sign in [-1, 1]:
         for j in range(0, int(length), 6):
@@ -1204,6 +1407,40 @@ def island():
         s = rng.random() * length
         h = rng.uniform(3.4, 8)
         place("rock" + str(i), "Stonecrop", at(s, 24, 0.23), (h, h, h * 1.48), i * 36 % 360, True, 310)
+    # Bunches of bent blades and seed heads, instanced only in the near verge.
+    local = random.Random(317)
+    b = Builder("Tuft")
+    for j in range(114):
+        p = V((local.uniform(-0.92, 0.92), local.uniform(-0.51, 0.51), -0.067))
+        a = j * 2.4
+        s = V((cos(a), sin(a), 0))
+        d = s.cross(Z)
+        q = p + Z * local.uniform(0.16, 0.46) + d * 0.106
+        b.quad(
+            local.choice(["Grass", "Leaf", "Ground", "Pine"]),
+            p + s * 0.018,
+            p - s * 0.019,
+            q + d * 0.037,
+            q + s * 0.004,
+        )
+        if j % 6 == 0:
+            b.rod("Dune", q, q + d * 0.046 + Z * 0.095, 0.007, 0.002, 3, False)
+    b.finish()
+    for i in range(670):
+        dist = local.uniform(0, length)
+        side = local.choice([-1, 1])
+        if side == 1 and (dist < 54 or dist > length - 120):
+            continue
+        h = local.uniform(0.66, 1.36)
+        place(
+            "tuft" + str(i),
+            "Tuft",
+            at(dist, side * local.uniform(10.27, 12.74), 0.028),
+            (h, h, h),
+            i * 39 % 360,
+            False,
+            69,
+        )
     # Harbour tower with lantern.
     b = Builder("Marina")
     for s in [99, 551, 937, 1557]:
@@ -1305,6 +1542,7 @@ def write(name, obj):
 
 def main():
     body()
+    cabin()
     circuit()
     island()
     write("art/blender.json", manifest)
@@ -1321,8 +1559,14 @@ def main():
         ("rightR", "Wheel"),
         ("brake", "Stop"),
         ("contact", "ContactPatch"),
+        ("cabin", "Cabin"),
+        ("rim", "Steering"),
+        ("rpmPin", "Needle"),
+        ("speedPin", "Needle"),
+        ("phantom", "Phantom"),
     ]:
-        place(name, key, cp(0), shadow=key not in ["Stop", "ContactPatch"])
+        place(name, key, cp(0), shadow=key in ["Vento", "Wheel"])
+
     props["sea"] = dict(
         kind="water", at=[0, -0.25, 0], size=[2600, 1, 2600], mat="sea", resolution=64, shadow=False
     )
@@ -1331,6 +1575,8 @@ def main():
         halfWidth=7.6,
         laps=3,
         chassis="body",
+        cockpit=["cabin", "rim", "rpmPin", "speedPin"],
+        ghost="phantom",
         wheels=["leftF", "rightF", "leftR", "rightR"],
         lamps="brake",
         contact="contact",
@@ -1342,22 +1588,24 @@ def main():
         spawn=world(cp(0)),
         far=1270,
         fov=52,
-        sun=[-0.77, 0.394, -0.43],
-        energy=2.33,
+        environment="coastsky",
+        ibl=2.36,
+        sun=[-0.77, 0.65, -0.43],
+        energy=2.85,
         sunlight="#ffe4c3",
-        fill=0.53,
+        fill=0.64,
         ambient="#b3c5dc",
         horizon="#ffe5c7",
         zenith="#237bed",
         clouds=0.512,
         shadows=True,
-        fog=0.00139,
+        fog=0.00104,
         mist="#99b5d4",
         volume=0.00026,
         scatter=0.13,
         contrast=1.085,
         bloom=0.17,
-        exposure=0.887,
+        exposure=0.81,
         saturation=0.99,
     )
 
@@ -1370,6 +1618,8 @@ def main():
         )
     }
     for event, key, db in [
+        ("nitro", "go", -8),
+        ("charged", "split", -8),
         ("countdown", "count", -5),
         ("depart", "go", -6),
         ("lap", "chime", -5),
@@ -1382,11 +1632,38 @@ def main():
     files = {k: "assets/" + k + ".glb" for k in manifest}
     for k in ["motor", "air", "skid", "count", "go", "chime", "end", "thud", "clutch", "split"]:
         files[k] = "assets/" + k + ".wav"
+    files["coastsky"] = "assets/coastsky.jpg"
+    overrides = {}
+    for key, tex, base in [
+        ("Cliff", "rock_face", "e4d5bd"),
+        ("Hills", "rocky_terrain_02", "849862"),
+        ("Grass", "rocky_terrain_02", "a9ac62"),
+        ("Ridge", "rock_face", "a1acb5"),
+        ("Ground", "rocky_terrain_02", "e7ca95"),
+        ("Stone", "rock_face", "c5c0b5"),
+        ("Asphalt", "road_damaged_clean", "b9bec7"),
+    ]:
+        for suffix in ["diff", "nor_gl", "rough"]:
+            files[tex + "_" + suffix] = (
+                "assets/"
+                + tex
+                + "_"
+                + suffix
+                + "_1k"
+                + (".png" if tex == "rocky_terrain_02" and suffix != "rough" else ".jpg")
+            )
+        overrides["bind_" + key] = dict(
+            texture=tex + "_diff",
+            normal=tex + "_nor_gl",
+            orm=tex + "_rough",
+            color="#" + base,
+            roughness=0.84,
+        )
     g = dict(
         format=1,
-        title="MAREA / Costa Vela",
+        title="나래 호라이즌 / Costa Vela",
         hud=dict(
-            chapter="MAREA   /   TIME ATTACK",
+            chapter="NARAE HORIZON   /   TIME ATTACK",
             objective="W   /   START",
             reticle=False,
             compass=False,
@@ -1394,12 +1671,13 @@ def main():
         ),
         world=worldcfg,
         materials=dict(
-            sea=dict(style="sea", color="#0d5e79", shallow="#2ea5a0", amplitude=0.12, roughness=0.17)
+            **overrides,
+            sea=dict(style="sea", color="#0d5e79", shallow="#2ea5a0", amplitude=0.12, roughness=0.17),
         ),
         assets=files,
         entities=props,
         circuit=params,
-        bindings={"C": "view", "G": "pilot"},
+        bindings={"C": "view", "G": "pilot", "N": "boost"},
         rules=rules,
     )
     write("project.json", g)
