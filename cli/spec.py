@@ -9,7 +9,7 @@ import struct
 import wave
 from pathlib import Path
 
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 ID = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,79}$"
 FORMATS = {"virtual": [".hvg"], "image": [".png", ".jpg", ".jpeg"], "audio": [".wav"], "model": [".glb"]}
 KINDS = "box ball column ring terrain grass water batch group particles light spot sound model marker virtual".split()

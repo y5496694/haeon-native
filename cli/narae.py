@@ -50,16 +50,26 @@ def session(bird):
 
 def account(a):
     bird = manager()
+    want_store = getattr(a, "appstore", False)
+    require(not want_store or a.action == "login", "Use narae login --appstore")
     if a.action == "login":
         require(sys.stdin.isatty(), "관리자 로그인은 대화형 터미널에서 실행하세요.")
+        user = input("나래 / 에이두 관리자 ID > ").strip()
+        password = getpass.getpass("Password > ")
         try:
-            bird.login(input("나래 / 에이두 관리자 ID > "), getpass.getpass("Password > "), base_url=BASE)
+            bird.login(user, password, base_url=BASE)
         except Exception:
             raise Invalid("나래 관리자 로그인을 확인하세요.") from None
+        if want_store:
+            import appstore
+
+            appstore.login(user, password)
+        del password
     r = session(bird)
     return dict(
         authenticated=True,
         gateway=BASE + "/domain",
+        **({"appstore": BASE + "/appstore/"} if want_store else {}),
         domains=len(r["remote_sites"]),
         local=len(r["deployments"]),
     )

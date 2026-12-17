@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="__BUNDLE__" android:versionCode="13" android:versionName="0.13.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="__BUNDLE__" android:versionCode="__VERSION_CODE__" android:versionName="__VERSION_NAME__">
   __NETWORK__
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <uses-feature android:glEsVersion="0x00030000" android:required="true"/>

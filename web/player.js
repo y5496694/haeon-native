@@ -11,6 +11,34 @@ window.addEventListener("unhandledrejection",e=>fail(e.reason));
 window.addEventListener("error",e=>fail(e.error||e.message));
 const wholeFiles=new Map();
 const transfer={requests:0,bytes:0,whole:0};
+// Bound the initial burst of large model and texture downloads through the tunnel.
+// Retry only reads, never race results or other state-changing requests.
+const waiting=[];
+let slots=4;
+async function fetchAsset(path,opts){
+    if(slots>0)slots--;
+    else await new Promise(resolve=>waiting.push(resolve));
+    try{
+        for(let attempt=0;;attempt++){
+            let resp;
+            try{
+                resp=await fetch(path,opts);
+                if(resp.ok)return {status:resp.status,raw:new Uint8Array(await resp.arrayBuffer())};
+            }catch(error){
+                if(attempt>=2||error.name==="AbortError")throw error;
+            }
+            if(resp&&!resp.ok){
+                await resp.body?.cancel();
+                if(attempt>=2||!(resp.status===408||resp.status===429||resp.status>=500))
+                    throw Error(path+" "+resp.status);
+            }
+            await new Promise(resolve=>setTimeout(resolve,250*2**attempt));
+        }
+    }finally{
+        if(waiting.length)waiting.shift()();
+        else slots++;
+    }
+}
 async function bytes(path,start,len){
     if(wholeFiles.has(path)){
         const source=wholeFiles.get(path);
@@ -23,17 +51,15 @@ async function bytes(path,start,len){
         return len?bytes.subarray(start,start+len):bytes;
     }
     const opts=start===undefined?{}:{headers:{Range:"bytes="+start+"-"+(start+len-1)}};
-    const resp=await fetch(path,opts);
-    if(!resp.ok)throw Error(path+" "+resp.status);
-    const raw=new Uint8Array(await resp.arrayBuffer());
+    const {status,raw}=await fetchAsset(path,opts);
     if(len&&path.toLowerCase().endsWith(".hvg")){
         transfer.requests++;transfer.bytes+=raw.length;
-        if(resp.status===200){
+        if(status===200){
             // Static hosts without byte ranges must download this file only once.
             wholeFiles.set(path,raw);transfer.whole++;
             return raw.subarray(start,start+len);
         }
-        if(resp.status!==206 || raw.length!==len)throw Error("Wrong geometry range");
+        if(status!==206 || raw.length!==len)throw Error("Wrong geometry range");
     }
     return raw;
 }

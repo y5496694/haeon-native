@@ -173,6 +173,18 @@ def emulator_test(a, apk, revision, adb):
 
 
 def android(a, root, game, refs):
+    require(
+        0 < a.version_code <= 2100000000
+        and re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z.+_-]{0,63}", a.version_name),
+        "Check Android version code and version name",
+    )
+    require(not a.key_alias or a.keystore, "--key-alias requires --keystore")
+    if a.keystore:
+        require(
+            Path(a.keystore).is_file() and a.key_alias and os.environ.get("HAEON_KEYSTORE_PASSWORD"),
+            "Release signing needs --keystore, --key-alias and HAEON_KEYSTORE_PASSWORD",
+        )
+        require(not a.emulator, "Emulator diagnostics need debug signing")
     if a.expect_zone is not None:
         require(
             a.emulator and a.endpoint and 0 <= a.expect_zone < 128,
@@ -243,7 +255,9 @@ def android(a, root, game, refs):
                 .replace(
                     "__CLEAR__", "true" if a.endpoint and a.endpoint.startswith("http://") else "false"
                 )
-                .replace("__DEBUG__", "false" if a.unsigned else "true")
+                .replace("__DEBUG__", "false" if a.unsigned or a.keystore else "true")
+                .replace("__VERSION_CODE__", str(a.version_code))
+                .replace("__VERSION_NAME__", a.version_name)
                 .replace("__BUNDLE__", a.bundle),
                 encoding="utf8",
             )
@@ -335,9 +349,9 @@ def android(a, root, game, refs):
                 apk.write(lib, "lib/" + abi + "/libhaeon.so")
         call([tools / ("zipalign" + ext), "-f", "4", "base.apk", "aligned.apk"], base)
         if not a.unsigned:
-            key = HOME / "bin/debug.android.keystore"
+            key = Path(a.keystore).resolve() if a.keystore else HOME / "bin/debug.android.keystore"
             key.parent.mkdir(exist_ok=True)
-            if not key.exists():
+            if not a.keystore and not key.exists():
                 call(
                     [
                         java("keytool"),
@@ -362,22 +376,14 @@ def android(a, root, game, refs):
                     base,
                 )
             sign = [java("java"), "-jar", tools / "lib/apksigner.jar"]
-            call(
-                [
-                    *sign,
-                    "sign",
-                    "--ks",
-                    key,
-                    "--ks-pass",
-                    "pass:android",
-                    "--out",
-                    "debug.apk",
-                    "aligned.apk",
-                ],
-                base,
-            )
-            call([*sign, "verify", "--verbose", "debug.apk"], base)
-        path = base / ("aligned.apk" if a.unsigned else "debug.apk")
+            options = ["--ks-pass", "pass:android"]
+            if a.keystore:
+                options = ["--ks-key-alias", a.key_alias, "--ks-pass", "env:HAEON_KEYSTORE_PASSWORD"]
+                if os.environ.get("HAEON_KEY_PASSWORD"):
+                    options.extend(["--key-pass", "env:HAEON_KEY_PASSWORD"])
+            call([*sign, "sign", "--ks", key, *options, "--out", "signed.apk", "aligned.apk"], base)
+            call([*sign, "verify", "--verbose", "signed.apk"], base)
+        path = base / ("aligned.apk" if a.unsigned else "signed.apk")
         with zipfile.ZipFile(path) as pkg:
             for name in ("assets/game/game.json", "classes.dex", "AndroidManifest.xml"):
                 require(name in pkg.namelist(), "Packaging error " + name)
@@ -391,7 +397,10 @@ def android(a, root, game, refs):
     return dict(
         path=str(output),
         abis=abis,
-        debugSigned=not a.unsigned,
+        debugSigned=not (a.unsigned or a.keystore),
+        releaseSigned=bool(a.keystore),
+        versionCode=a.version_code,
+        versionName=a.version_name,
         test=emulator_test(a, output, game["revision"], adb) if a.emulator else None,
         sha256=file_hash(output),
         revision=game["revision"],

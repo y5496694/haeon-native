@@ -521,6 +521,10 @@ def start_service(job, script):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "appstore":
+        import appstore
+
+        return appstore.command(a)
     if cmd == "narae":
         import narae
 
@@ -1236,6 +1240,7 @@ def dispatch(a):
 
 
 HELP = {
+    "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
     "narae": "Validate the signed-in Narae Bird session or sign in interactively.",
     "deploy": "Publish a game and its results server through Narae Domain.",
     "node": "Start a private simulation worker that hosts C++ worlds for a coordinator.",
@@ -1293,8 +1298,22 @@ def parser():
         q = sub.add_parser(name, help=help_, description=help_)
         table[name] = q
         add = q.add_argument
+        if name == "appstore":
+            add("action", choices=["login", "logout", "status", "inspect", "upload"])
+            add("apk", nargs="?")
+            add("--tools", help="Android build-tools directory")
+            add("--name", help="Store display title")
+            add("--description")
+            add("--dry-run", action="store_true", help="Plan only, no login or writes")
+            add("--publish", action="store_true", help="Create a public download and catalog listing")
+            add("--update", action="store_true", help="Update an existing Haeon listing")
+            add(
+                "--allow-debug", action="store_true", help="Allow an explicitly labelled public debug build"
+            )
+            continue
         if name == "narae":
             add("action", choices=["status", "login"], default="status", nargs="?")
+            add("--appstore", action="store_true", help="Also sign into the Aiedue App Store on login")
             continue
         if name == "deploy":
             add("project")
@@ -1530,7 +1549,14 @@ def parser():
                 add("--tools")
                 add("--jar")
                 add("--abi", choices=["arm64-v8a", "x86_64", "both"], default="arm64-v8a")
-                add("--unsigned", action="store_true")
+                signing = q.add_mutually_exclusive_group()
+                signing.add_argument("--unsigned", action="store_true")
+                signing.add_argument(
+                    "--keystore", help="Release keystore, password via HAEON_KEYSTORE_PASSWORD"
+                )
+                add("--key-alias", help="Signing key alias")
+                add("--version-code", type=int, default=14)
+                add("--version-name", default=VERSION)
                 add(
                     "--emulator",
                     help="Install a fresh QA package only on this emulator serial and verify startup replay",
@@ -1706,7 +1732,7 @@ def call(argv, stream=False):
                 "RPC accepts inline JSON or @file, no stdin or nested RPC",
             )
         a = top.parse_args(argv)
-        if stream and a.cmd == "narae" and a.action == "login":
+        if stream and a.cmd in ("narae", "appstore") and a.action == "login":
             raise Invalid("Use an interactive terminal to sign in")
         return {"ok": True, **dispatch(a)}
     except Exception as e:

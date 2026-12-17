@@ -4,13 +4,13 @@
 
 A 2D and 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
 
-[나래 호라이즌 플레이](https://aiedue.ddns.net/narae-horizon/) · [레이싱 제작](docs/marea.md) · [나래 계정과 서버 배포](docs/narae.md)
+[나래 호라이즌 플레이](https://aiedue.ddns.net/narae-horizon/) · [레이싱 제작](docs/marea.md) · [나래 계정과 서버 배포](docs/narae.md) · [에이두 앱스토어 등록](docs/appstore.md)
 
 ![나래 호라이즌 고스트 배틀](docs/horizon.png)
 
 해온 네이티브는 에이전트가 터미널에서 게임을 만들고 직접 플레이해 결과를 확인할 수 있는 2D·3D 게임 엔진입니다. 데스크톱·휴대폰·태블릿에서 웹 빌드를 열 수 있습니다. 렌더러는 Direct3D 11·12, WebGL 2와 OpenGL ES 3를 통해 GPU를 제어하고 물리 솔버는 CPU에서 고정 시간 간격으로 동작합니다. 외부 게임 엔진, 렌더링 프레임워크, 물리 라이브러리를 링크하지 않습니다.
 
-**0.13.0** · [나래 호라이즌과 차량 제작](docs/marea.md) · [Blender 제작·PULSE·컷신·카툰·2D](docs/authoring.md) · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
+**0.13.1** · [나래 호라이즌과 차량 제작](docs/marea.md) · [Blender 제작·PULSE·컷신·카툰·2D](docs/authoring.md) · [연결 인계와 저장 복구](docs/standby.md) · [서버 분산과 월드 이동](docs/roaming.md) · [광선 추적·가상화 지오메트리·애니메이션·영속 서버·앱 빌드](docs/advanced.md) · [월드·웹·협동 제작 가이드](docs/production.md) · [에이전트 스킬](.agents/skills/haeon-native/SKILL.md) · [구조와 한계](docs/architecture.md) · [검증 기록](docs/validation.md)
 
 | 제작 대상 | 빠른 시작 |
 |---|---|

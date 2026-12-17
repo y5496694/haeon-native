@@ -14,6 +14,7 @@ description: Haeon Native 자체 C++ 엔진에서 CLI로 Blender 모델, 컷신,
 - [제작 가이드](../../../docs/authoring.md)에서 `sequence` 키프레임과 자막, `record`, `world.toon` 프리셋을 확인한다. `patch DIR "@examples/toon-dusk.patch.json"` 적용 뒤 `capture`로 윤곽선과 명암을 검사한다.
 - 자동차 타임 어택은 `init DIR --template horizon`에서 시작한다. [나래 호라이즌 제작 가이드](../../../docs/marea.md)를 읽고 `circuit.path`와 노면을 일치시킨다. `simulate DIR --ops "@DIR/route.json"`으로 완주, 세 구간과 거리, `snapshot.state.hits`를 확인한다. 직접 운전은 `step.move`로 조향과 페달을 지정한다. G는 시범 운전, C는 카메라다.
 - 드리프트는 `jump`와 조향을 함께 사용하고 `state.nitro`가 1 이상이면 `buttons:["N"]`으로 부스터를 작동한다. `trial`과 `rival`로 서버와 같은 입력·고스트를 재생한다.
+- [앱스토어 가이드](../../../docs/appstore.md)에 따라 `appstore inspect FILE.apk`로 서명과 버전을 확인한다. `appstore status`로 관리자 권한을 확인하고 `appstore upload FILE.apk --publish --dry-run`으로 공개 목록을 대조한다. 저장만 요청하면 `appstore upload FILE.apk`를 실행한다. 공개 등록 요청에는 `--publish`, 같은 패키지의 새 버전에는 `--update`도 추가한다. 공개 결과의 `published`와 `apk.url`을 확인한다. 암호 입력이 필요하면 사용자가 직접 터미널에서 `narae login --appstore` 또는 `appstore login`을 실행한다.
 - [나래 배포 가이드](../../../docs/narae.md)에 따라 `narae status`로 관리자를 확인하고 `deploy DIR --slug SLUG --dry-run`으로 충돌을 검사한다. 요청받은 실제 배포는 `--dry-run`을 빼고 실행한다. 같은 PC의 네온 슈터와 연동하려면 `--neon`을 준다. 기존 세션이 만료된 경우 대화형 `narae login`을 사용한다. 프로필과 인증값을 프로젝트에 저장하지 않는다.
 - 2D 횡스크롤은 `--template glade`, 탑다운은 `--template harbor`에서 시작한다. `plane`, `actor2d`, `tile2d`를 사용한다. PNG 스프라이트 시트는 Pillow로 읽는다.
 - 미러 저장의 기본은 `--profile-format pages`이다. `storage DB --player ID`로 플레이어를 확인하고 `--expand-profiles`는 새 백업과 함께 쓴다. `--idle-hz`는 `--hz`의 양의 약수로 설정한다.

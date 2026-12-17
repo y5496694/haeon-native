@@ -1,6 +1,7 @@
 """End-to-end tests against the bundled runtime. Uses only the standard library."""
 
 import json
+import math
 import os
 import struct
 import subprocess
@@ -154,13 +155,62 @@ class Engine(unittest.TestCase):
         )
         self.assertTrue(report["metrics"]["toonOutline"])
 
+    def test_drift_path_and_recovery(self):
+        self.template("marea")
+
+        def run(side, frames, steer, actions):
+            ops = [dict(op="step", frames=frames, move=[0, 1]), dict(op="state")]
+            for ticks, turn, drift in actions:
+                ops.append(dict(op="step", frames=ticks, move=[side * steer * turn, 1], jump=drift))
+                ops.append(dict(op="state"))
+            snapshots = [r["snapshot"] for r in self.media(*ops)["results"]]
+            start = snapshots[0]
+            h = start["state"]["heading"]
+
+            def right(vec):
+                return side * (math.cos(h) * vec[0] + math.sin(h) * vec[2])
+
+            for row in snapshots[1:]:
+                self.assertEqual(row["state"]["hits"], 0)
+            return [
+                (right(row["velocity"]), right(row["at"]) - right(start["at"]), row["state"])
+                for row in snapshots[1:]
+            ]
+
+        for side in (-1, 1):
+            for frames, steer in [(350, 1), (422, 0.65)]:
+                with self.subTest(side=side, frames=frames):
+                    first, mid, apex, release, settled = run(
+                        side,
+                        frames,
+                        steer,
+                        [(1, 1, True), (9, 1, True), (5, 1, True), (1, 0, False), (24, 0, False)],
+                    )
+                    # Measure actual velocity and displacement in the original road frame.
+                    self.assertGreater(first[0], 0)
+                    self.assertGreater(mid[1], 0.08)
+                    self.assertGreater(apex[1], mid[1])
+                    self.assertGreater(side * apex[2]["slip"], 0.11)
+                    self.assertGreater(release[0], 0)
+                    self.assertLess(abs(release[0] - apex[0]), 0.55)
+                    self.assertGreater(settled[1], release[1])
+                    self.assertLess(abs(settled[2]["slip"]), 0.04)
+            apex, counter, left = run(side, 350, 1, [(12, 1, True), (4, -1, True), (19, -1, True)])
+            self.assertLess(side * counter[2]["steer"], 0)
+            self.assertLess(counter[0], apex[0])
+            self.assertLess(left[0], 0)
+            self.assertLess(side * left[2]["slip"], 0)
+
     def test_horizon_drift_boost_and_ghost(self):
         self.template("marea")
         steps = [dict(op="step", frames=300, move=[0, 1])]
-        for side in [0.78, -0.78, 0.78, -0.78, 0.78]:
-            steps.append(dict(op="step", move=[side, 1], frames=31, jump=True))
+        # Enter and exit on half turns to keep the slalom centred on the straight.
+        for i, ticks in enumerate([15, 31, 31, 31, 31, 16]):
+            side = 0.78 if i % 2 == 0 else -0.78
+            steps.append(dict(op="step", move=[side, 1], frames=ticks, jump=True))
         steps.extend([dict(op="state"), dict(op="step", move=[0, 1], buttons=["N"], frames=15)])
         result = self.media(*steps)
+        self.assertEqual(result["results"][0]["snapshot"]["state"]["hits"], 0)
         self.assertEqual(result["results"][0]["snapshot"]["state"]["nitro"], 1)
         self.assertEqual(result["snapshot"]["state"]["nitro"], 0)
         self.assertEqual(result["snapshot"]["state"]["boost"], 118)

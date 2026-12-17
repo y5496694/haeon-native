@@ -261,19 +261,39 @@ void World::drive(const Input& input) {
     float grip = grass ? .49f : curb ? .82f : 1.f;
     float accel =
         gas > 0 ? gas * (v < -.8f ? 15.f : std::max(3.2f, 9.55f - mag * .082f)) : gas * (v > 1 ? 15.2f : 4.6f);
-    accel = accel * grip - 9.8f * grade * dot(direction(h), tangent);
+    // Manual steering turns the velocity vector. Slip rotates the body into that
+    // turn, so building or releasing slip never steers the path the other way.
+    // The pace car retains its calibrated body-heading controller.
+    float travel = automatic ? h : wrap(h - slip);
+    accel = accel * grip - 9.8f * grade * dot(direction(travel), tangent);
     if (boost > 0 && gas >= 0) accel += 13.f * grip;
     float drag = .78f + .00071f * v * v + (grass ? 5 + mag * .18f : 0) + (drift ? 4.6f : 0);
     if (v > 1 && gas < 0 && v + accel * dt < 1) state["reverseWait"] = frame + 16;
     if (v <= 1 && v >= 0 && gas < 0 && frame < state.integer("reverseWait")) v = accel = 0;
     v = std::clamp(v + accel * dt, -12.f, boost ? 86.f : std::max(74.f, v - .24f));
     v = std::copysign(std::max(0.f, fabsf(v) - drag * dt), v);
-    steer += (stick - steer) * (fabsf(stick) < .01f ? .21f : .138f);
+    float response = fabsf(stick) < .01f ? .21f : .138f;
+    if (!automatic) {
+        if (fabsf(stick) < .01f)
+            response = .26f;
+        else if (stick * steer < 0)
+            response = .32f;
+        else if (drift)
+            response = .17f;
+    }
+    steer += (stick - steer) * response;
     float rate = steer * maxTurn * std::clamp(v / 8, -1.f, 1.f) * grip * (drift ? 1.29f : 1.f);
-    float desiredSlip = steer * sat((mag - 6) / 18) * (drift ? .47f : .053f + sat((mag - 24) / 34) * .047f);
-    slip += (desiredSlip - slip) * (drift ? .12f : .084f);
-    h = wrap(h + rate * dt);
-    V dir = direction(h - slip);
+    float desiredSlip = steer * sat((mag - 6) / 18) * (drift ? .36f : .053f + sat((mag - 24) / 34) * .047f);
+    float slipStep = (desiredSlip - slip) * (drift ? .11f : .084f);
+    slip += std::clamp(slipStep, -.032f, .032f);
+    if (automatic) {
+        h = wrap(h + rate * dt);
+        travel = wrap(h - slip);
+    } else {
+        travel = wrap(travel + rate * dt);
+        h = wrap(travel + slip);
+    }
+    V dir = direction(travel);
     player.feet += dir * (v * dt);
     // Project locally so an adjacent road or a teleport cannot skip sectors.
     int base = int(std::upper_bound(course.arc.begin(), course.arc.end(), m) - course.arc.begin()) - 1;
@@ -301,7 +321,8 @@ void World::drive(const Input& input) {
         lateral = std::copysign(width + 1.08f, lateral);
         player.feet = on + normal * lateral;
         bool facing = dot(dir, tangent) >= 0;
-        h = angle(facing ? tangent : -tangent);
+        h = travel = angle(facing ? tangent : -tangent);
+        dir = direction(travel);
         v *= std::max(.29f, .85f - impact * .028f);
         slip = 0;
         steer *= .25f;
@@ -387,8 +408,8 @@ void World::drive(const Input& input) {
     state["guide"] = int(guide * 3.6f);
     state["wrong"] = dot(dir, tangent) * (v < 0 ? -1 : 1) < -.42f && mag > 2;
     state["bend"] = course.bend(next + std::max(18.f, mag));
-    state["camHeading"] =
-        wrap(state.num("camHeading") + wrap(h - slip * .22f - state.num("camHeading")) * .136f);
+    float follow = automatic ? h - slip * .22f : travel + slip * .12f;
+    state["camHeading"] = wrap(state.num("camHeading") + wrap(follow - state.num("camHeading")) * .136f);
     state["roll"] = std::lerp(state.num("roll"), rate * v * .145f, .105f);
     state["dive"] = std::lerp(state.num("dive"), accel * .101f, .085f);
     state["wheel"] = atanf(rate * c.num("wheelbase") / std::max(mag, 1.f)) * (v < 0 ? -1 : 1);
