@@ -18,6 +18,7 @@ ACTIONS = {
     "sequence": "name?:id time?:cursor silent?:bool",
     "actor2d": "actor:id at?:v2 visible?:bool sprite?:id",
     "tile2d": "col:int row:int tile:str",
+    "launch2d": "speed:num",
     "set": "key:id value:scalar",
     "add": "key:id value:num",
     "enable": "id:id",
@@ -656,6 +657,9 @@ def compile_project(root, raw):
             if a["op"] == "sequence" and a.get("name"):
                 seq = game.get("sequences", {}).get(a["name"])
                 require(seq and a.get("time", 0) <= seq["length"], "Missing sequence or invalid time")
+            if a["op"] == "launch2d":
+                require(game.get("plane", {}).get("mode") == "platform" and abs(a["speed"]) <= 40,
+                        "launch2d needs a platform map and a vertical speed within +/-40")
             if a["op"] == "tile2d":
                 plane = game.get("plane", {})
                 rows = plane.get("map", [])

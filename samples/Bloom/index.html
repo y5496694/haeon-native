@@ -1,0 +1,109 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#163249"><meta name="apple-mobile-web-app-capable" content="yes"><title>하련 · 꽃비의 정원</title><style>
+*{box-sizing:border-box;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#17334f;font:15px system-ui,sans-serif;color:#fff;position:fixed;inset:0;overflow:hidden}
+#stage,#fx{position:absolute;width:100%;height:100%}#fx{pointer-events:none}
+#loader{position:absolute;inset:0;display:grid;place-content:center;text-align:center;z-index:30;background:radial-gradient(ellipse at 45% 8%,#39889a,transparent 65%),linear-gradient(160deg,#163852,#142344)}
+#loader h1{font:500 38px serif;letter-spacing:4px;margin:14px;color:#ffedcf}
+#load{font-size:14px;letter-spacing:1px;line-height:1.8}
+[hidden]{display:none!important}#hud{pointer-events:none;position:absolute;inset:max(16px,env(safe-area-inset-top)) max(23px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(23px,env(safe-area-inset-left));text-shadow:0 2px 4px #12253bdb}
+:root{--u:clamp(58px,5.3vw,79px);--gold:#ffe3a4;--ink:#153048}
+button{pointer-events:auto;cursor:pointer;display:grid;place-items:center;padding:0;font:inherit;color:inherit;outline:none}
+button:focus-visible{outline:2px solid var(--gold)}
+svg{width:80%;height:80%;display:block}
+button svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+nav{display:flex;gap:11px;position:absolute;right:0;top:5px}
+nav button,#seal,#buttons button,#face{border:1.5px solid #fffae9da;background:linear-gradient(150deg,#102944d9,#284462aa);box-shadow:0 2px 7px #061b374d,inset 0 0 0 3px #072d443d;border-radius:50%}
+nav button{width:41px;height:41px;transition:background .2s}
+nav button:active,nav button:hover{background:#0e3551}
+#quest{display:flex;align-items:center;width:270px;padding:4px 0;gap:14px;border-radius:40px 0 0 40px;background:linear-gradient(90deg,#102739c9,#16324d91 60%,transparent)}
+#quest b{font:700 20px/1.25 "Noto Serif KR",serif;letter-spacing:.7px;color:#fffbec}
+#mission{font-size:13px;margin-top:4px;font-weight:600;color:#fff}
+#counter{color:var(--gold);font-size:14px;font-variant-numeric:tabular-nums}
+#seal{width:58px;height:58px;display:grid;place-items:center;color:var(--gold);background:radial-gradient(#26878c,#113554);border:2px solid var(--gold)}
+#seal svg{width:93%;height:93%;border-radius:50%;border:1px dashed #f6e2b875}
+#wave{position:absolute;top:22px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:20px}
+#wave:before{content:"";height:1px;background:linear-gradient(90deg,transparent,#fff8ce 20%,#fff8ce 80%,transparent);position:absolute;left:-47px;right:-47px}
+#wave i{width:12px;height:12px;background:#243948;transform:rotate(45deg);border:2px solid #fff5ce;box-shadow:0 0 6px #233e53}
+#wave .lit{background:#fbcc6b;box-shadow:0 0 10px #ffb235,inset 0 0 0 1px #925121}
+#boss,#prompt{position:absolute;left:50%;transform:translateX(-50%);text-align:center;font-weight:750}
+#boss{top:43px;width:min(32vw,360px);color:#fff9db}
+#boss div,#bar,#energy{overflow:hidden;border-radius:24px;background:#162a40ce;box-shadow:0 1px 3px #071c3688}
+#boss div{margin-top:6px;height:9px;border:1px solid #fff9dd}
+#boss i,#life i{display:block;height:100%;background:linear-gradient(90deg,#ea5245,#ff946e)}
+#prompt{top:20%;color:#fff7d8;font:700 22px serif;white-space:nowrap;text-shadow:0 1px 6px #13263f,0 3px 9px #13263f;opacity:0;transition:opacity .2s}
+#status{display:flex;position:absolute;left:50%;bottom:0;transform:translateX(-50%);align-items:center;gap:10px}
+#life{width:clamp(162px,18vw,320px)}
+.line{display:flex;align-items:center;justify-content:space-between;padding:0 3px 5px;line-height:1}
+.line b{font:700 19px serif;color:#fffbe5}.line small{font-weight:750;font-size:13px}
+#face{height:63px;width:63px;border:2px solid #ffe5ac;background:linear-gradient(150deg,#164466,#4acea9)}
+#bar{height:12px;border:1.5px solid #fffcdfcc}
+#bar i{background:linear-gradient(90deg,#13c9a3,#95f993)}
+#energy{height:4px;margin:4px 3px 0}
+#energy i{width:0;background:var(--gold)}
+#pad{width:136px;height:136px;position:absolute;left:19px;bottom:16px;border-radius:50%;border:2px solid #ffffff9a;background:#112b4d4d;box-shadow:0 0 0 6px #fffcf42b,inset 0 0 15px #17314c50;display:grid;place-items:center;pointer-events:auto}
+#stick{width:43%;height:43%;border-radius:50%;background:radial-gradient(#fffffaac,#d3ffff64);border:2px solid #fffefa;box-shadow:0 1px 7px #1e465968}
+#pad:before{content:"";position:absolute;inset:8px;border:4px solid #fffc;clip-path:polygon(45% 0,55% 0,55% 45%,100% 45%,100% 55%,55% 55%,55% 100%,45% 100%,45% 55%,0 55%,0 45%,45% 45%)}
+#hint{position:absolute;bottom:12px;color:white;font-size:13px;font-weight:600;transition:opacity .6s}
+#hint span,kbd{padding:4px 6px;border-radius:5px;border:1px solid #fff7;background:#0a203b90;font-size:12px;font-family:inherit}
+body.touch #hint,body.touch kbd,body:not(.touch) #pad,.mute,.off .sound{display:none}.off .mute{display:block}
+#buttons{position:absolute;bottom:11px;right:10px;width:calc(var(--u)*3.18);height:calc(var(--u)*2.85)}
+#buttons button{position:absolute;width:var(--u);height:var(--u);border:2px solid #fffae8e3;box-shadow:0 0 0 3px #31475d4f,inset 0 0 0 3px #31475d40,inset 0 0 15px #cfedff57,0 4px 12px #12384b6b;transition:transform .1s}
+#buttons svg{filter:drop-shadow(0 1px 4px #112d4b99)}
+#buttons button:active,#buttons button.down{transform:scale(.91);color:#ffeda1}
+#buttons #attack{bottom:8%;right:9%;width:calc(var(--u)*1.42);height:calc(var(--u)*1.42);background:linear-gradient(140deg,#498789ed,#143957eb);border:2px solid #ffefbf;color:#fff7cf}
+#buttons #attack:after{content:"";position:absolute;inset:4%;border:1px solid #ffeac383;border-radius:50%}
+#buttons #dash{top:0;right:0}#buttons #skill{left:0;bottom:0;background:linear-gradient(140deg,#0fbdb9ed,#156784ed)}
+#buttons #ult{left:20%;top:13%;color:#ffeec7;background:linear-gradient(140deg,#7e4a7eea,#283057ef)}
+#buttons #ult.ready{box-shadow:0 0 24px #ffca45,inset 0 0 20px #ffdd84;background:#f69758;border-color:#fffba4}
+#buttons button.waiting svg{opacity:.3}
+em{position:absolute;font-style:normal;font-weight:700;font-size:15px;text-shadow:0 1px 3px #000}
+kbd{position:absolute;min-width:23px;padding:1px 5px;bottom:-8px;right:0;border-radius:6px;font-size:13px;font-weight:700;color:#fffcf4;background:#192c44ee}
+#veil{display:grid;place-items:center;position:absolute;inset:0;background:linear-gradient(#0f233d5c,#101d32b0);backdrop-filter:blur(5px);padding:10px}
+section{width:min(420px,95vw);text-align:center;color:#faf8ef;background:linear-gradient(135deg,#143551f7,#18253ef8);border:1px solid #f3cf93;border-radius:26px 6px;padding:27px;box-shadow:inset 0 0 0 5px #213752,0 12px 56px #0f192c6b}
+section h2{font:700 28px serif;margin:10px 0;color:#ffedc7}.deco{color:#efc17d;font-size:13px}
+#report{font-size:14px;line-height:1.85;margin:16px 0 22px;word-break:keep-all}
+section button{display:inline-block;min-width:110px;padding:11px 14px;margin:4px;border-radius:32px;background:#274859;border:1px solid #e9ebd9;color:#fff;font-weight:700}
+#resume{background:#ffe1a2;color:#193250}
+@media(max-height:550px),(max-width:820px){
+:root{--u:53px}#hud{inset:max(9px,env(safe-area-inset-top)) max(13px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(13px,env(safe-area-inset-left))}
+nav{gap:8px}nav button{width:35px;height:35px}#quest{width:205px;gap:9px;padding:1px 0}#quest b{font-size:16px}#seal{width:44px;height:44px}#mission,#counter{font-size:11px;margin-top:2px}#pad{width:104px;height:104px;left:23px;bottom:19px}#face{width:44px;height:44px}#life{width:144px}#bar{height:8px}.line b{font-size:15px}.line small{font-size:11px}#prompt{font-size:17px}#status{gap:6px}#hint{display:none}#wave{top:15px;gap:15px}#wave i{width:10px;height:10px}#boss{top:29px;font-size:13px}#buttons{bottom:7px;right:5px}section{padding:13px}#report{font-size:13px;margin:9px 0}
+}
+@media(max-aspect-ratio: 4/5){
+#status{bottom:2px}#buttons{bottom:65px;right:1px}#pad{bottom:75px;left:10px}#wave{top:67px}#boss{top:90px;width:60vw}#prompt{top:22%}#quest{width:184px}nav{gap:5px}
+}
+@media(max-height:380px){:root{--u:46px}#pad{width:94px;height:94px}#status{bottom:-4px}}
+
+</style></head><body>
+<canvas id="stage"></canvas><canvas id="fx"></canvas>
+<div id="loader"><div style="font-size:25px;color:#ffe0a3">❖</div><h1>꽃비의 정원</h1><div id="load">하련의 부채를 펼치는 중…</div></div>
+<div id="hud">
+<div id="quest"><div id="seal"><svg viewBox="-24 -24 48 48"><defs><path id="leaf" d="M0 -4 Q-11 -11 -3 -18 L0 -16 L3 -18 Q11 -11 0 -4Z"/></defs><g fill="currentColor"><use href="#leaf"/><use href="#leaf" transform="rotate(72)"/><use href="#leaf" transform="rotate(144)"/><use href="#leaf" transform="rotate(216)"/><use href="#leaf" transform="rotate(288)"/><circle r="2.7"/></g></svg></div><div><b>꽃비의 정원</b><div id="mission">슬라임 처치　<span id="counter">0 / 10</span></div></div></div>
+<div id="wave"><i class="lit"></i><i></i><i></i></div>
+<nav><button id="audio" aria-label="소리 전환" title="소리 전환"><svg viewBox="0 0 24 24"><path d="M4 10H7L12 6V18L7 14H4Z" fill="currentColor"/><path class="sound" d="M15 9Q18 12 15 15M18 6Q24 12 18 18"/><path class="mute" d="M16 10L20 14M16 14L20 10"/></svg></button><button id="full" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24"><path d="M5 10V5H10M14 5H19V10M19 14V19H14M10 19H5V14"/></svg></button><button id="pause" aria-label="일시 정지" title="일시 정지 · Esc"><svg viewBox="0 0 24 24"><path d="M9 6V18M15 6V18" stroke-width="3.25"/></svg></button></nav>
+<div id="boss" hidden>황금 슬라임 왕<div><i></i></div></div>
+<div id="prompt"></div>
+<div id="status"><canvas width="180" height="180" id="face"></canvas><div id="life"><div class="line"><b>하련</b><small id="hp">300 / 300</small></div><div id="bar"><i></i></div><div id="energy"><i></i></div></div></div>
+<div id="pad" aria-label="이동 조이스틱"><div id="stick"></div></div>
+<div id="hint"><span>W A S D</span> 이동　 <span>드래그</span> 시점　 <span>클릭</span> 연격</div>
+<div id="buttons">
+<button id="attack" title="부채 연격 · 길게 눌러 연속 공격" aria-label="부채 연격"><svg viewBox="-28 -28 56 56"><g transform="rotate(-28)" fill="currentColor" stroke="none"><path d="M0 15L-24 -5Q0 -34 24 -5Z"/><path d="M0 12L-5 23L1 20L4 24Z"/><path d="M-23 -3L-5 13M22 -3L6 13" stroke="currentColor" stroke-width="2.5"/><path stroke="#287273" fill="none" stroke-width="1.6" d="M0 14L-14 -13M0 15L-6 -17M0 15L5 -17M0 15L15 -13M-19 -1Q0 -21 19 -1"/></g><circle r="2.2" cx="7" cy="13" fill="#e98d36"/></svg><kbd>J</kbd></button>
+<button id="skill" title="바람꽃 · 광역 공격" aria-label="바람꽃"><svg viewBox="-24 -24 48 48"><g fill="currentColor" stroke="none"><path id="curl" d="M-21 4Q-16 -22 11 -15Q-4 -14 -3 -5Q2 3 8 -8Q9 6 -3 2Q-12 -1 -10 -8Q-17 -5 -21 4"/><use href="#curl" transform="rotate(180)"/></g><circle r="19" stroke-dasharray="8 26"/></svg><em></em><kbd>E</kbd></button>
+<button id="dash" title="안개 걸음 · 무적 회피" aria-label="회피"><svg viewBox="-24 -24 48 48" stroke-width="3"><circle cx="8" cy="-14" r="3" fill="currentColor"/><path d="M-8 -3L-4 -9L5 -8L-3 4L5 9L1 17M-3 4L-9 11H-17M4 -8L8 -2L16 -4M-21 -6H-13M-19 1H-11" stroke-width="3.5"/></svg><em></em><kbd>⇧</kbd></button>
+<button id="ult" title="연화난무 · 궁극기" aria-label="연화난무"><svg viewBox="-24 -24 48 48"><g fill="currentColor" stroke="none"><path id="lily" d="M0 -21Q-9 -10 0 -3Q9 -10 0 -21"/><use href="#lily" transform="rotate(60)"/><use href="#lily" transform="rotate(120)"/><use href="#lily" transform="rotate(180)"/><use href="#lily" transform="rotate(240)"/><use href="#lily" transform="rotate(300)"/></g><circle r="15" fill="none" stroke-width="1"/></svg><em>0%</em><kbd>Q</kbd></button>
+</div></div>
+<div id="veil" hidden><section><div class="deco">✦　　❖　　✦</div><h2 id="heading">잠시 쉬어가기</h2><div id="report"></div><button id="resume">계속하기</button><button id="restart">처음부터</button></section></div>
+<script>@@HAEON@@</script><script>
+"use strict";
+const project=@@GAME@@;
+async function unpack(s){
+ const data=atob(s),a=new Uint8Array(data.length);for(let i=0;i<a.length;i++)a[i]=data.charCodeAt(i);
+ if(!window.DecompressionStream)throw Error('최신 Safari 또는 Chrome으로 열어주세요.');
+ return new Uint8Array(await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+async function assets(){
+ const [wasm,mesh]=await Promise.all([unpack("@@WASM@@"),unpack("@@FIELD@@")]);
+ return {wasm,load:async name=>name==="game.json"?new TextEncoder().encode(JSON.stringify(project)):mesh}
+}
+@@SCRIPTS@@
+main().catch(e=>{document.querySelector('#load').textContent=e.message;console.error(e.stack)});
+</script></body></html>

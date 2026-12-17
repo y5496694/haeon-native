@@ -250,6 +250,15 @@ void Scene::follow(const Model& model, const Entity& e, int tick, vector<M>& pos
         return;
     }
     int start = std::max(0, model.secondary.integer("start"));
+    // Continuous cross-fades preserve the velocity of cloth and hair. A seek,
+    // a missing predecessor or a hard cut still requires reinitialisation.
+    const auto& prev = e.anim.at("from");
+    if (prev.object() && e.anim.num("fade") > 0 && prev.str("name") == state.clip &&
+        prev.integer("frame") == state.clipStart && state.frame >= start &&
+        state.frame == e.clipStart && tick >= state.frame) {
+        state.clip = e.clip;
+        state.clipStart = e.clipStart;
+    }
     bool reset = state.frame < 0 || (state.frame < start && tick != state.frame) || tick < state.frame ||
                  tick - state.frame > 1200 || state.clip != e.clip || state.clipStart != e.clipStart;
     if (reset) {

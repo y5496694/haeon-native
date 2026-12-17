@@ -135,7 +135,7 @@ J execute(const J& op) {
         return w.frame;
     }
     if (name == "wind") return scene->wind(w, op);
-    if (name == "pose") return scene->skeleton(w, op.str("id"));
+    if (name == "pose") return scene->skeleton(w, op.str("id"), op.at("anchors"));
     if (name == "geometry") {
         scene->collect(w, op.num("aspect", 1.6f), false, op.integer("height", 720));
         return scene->virtualStats;

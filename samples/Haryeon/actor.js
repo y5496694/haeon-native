@@ -1,10 +1,10 @@
 // Haeon WebAssembly owns the scene, skeletal animation, cinematic cues, and camera.
 // Ink and interference pass for its deformed, world-space draw lists.
-async function actorLayer(){
- const mod=await Haeon({wasmBinary:raw(WASM)});
- const {game,run,init}=await prepare(mod,async name=>raw(FILES[name]));
- const surface=document.createElement('canvas');
- const gl=surface.getContext('webgl2',{antialias:true,alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:true});
+async function actorLayer(field){
+ const mod=await Haeon({wasmBinary:field ? field.wasm : raw(WASM)});
+ const {game,run,init}=await prepare(mod,field ? field.load : async name=>raw(FILES[name]));
+ const surface=field?.canvas || document.createElement('canvas');
+ const gl=surface.getContext('webgl2',{antialias:!field?.mobile,alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:!field});
  if(!gl)throw Error('WebGL 2가 필요합니다.');
  const program=gl.createProgram();
  function shader(type,code,target=program){
@@ -37,7 +37,7 @@ async function actorLayer(){
  gl.linkProgram(penumbra);
  if(!gl.getProgramParameter(penumbra,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(penumbra));
  const lightPose=gl.getUniformLocation(penumbra,'pose'),lightAt=gl.getUniformLocation(penumbra,'at');
- const resolution=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048 ? 2048 : 1024;
+ const resolution=field ? (field.mobile ? 512 : 1024) : gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048 ? 2048 : 1024;
  const depthMap=gl.createTexture(), lightBuffer=gl.createFramebuffer();
  gl.activeTexture(gl.TEXTURE1);
  gl.bindTexture(gl.TEXTURE_2D,depthMap);
@@ -74,7 +74,7 @@ async function actorLayer(){
     vec3 q=axes*(P-eye);
     float w=st.x==2.?0.0:(st.x>=5.?.00051:(st.x==4.?.00054:.00088));
     q+=outline*(axes*N)*w*min(1.75,.82+q.z*.24);
-    gl_Position=vec4(q.xy/fov,1.001*q.z-.022,q.z);
+    gl_Position=vec4(q.xy/fov,${field?'1.0004*q.z-.08':'1.001*q.z-.022'},q.z);
  }`);
  shader(gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
@@ -83,7 +83,7 @@ async function actorLayer(){
  uniform vec3 eye,base;
  uniform sampler2D paint;
  uniform int family;
- uniform float outline,clock;
+ uniform float outline,clock,radiance;
  uniform highp sampler2DShadow occlusion;
  ${keySpace}
  float shade(vec3 p,vec3 n,float d){
@@ -208,6 +208,9 @@ async function actorLayer(){
      c+=rim*glint*(uv.x>=7.?.236:.42)+.013*glint;
      c+=vec3(.081,.038,.084)*max(n.y,0.)*smoothstep(.78,1.,spec)*(1.-blockage);
    }
+   float edge=pow(1.-e,2.4);
+   c+=radiance*(edge*mix(vec3(.22,.69,.83),vec3(.97,.54,.24),smoothstep(-.27,.16,n.x))+
+      vec3(.063,.041,.091)*max(n.y,.0));
    pixel=vec4(c,1.);
  }`);
  gl.linkProgram(program);
@@ -244,10 +247,19 @@ async function actorLayer(){
     if(!frame)frame=run({op:"draw",aspect:16/9,height:1080});
     return frame
  }
- function paint(r,w,h,inspect){
+ function paint(r,w,h,inspect,scenery){
     if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+    if(scenery){
+        scenery(gl);
+        gl.useProgram(program);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.depthFunc(gl.LEQUAL);
+    }
     let {eye,forward,up,right,fov}=r;
     if(inspect){
       const {a,b,d,y}=inspect,c=Math.cos(a),s=Math.sin(a),v=Math.sin(b),u=Math.cos(b);
@@ -255,6 +267,7 @@ async function actorLayer(){
       fov=39;
     }
     const ty=Math.tan(fov*Math.PI/360);
+    gl.uniform1f(loc('radiance'),r.radiance||0);
     gl.uniform2f(loc('fov'),ty*w/h,ty);gl.uniform1f(loc('clock'),r.frame/60);
     gl.uniformMatrix3fv(loc('axes'),false,[0,1,2].flatMap(k=>[right[k],up[k],forward[k]]));
     gl.uniform3fv(loc('eye'),eye);

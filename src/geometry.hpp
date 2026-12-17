@@ -148,6 +148,6 @@ struct Scene {
     Model loadModel(const fs::path& file, const string& id);
     void collect(const World& world, float aspect, bool full = false, int height = 720);
     J audit(const World& w) const;
-    J skeleton(World&, const string&) const;
+    J skeleton(World&, const string&, const J& anchors = {}) const;
 };
 } // namespace hn

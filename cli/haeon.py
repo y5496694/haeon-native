@@ -525,6 +525,14 @@ def dispatch(a):
         import mocap
 
         return mocap.command(a)
+    if cmd == "moonroad":
+        import moonroad
+
+        return moonroad.command(a)
+    if cmd == "bloom":
+        import bloom
+
+        return bloom.command(a)
     if cmd == "summon":
         import summon
 
@@ -1253,6 +1261,8 @@ def dispatch(a):
 
 HELP = {
     "mocap": "Search, import, sample and export captured body motion for Blender and Haeon.",
+    "moonroad": "Build Haryeon’s pixel platformer or replay its 60 Hz controller.",
+    "bloom": "Build Haryeon’s mobile combat game or replay combat inputs.",
     "summon": "Play back and export the Haryeon skeletal animation, summon and award.",
     "flight": "Build, simulate or photograph the Mansung campus flight sample.",
     "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
@@ -1317,6 +1327,17 @@ def parser():
             import mocap
 
             mocap.arguments(add)
+            continue
+        if name == "moonroad":
+            add("action", choices=["build", "simulate"])
+            add("--out")
+            add("--stage", type=int, default=1, choices=[1, 2, 3])
+            add("--ops", default="[]", help="Simulation input list or @file.json")
+            continue
+        if name == "bloom":
+            add("action", choices=["build","simulate"])
+            add("--out")
+            add("--ops", default="[]", help="Simulation input list or @file.json")
             continue
         if name == "summon":
             add("action", choices=["build", "capture", "render"])

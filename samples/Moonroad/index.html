@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#24153b">
+<title>하련 · 달빛고개</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#201535;color:#fff4dc;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-weight:800;overscroll-behavior:none}
+:root{--edge:clamp(11px,2.5vmin,28px);--p:clamp(2px,.34vmin,4px);--s:clamp(35px,6.5vmin,56px);--u:clamp(1px,.25vmin,2.8px);--pad:clamp(56px,14vmin,82px);--gold:#ffcf80;--bg:#271a40;--dark:#18112c}
+body{position:fixed;inset:0}
+canvas{image-rendering:pixelated}#field{display:block;width:100%;height:100%}
+button{font:inherit;color:inherit;cursor:pointer;appearance:none;padding:0;border:none;background:none}
+button:focus-visible{outline:3px solid #fff}
+[hidden]{display:none!important}
+#status,#toolbar,#meter{position:absolute;top:max(env(safe-area-inset-top),var(--edge))}
+#status{left:max(var(--edge),env(safe-area-inset-left));width:calc(121 * var(--u));pointer-events:none}
+#toolbar{right:max(var(--edge),env(safe-area-inset-right));display:flex;gap:calc(var(--edge)*.74)}
+#toolbar button,.pad button,.panel,.frame{background:var(--bg);border:var(--p) solid #ffc172;box-shadow:0 0 0 var(--p) var(--dark),inset 0 var(--p) #755275,inset 0 calc(-2 * var(--p)) #3d204b,0 calc(2 * var(--p)) 0 var(--p) #251637b3}
+#toolbar button,.pad button{display:grid;place-items:center;width:var(--s);height:var(--s)}
+button canvas{width:70%;pointer-events:none}button:active,.pad button.held,#toolbar button:hover{background:#895274;transform:translateY(2px)}
+#meter{width:min(29vw,360px);text-align:center;left:50%;transform:translateX(-50%);text-shadow:0 2px #2f143b,2px 0 #2f143b,-2px 0 #2f143b,0 -2px #2f143b}
+#zone{font-size:clamp(14px,2.55vmin,25px);letter-spacing:.08em}
+#zone b{color:var(--gold);font-size:.84em;font-family:monospace;vertical-align:2px}
+#track{width:84%;position:relative;height:calc(2 * var(--p));background:#66485b;box-shadow:0 0 0 var(--p) #251630;margin:calc(var(--p)*3) auto 0}
+#bar{height:100%;background:#ffd473;width:0}#bar:after{content:"";display:block;background:#fff9c8;width:calc(3 * var(--p));height:calc(3 * var(--p));transform:translate(50%,-17%) rotate(45deg);float:right}
+#meter.danger #bar{background:#ff506a}#meter.danger #zone{color:#ffdf93}
+#hint,#toast,#load{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;text-align:center;text-shadow:0 2px #171127;pointer-events:none}
+#hint{display:flex;gap:2.5vw;bottom:6.2%;align-items:center;font-size:clamp(12px,2.2vmin,22px);transition:opacity .32s}
+#hint span{display:flex;gap:.48em;align-items:center}
+kbd{font:900 1em monospace;color:#311a3e;background:#ffe8b4;box-shadow:0 .19em #ae6970,0 0 0 .13em #221531;text-shadow:none;display:inline-grid;place-items:center;min-width:1.68em;padding:.18em .35em;height:1.68em}
+#toast{bottom:6.2%;font-size:clamp(13px,2.4vmin,24px);color:#ffe683;transition:opacity .25s}
+#load{top:42%;white-space:normal}
+.pad,.mobile #hint{display:none}.mobile .pad{display:flex}
+.pad{position:absolute;bottom:max(5.5vmin,env(safe-area-inset-bottom));gap:calc(var(--pad)*.2);align-items:end;opacity:.88}
+.pad button{height:var(--pad);width:var(--pad);background:#2d194cde}
+#arrows{left:max(4vmin,env(safe-area-inset-left))}#actions{right:max(4vmin,env(safe-area-inset-right))}
+#jump{width:calc(1.16 * var(--pad));height:calc(1.16 * var(--pad));background-color:#1e5865}
+#attack{background-color:#a13759}#dash{width:calc(.76 * var(--pad));height:calc(.76 * var(--pad))}
+.cool{filter:grayscale(1);opacity:.59}
+#veil{position:absolute;inset:0;display:grid;place-items:center;background:#160e36a3}
+.panel{width:min(88vw,448px);text-align:center;padding:clamp(12px,4vmin,32px);font-size:clamp(13px,2.25vmin,19px)}
+h1{font-size:1.38em;color:var(--gold);margin:0;letter-spacing:.09em}
+h2{font-size:1.05em;margin:.74em auto;color:#ffb7ba}
+#report,#guide{line-height:1.8;font-size:.86em}
+#guide{margin:.64em auto 1.45em;color:#d1bddd}
+.panel button{width:100%;font-size:.92em;padding:.55em .25em;display:block;margin-top:.36em;color:#ffe1b2;background:#422c5a}
+.panel button:first-of-type{background:#fec57e;color:#351732}
+.panel button:hover{background:#fff0b6;color:#441945}
+@media(max-aspect-ratio:1/1){
+ :root{--u:clamp(.93px,.306vmin,2.3px);--s:clamp(35px,8vmin,55px);--pad:clamp(48px,14.7vmin,96px)}
+ #meter{top:14%;width:56vw}#zone{font-size:clamp(16px,4.8vmin,27px)}
+ #toast{bottom:24%}#hint{flex-wrap:wrap;width:88%;justify-content:center;gap:3vmin;font-size:3.8vmin}
+ #dash{position:absolute;bottom:calc(var(--pad)*1.44);right:0}
+ .pad{gap:calc(.24 * var(--pad));bottom:max(13vmin,env(safe-area-inset-bottom))}
+}
+@media(max-height:455px) and (orientation:landscape){
+ :root{--pad:clamp(42px,13.6vmin,62px)}.pad{bottom:4vmin}#toast{bottom:8%}
+ .panel{padding:10px 22px;font-size:13px}h2{margin:.3em auto}#guide{margin:.32em auto .7em}
+}
+</style></head>
+<body>
+<canvas id="field" aria-label="하련 달빛고개 횡스크롤 게임"></canvas>
+<canvas id="status" width="121" height="45" aria-label="생명, 대시 충전, 빛 조각과 꽃 수집"></canvas>
+<div id="meter"><div id="zone"></div><div id="track"><div id="bar"></div></div></div>
+<div id="toolbar"><button id="sound" aria-label="소리 전환"><canvas width="16" height="16"></canvas></button><button id="pause" aria-label="잠시 멈춤"><canvas width="16" height="16"></canvas></button></div>
+<div id="hint"><span><kbd>←</kbd><kbd>→</kbd>이동</span><span><kbd>Space</kbd>2단 점프</span><span><kbd>X</kbd>부채</span><span><kbd>C</kbd>대시</span></div>
+<div id="toast" role="status"></div>
+<div class="pad" id="arrows"><button id="left" aria-label="왼쪽 이동"><canvas width="16" height="16"></canvas></button><button id="right" aria-label="오른쪽 이동"><canvas width="16" height="16"></canvas></button></div>
+<div class="pad" id="actions"><button id="dash" aria-label="대시"><canvas width="16" height="16"></canvas></button><button id="attack" aria-label="부채 공격"><canvas width="16" height="16"></canvas></button><button id="jump" aria-label="점프"><canvas width="16" height="16"></canvas></button></div>
+<div id="veil" hidden><section class="panel" role="dialog" aria-modal="true" aria-labelledby="title">
+<h1 id="title">하련 · 달빛고개</h1><h2 id="sub"></h2>
+<div id="report"></div><div id="guide"></div>
+<button id="resume">계속하기</button><button id="retry">저장 지점에서 재시작</button><button id="reset">새로 시작</button>
+</section></div>
+<div id="load">달빛고개를 여는 중…</div>
+<script>@@RUNTIME@@</script>
+<script>
+"use strict";
+@@GAME@@
+(async()=>{
+ const mod=await Haeon({wasmBinary:Uint8Array.from(atob("@@WASM@@"),c=>c.charCodeAt(0))});
+ const {run}=await prepare(mod,async()=>new TextEncoder().encode(JSON.stringify(projectMoon())));
+ play(run);
+})().catch(e=>{console.error(e.stack);document.getElementById("load").textContent=e.message});
+</script></body></html>

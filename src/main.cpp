@@ -111,7 +111,7 @@ struct App {
                 string name = op.str("op");
                 if (name == "wind") results.push_back(scene->wind(*world, op));
                 else if (name == "pose")
-                    results.push_back(scene->skeleton(*world, op.str("id")));
+                    results.push_back(scene->skeleton(*world, op.str("id"), op.at("anchors")));
                 else if (name == "geometry") {
                     world->pump(true);
                     scene->blockGeometry = op.yes("wait", true);

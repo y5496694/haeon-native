@@ -345,6 +345,12 @@ void World::action(const J& a, int depth) {
     } else if (op == "enable" || op == "disable") {
         entity(id).visible = op == "enable";
         stream();
+    } else if (op == "launch2d") {
+        require(data.at("plane").str("mode") == "platform" && a.at("speed").number() &&
+                    std::abs(a.num("speed")) <= 40,
+                "launch2d needs a platform map and a vertical speed within +/-40");
+        player.velocity.y = a.num("speed");
+        player.grounded = false;
     } else if (op == "warp") {
         player.feet = vec(a.at("at"));
         player.velocity = {};

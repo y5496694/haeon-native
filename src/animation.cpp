@@ -167,12 +167,24 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick,
     return poses;
 }
 #include "secondary.inl"
-J Scene::skeleton(World& w, const string& id) const {
+J Scene::skeleton(World& w, const string& id, const J& anchors) const {
     const auto& e = w.entity(id);
     auto& model = models.at(e.spec->str("asset"));
     vector<NodePose> resolved;
     auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);
     follow(model, e, w.frame, pose);
+    if (anchors.object()) {
+        // Query only named sockets, including any offset along the weapon.
+        J out = J::obj();
+        for (auto& [tag, socket] : anchors.fields()) {
+            auto name = socket.str("joint");
+            size_t j = 0;
+            while (j < model.nodes.size() && model.nodes[j].name != name) ++j;
+            require(!name.empty() && j < pose.size(), "Unknown anchor joint");
+            out[tag] = (e.transform() * (pose[j] * vec(socket.at("offset")))).json();
+        }
+        return out;
+    }
     J shapes = J::list();
     for (int i = 0; i < int(resolved.size()); i++)
         for (int j = 0; j < int(resolved[i].morph.size()); j++)

@@ -4,7 +4,9 @@
 
 A 2D and 3D engine with a JSON command line for authoring, replay, rendering and multiplayer testing. Windows, browser and native mobile players share the C++ simulation and scene code.
 
-[모션캡처 기본 라이브러리](docs/mocap.md) · [하련 3D 소환 컷신](docs/haryeon.md) · [만승초 교내 드론 비행과 Blender 제작](docs/flight.md) · [나래 호라이즌 플레이](https://aiedue.ddns.net/narae-horizon/) · [레이싱 제작](docs/marea.md) · [나래 계정과 서버 배포](docs/narae.md) · [에이두 앱스토어 등록](docs/appstore.md)
+[하련 2D 달빛고개 플레이](https://aiedue.ddns.net/haryeon-moon/) · [도트 플랫포머 제작과 CLI](docs/moonroad.md)
+
+[하련 전투 플레이](https://aiedue.ddns.net/haryeon-bloom/) · [꽃비의 정원 제작과 CLI](docs/bloom.md) · [모션캡처 기본 라이브러리](docs/mocap.md) · [하련 3D 소환 컷신](docs/haryeon.md) · [만승초 교내 드론 비행과 Blender 제작](docs/flight.md) · [나래 호라이즌 플레이](https://aiedue.ddns.net/narae-horizon/) · [레이싱 제작](docs/marea.md) · [나래 계정과 서버 배포](docs/narae.md) · [에이두 앱스토어 등록](docs/appstore.md)
 
 ![나래 호라이즌 고스트 배틀](docs/horizon.png)
 
