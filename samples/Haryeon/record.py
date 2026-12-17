@@ -22,12 +22,13 @@ def record(html, score, destination, fps=60, width=1920, forces=None):
         restarts = 0
         browser = None
 
-        def start():
+        def start(software=False):
             nonlocal browser
             browser = pw.chromium.launch(
                 channel="chrome",
                 headless=True,
-                args=["--enable-unsafe-swiftshader", "--disable-background-networking"],
+                args=["--enable-unsafe-swiftshader", "--disable-background-networking"]
+                + (["--use-angle=swiftshader"] if software else []),
             )
             page = browser.new_page(
                 viewport={"width": width, "height": width * 9 // 16}
@@ -117,6 +118,7 @@ def record(html, score, destination, fps=60, width=1920, forces=None):
             stdin=subprocess.PIPE,
         )
         try:
+            using_software = False
             for i in range(total):
                 while True:
                     try:
@@ -138,8 +140,15 @@ def record(html, score, destination, fps=60, width=1920, forces=None):
                             raise
                         restarts += 1
                         browser.close()
-                        page = start()
+                        # A driver can fail on the exact same draw after restart.
+                        # Retry that tick on ANGLE's CPU backend at full resolution.
+                        using_software = True
+                        page = start(software=True)
                 enc.stdin.write(data)
+                if using_software and i + 1 < total:
+                    browser.close()
+                    page = start()
+                    using_software = False
 
         finally:
             try:

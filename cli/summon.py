@@ -112,36 +112,61 @@ def command(a):
             0 <= a.time <= 17.5 and math.isfinite(a.angle), "Invalid frame or angle"
         )
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(
-                channel="chrome",
-                args=["--enable-unsafe-swiftshader", "--disable-background-networking"],
-            )
-            try:
-                tab = browser.new_page()
-                tab.goto(page.as_uri())
-                tab.wait_for_function("!!window.haeonSummon?.offline", timeout=45000)
-                data = tab.evaluate(
-                    """([t,width,camera,forces,settle])=>{
-                    const h=haeonSummon;
-                    h.offline();
-                    h.canvas.width=width;h.canvas.height=width*9/16;
-                    h.wind(forces);
-                    h.scene(t);
-                    const stats=h.wind(settle);
-                    let info=h.render(t,camera?'inspect':'film',camera);
-                    const jpg=h.canvas.toDataURL('image/jpeg',.973).split(',')[1];
-                    if(h.error()||!jpg)throw Error("WebGL draw error");
-                    return [{...info,physics:stats},jpg];
-                }""",
-                    [
-                        a.time,
-                        a.width,
-                        camera,
-                        forces,
-                        settle,
-                    ],
+            for software in (False, True):
+                browser = pw.chromium.launch(
+                    channel="chrome",
+                    args=[
+                        "--enable-unsafe-swiftshader",
+                        "--disable-background-networking",
+                    ]
+                    + (["--use-angle=swiftshader"] if software else []),
                 )
-                dest.write_bytes(base64.b64decode(data[1]))
-                return dict(file=str(dest), bytes=dest.stat().st_size, **data[0])
-            finally:
-                browser.close()
+                try:
+                    tab = browser.new_page()
+                    tab.goto(page.as_uri())
+                    tab.wait_for_function(
+                        "!!window.haeonSummon?.offline", timeout=45000
+                    )
+                    data = tab.evaluate(
+                        """([t,width,camera,forces,settle])=>{
+                        const h=haeonSummon;
+                        h.offline();
+                        h.canvas.width=width;h.canvas.height=width*9/16;
+                        h.wind(forces);
+                        h.scene(t);
+                        const stats=h.wind(settle);
+                        let info=h.render(t,camera?'inspect':'film',camera);
+                        const jpg=h.canvas.toDataURL('image/jpeg',.973).split(',')[1];
+                        const error=h.error();
+                        if(error===0x9242)return null;
+                        if(error||!jpg||info.tick!==Math.round(t*60))throw Error("WebGL draw error");
+                        if(camera||(t>=5&&t<12.25)){
+                            const ctx=h.canvas.getContext("2d");
+                            const visible=[.25,.5,.75].some(x=>{
+                                const pixel=ctx.getImageData(Math.floor(x*width),h.canvas.height>>1,1,1).data;
+                                return pixel[0]+pixel[1]+pixel[2]>0;
+                            });
+                            if(!visible)return null;
+                        }
+                        return [{...info,physics:stats},jpg];
+                    }""",
+                        [
+                            a.time,
+                            a.width,
+                            camera,
+                            forces,
+                            settle,
+                        ],
+                    )
+                    if data is None:
+                        require(not software, "No valid frame after WebGL recovery")
+                        continue
+                    dest.write_bytes(base64.b64decode(data[1]))
+                    return dict(
+                        file=str(dest),
+                        bytes=dest.stat().st_size,
+                        softwareRetry=software,
+                        **data[0],
+                    )
+                finally:
+                    browser.close()
