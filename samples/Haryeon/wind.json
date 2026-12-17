@@ -1,0 +1,9 @@
+[
+  {"op":"step","frames":686},
+  {"op":"pose","id":"Haryeon"},
+  {"op":"wind","id":"Haryeon","wind":[-1,0,0],"gust":[-26,18,-13],"advance":12},
+  {"op":"pose","id":"Haryeon"},
+  {"op":"wind","id":"Haryeon","wind":[1,0,0],"advance":90},
+  {"op":"wind","id":"Haryeon","enabled":false},
+  {"op":"pose","id":"Haryeon"}
+]

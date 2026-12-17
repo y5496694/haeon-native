@@ -166,11 +166,13 @@ vector<M> Model::pose(const string& name, float time, const J& anim, int tick,
     if (resolved) *resolved = std::move(base);
     return poses;
 }
+#include "secondary.inl"
 J Scene::skeleton(World& w, const string& id) const {
     const auto& e = w.entity(id);
     auto& model = models.at(e.spec->str("asset"));
     vector<NodePose> resolved;
     auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);
+    follow(model, e, w.frame, pose);
     J shapes = J::list();
     for (int i = 0; i < int(resolved.size()); i++)
         for (int j = 0; j < int(resolved[i].morph.size()); j++)

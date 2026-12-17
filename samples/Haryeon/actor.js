@@ -57,14 +57,35 @@ async function actorLayer(){
      vec3 skinShadow=mix(vec3(.835,.66,.72),vec3(1.),smoothstep(-.64,-.13,d));
      vec3 c=a*mix(skinShadow,vec3(1.),smoothstep(.25,.69,e));
      vec2 q=vec2(abs(uv.x-.5),uv.y);
-     vec2 cheek=(q-vec2(.334,.402))*vec2(6.7,16.);
+     // Tint the iris by depth below the upper lid, leaving the catchlights clear.
+     vec2 iris=(q-vec2(.236,.445))*vec2(13.1,14.8);
+     float radial=length(iris);
+     float light=smoothstep(.82,.98,min(a.g,a.b));
+     vec3 jade=mix(vec3(.10,.056,.22),vec3(.054,.396,.561),smoothstep(-.77,.35,iris.y));
+     jade=mix(jade,vec3(.42,1.,.86),smoothstep(.22,.79,iris.y));
+     jade*=.68+.72*a.g;
+     jade*=1.-.58*(1.-smoothstep(.23,.33,length(iris*vec2(1.08,.76))))-.34*smoothstep(.83,1.01,radial);
+     c=mix(c,jade,.67*(1.-smoothstep(.90,1.03,radial))*(1.-light));
+     vec2 spark=(iris-vec2(.45,-.23))*vec2(1.,1.18);
+     float glare=(1.-smoothstep(.081,.146,length(spark)))+.33*(1.-smoothstep(.11,.33,length(spark)));
+     vec2 dew=(iris-vec2(-.38,.47))*vec2(1.,1.65);
+     c+=vec3(.77,.82,.79)*glare+vec3(.32,.31,.19)*(1.-smoothstep(.088,.194,length(dew)));
+     c=mix(c,vec3(.117,.049,.132),.42*(1.-smoothstep(.32,.74,a.g))*smoothstep(.08,.15,q.x));
+     vec2 cheek=(q-vec2(.306,.569))*vec2(6.8,15.);
      float flush=exp(-dot(cheek,cheek));
-     c=mix(c,vec3(1.,.48,.445),flush*.238);
-     float blush=sin(288.*(q.x-q.y*.46));
-     c-=vec3(0.,.064,.057)*flush*pow(max(0.,blush),6.);
+     c=mix(c,vec3(1.,.494,.407),flush*.24);
+     float blush=sin(290.*(q.x+q.y*.58));
+     c-=vec3(.006,.068,.066)*flush*pow(max(0.,blush),5.);
+     vec2 bridge=(q-vec2(.009,.597))*vec2(35.,57.);
+     c+=vec3(.096,.133,.176)*exp(-dot(bridge,bridge));
+     vec2 nostril=(uv-vec2(.488,.637))*vec2(63.,36.);
+     c-=vec3(.019,.122,.096)*exp(-dot(nostril,nostril));
+     c+=vec3(.018,.011,.007)*smoothstep(.3,.81,e);
+     c*=vec3(.994,.987,.969);
+     c-=vec3(.024,.075,.081)*smoothstep(.20,.38,q.x)*smoothstep(.42,.62,1.-q.y);
      float lip=length((q-vec2(0.,.77))*vec2(9.,20.));
-     c=mix(c,vec3(.993,.664,.62),.14*exp(-lip*lip));
-     c+=.038*vec3(.62,1.,.97)*smoothstep(.49,.69,uv.y)*smoothstep(.16,.26,q.x)*smoothstep(.36,.54,a.b);
+     c=mix(c,vec3(.993,.664,.62),.115*exp(-lip*lip));
+     c+=.027*vec3(.62,1.,.97)*smoothstep(.49,.69,uv.y)*smoothstep(.16,.26,q.x)*smoothstep(.36,.54,a.b);
      c+=vec3(.088,.099,.15)*pow(1.-e,4.);
      pixel=vec4(c,1.);return;
    }
@@ -73,27 +94,38 @@ async function actorLayer(){
    float rim=pow(1.-e,3.5)*(uv.x==4.?.31:1.);
    vec3 glint=mix(vec3(.08,.6,.97),vec3(1.,.68,.31),smoothstep(-.1,.4,-n.x));
    if(family==1){
-     c*=.997+.02*sin(22.*uv.y);
+     c*=.959+.029*sin(22.*uv.y);
      float metallic=smoothstep(.12,.36,a.r-a.b)*smoothstep(.51,.9,a.r);
      c+=metallic*vec3(.47,.29,.12)*smoothstep(.51,.93,spec);
    }else if(uv.x==4.){
      c=mix(a*vec3(.941,.632,.674),a,.47*smoothstep(-.57,.62,d)+.53*smoothstep(-.17,.015,d));
-     c+=vec3(.025,.013,.005)*smoothstep(.46,.71,d);
-     c=mix(c,vec3(.85,.36,.318),.159*pow(1.-e,1.4));
+     c+=vec3(.033,.021,.014)*smoothstep(.46,.71,d);
+     c=mix(c,vec3(.85,.36,.318), .191*pow(1.-e,1.4));
    } else if(uv.x>=7.){
      float strand=fract(uv.x)/.90;
      float t=uv.y;
-     float ombre=smoothstep(.18,.89,t)*step(8.,uv.x);
-     float line=(sin(strand*72.)+sin(strand*118.+t*3.)*.56+sin(strand*26.))*smoothstep(.001,.028,1.-fwidth(strand)*19.);
-     float volume=pow(max(0.,1.-abs(2.*strand-1.)),.69);
-     vec3 fibre=mix(a,vec3(.049,.61,.69)+.11*l,ombre*(uv.x>9.?.99:.87));
-     c=fibre*(.59+.38*l+.17*volume+.048*line)+vec3(.012,.008,.052);
-     float h=dot(n,normalize(vec3(-.12,.98,.10)))+.027*line;
-     float satin=smoothstep(.24,.44,h)*(1.-smoothstep(.46,.58,h));
-     c+=vec3(.108,.096,.159)*(satin+.67*smoothstep(.59,.92,spec))*(.39+.61*e);
-     c+=vec3(.018,.103,.124)*ombre*(1.+l);
-     c+=vec3(.037,.03,.072)*volume*max(d,0.)+.105*pow(max(0.,spec),24.);
-     c+=.054*vec3(.9,.7,1.)*smoothstep(.879,.929,cos(59.*strand))*satin;
+     float wave=strand+.021*sin(7.*t+3.*strand);
+     float f=1.-smoothstep(.012,.066,fwidth(wave));
+     float brush=sin(wave*67.+t*3.)*.46+sin(wave*112.)*.31+sin(wave*22.)*.34;
+     float fine=sin(wave*187.+t*6.)*(1.-smoothstep(.003,.022,fwidth(wave)));
+     float volume=pow(max(.0001,sin(strand*3.141593)),.7);
+     float lower=step(9.,uv.x);
+     float ombre=smoothstep(.418-.236*lower,.944-.195*lower,t+.066*brush*f)*step(8.,uv.x);
+     ombre*=.65+.35*lower+.22*smoothstep(.84,1.,t)*(1.-lower);
+     float facing=.45+.55*e;
+     vec3 night=a*vec3(.90,.90,.96)+vec3(.007,.004,.023);
+     vec3 teal=mix(vec3(.012,.234,.333),vec3(.20,.85,.865),smoothstep(.45,.892,t)+.11*lower);
+     vec3 fibre=mix(night,teal,ombre);
+     c=fibre*(.53+.42*l+.21*volume+.169*brush*f+.074*fine);
+     c+=vec3(.023,.047,.095)*smoothstep(.5,.94,t)*step(8.,uv.x);
+     float h=dot(n,normalize(vec3(-.12,.98,.10)))+.058*brush*f+.022*fine;
+     float satin=exp(-pow(abs(h-.48)*5.7,2.))+.52*exp(-pow(abs(h-.73)*14.,2.));
+     vec3 gloss=mix(vec3(.225,.175,.27),vec3(.275,.314,.31),ombre);
+     float pencil=smoothstep(.926,.991,cos(47.*wave))*f;
+     c+=gloss*(satin*(.63+.32*brush*f+.22*fine)+.43*smoothstep(.84,.965,spec))*facing;
+     c+=gloss*(.43+.97*pencil)*pow(max(0.,spec),19.);
+     c+=gloss*(.49*pencil+.15*brush*f)*smoothstep(.36,.76,d);
+     c+=vec3(.125,.104,.088)*smoothstep(.84,.96,t)*ombre;
    } else if(uv.x==5.){
      float h=dot(n,normalize(vec3(.09,.97,.055)));
      c+=vec3(.092,.095,.178)*(smoothstep(.1,.39,h)-smoothstep(.42,.57,h))*(.37+.63*e);
@@ -107,7 +139,7 @@ async function actorLayer(){
    } else if(uv.x==3.){c=a*.98+vec3(.09,.16,.18)+.45*rim;}
    else if(uv.x==6.){c=mix(c,c*vec3(.56,1.03,1.15)+vec3(.04,.14,.23),uv.y*uv.y);}
    if(uv.x==2.)c=a;
-   else c+=rim*glint*(uv.x>=7.?.44:.57)+.023*glint;
+   else c+=rim*glint*(uv.x>=7.?.29:.53)+.023*glint;
    pixel=vec4(c,1.);
  }`);
  gl.linkProgram(program);
@@ -128,10 +160,17 @@ async function actorLayer(){
  }
  gl.uniform1i(loc("paint"),0);
  let cache={},tick=0,frame=null;
+ const forces={enabled:true,wind:[1,0,0]};
+ function wind(opts={}){
+   const stats=run({...opts,op:"wind",id:"Haryeon"});
+   forces.enabled=stats.enabled;forces.wind=stats.wind;
+   frame=null;
+   return stats;
+ }
  function scene(t,preview=false){
     let target=Math.round(t*60);
     if(preview)target=684;
-    if(target<tick){run({op:"reset"});tick=0;frame=null;}
+    if(target<tick){run({op:"reset"});tick=0;wind(forces);}
     if(target!==tick){run({op:"step",frames:target-tick});tick=target;frame=null;}
     if(!frame)frame=run({op:"draw",aspect:16/9,height:1080});
     return frame
@@ -162,10 +201,10 @@ async function actorLayer(){
            [3,3,2].forEach((sz,k)=>{gl.vertexAttribPointer(k,sz,gl.FLOAT,false,32,k*12);gl.enableVertexAttribArray(k)});
         }
         gl.bindVertexArray(b.vao);
-        if(b.tick!==r.frame){
+        if(b.source!==r){
            gl.bindBuffer(gl.ARRAY_BUFFER,b.vb);
            gl.bufferData(gl.ARRAY_BUFFER,bytes.subarray(p,p+32*n),gl.DYNAMIC_DRAW);
-           b.tick=r.frame;
+           b.source=r;
         }
         return m;
     }
@@ -185,5 +224,5 @@ async function actorLayer(){
     }
     return surface;
  }
- return {scene,paint,run,gl,game}
+ return {scene,paint,run,gl,game,wind}
 }

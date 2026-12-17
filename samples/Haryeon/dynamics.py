@@ -1,156 +1,133 @@
-"""World-space secondary motion for the Haryeon rig. Distances in metres, time in seconds."""
+"""Describe the runtime constraints and skin groups embedded in Haryeon's GLB.
 
-from math import cos, sin, exp
-from mathutils import Vector as V, Quaternion
+The Haeon C++ core integrates these chains after the primary animation has been sampled.
+No cloth or strand transform is stored in the exported clip.
+"""
 
+import json
+import struct
 
-def cap(d, r):
-    a = d.length
-    return d * (r / a) if a > r else d
+from mathutils import Vector as V
 
-
-def closest(p, a, b):
-    axis = b - a
-    return (
-        a
-        + max(0.0, min(1.0, (p - a).dot(axis) / max(0.0000001, axis.length_squared)))
-        * axis
-    )
-
-
-# Frequency, air resistance, wind response, radius of contact, pose retention.
+# Spring frequency, drag, wind gain, contact radius, maximum bend.
 TUNING = {
-    "tail": (12.0, 6.2, 1.35, 0.059, 0.53),
-    "ribbon": (14.0, 7.0, 1.9, 0.019, 0.50),
-    "fringe": (26.0, 12.0, 0.76, 0.006, 0.24),
-    "drop": (20.0, 8.0, 0.43, 0.006, 0.49),
-    "coat": (16.0, 6.9, 1.37, 0.023, 0.45),
-    "skirt": (23.0, 10.0, 0.91, 0.013, 0.34),
-    "sleeve": (17.0, 7.0, 1.33, 0.021, 0.5),
+    "tail": (11.65, 6.8, 1.29, 0.042, 0.62),
+    "ribbon": (13.4, 7.2, 1.83, 0.014, 0.58),
+    "fringe": (25.0, 11.6, 0.88, 0.002, 0.23),
+    "bang": (34.0, 13.0, 0.71, 0.002, 0.124),
+    "drop": (19.0, 8.0, 0.49, 0.005, 0.45),
+    "coat": (14.2, 7.6, 1.61, 0.018, 0.5),
+    "skirt": (21.0, 10.0, 1.07, 0.014, 0.39),
+    "sleeve": (16.4, 8.2, 1.31, 0.013, 0.49),
+}
+CONTACTS = {
+    "tail": [0, 1],
+    "drop": [0],
+    "fringe": [0],
+    "bang": [],
+    "ribbon": [0, 1, 2, 3],
+    "coat": [2, 3],
+    "skirt": [2, 3],
+    "sleeve": [1, 2, 3],
 }
 
 
 class Strip:
-    """A root pin, simulated particles and a skinning palette in their parent's coordinates."""
-
     def __init__(self, joint, prefix, base, points, kind, seed):
-        self.base = base
         self.path = list(map(V, points))
-        self.names = [joint(prefix + str(i), base, p) for i, p in enumerate(self.path)]
         self.kind = kind
-        self.seed = seed
-        self.ds = [(p - q).length for p, q in zip(self.path, self.path[1:])]
-        self.n = len(self.ds)
-        assert min(self.ds) > 0.0005
-        self.tip = sum(self.ds)
-        self.start = None
-        self.lag = self.stretch = 0.0
+        self.names = [joint(prefix + str(i), base, p) for i, p in enumerate(self.path)]
+        self.n = len(self.path) - 1
+        assert min((p - q).length for p, q in zip(self.path, self.path[1:])) > 0.0001
 
     def __call__(self, t, u=0):
         k = min(self.n - 0.000001, max(0, t * self.n))
         i = int(k)
         return {self.names[i]: 1 - (k - i), self.names[i + 1]: k - i}
 
-    def step(self, t, dt, rest, obstacles):
-        k, damp, gust, radius, maxLag = TUNING[self.kind]
-        prev = [p.copy() for p in self.x]
-        x = self.x
-        x[0] = rest[0].copy()
-        lengths = self.ds
-        for j in range(1, self.n + 1):
-            w = j / self.n
-            phase = self.seed * 0.9 + 3.1 * t - 4.8 * w
-            # A coherent draft, local eddies, gravity and a bending spring towards the styled contour.
-            air = V(
-                (
-                    4.35 + 5.5 * sin(4.1 * t - 3 * w) + 2.7 * cos(phase),
-                    7.3 + 5.4 * sin(5 * t + phase * 0.33 - w * 3.7),
-                    4.7 * cos(phase) + 2.7 * sin(5.7 * t + w),
-                )
-            )
-            if self.kind in ("drop", "fringe"):
-                air *= 0.33
-            if self.kind == "sleeve":
-                air.y -= 8.0
-            a = (
-                air * gust
-                + V((0, -9.81, 0))
-                + (rest[j] - x[j]) * (k * k * (1.75 - 0.92 * w))
-            )
-            self.v[j] = self.v[j] * exp(-damp * dt) + a * dt
-            x[j] += self.v[j] * dt
-            x[j] = rest[j] + cap(x[j] - rest[j], self.tip * maxLag * w)
-        # Backwards then forwards with a final root-to-tip length projection.
-        for it in range(4):
-            for j in range(self.n, 1, -1):
-                line = x[j] - x[j - 1]
-                fix = line.normalized() * (line.length - lengths[j - 1]) * 0.46
-                x[j] -= fix
-                x[j - 1] += fix
-            for j in range(1, self.n + 1):
-                p = x[j]
-                for a, b, r in obstacles:
-                    nearest = closest(p, a, b)
-                    off = p - nearest
-                    if off.length_squared < (radius + r) ** 2:
-                        p = nearest + off.normalized() * (radius + r)
-                axis = (rest[j] - rest[j - 1]).normalized()
-                direction = (p - x[j - 1]).normalized()
-                direction = axis + cap(direction - axis, maxLag * 1.55)
-                # Guard against a sudden flip if a fast-moving collider passes the segment centre.
-                if it == 3:
-                    old = (prev[j] - prev[j - 1]).normalized()
-                    direction = old + cap(
-                        direction.normalized() - old,
-                        dt * (9.2 if self.kind == "sleeve" else 14.0),
-                    )
-                x[j] = x[j - 1] + direction.normalized() * lengths[j - 1]
-        for j in range(1, self.n + 1):
-            self.v[j] = cap((x[j] - prev[j]) / dt, 14.0)
-            self.stretch = max(
-                self.stretch, abs((x[j] - x[j - 1]).length / lengths[j - 1] - 1)
-            )
-        self.lag = max(self.lag, (x[-1] - rest[-1]).length)
-
-    def bake(self, t, world, solids, pose, interval, substeps=5):
-        q, p = world(self.base)
-        bind = [p + q @ a for a in self.path]
-        target = bind
-        # Raise the front guide with the thigh before projecting the cloth onto the capsules.
-        # A panel spans more than its centre line. Widen the affected arc across its neighbours.
-        if self.kind in ("coat", "skirt"):
+    def settings(self):
+        kind = self.kind
+        item = dict(
+            nodes=self.names,
+            kind=kind,
+            contact=CONTACTS[kind],
+            tuning=TUNING[kind],
+            cloth=kind in {"coat", "sleeve", "skirt"},
+            buoyancy={
+                "tail": 8.72,
+                "sleeve": 3.6,
+                "coat": 9.2,
+                "skirt": 6.5,
+                "bang": 8.1,
+                "ribbon": 8.8,
+            }.get(kind, 3.8),
+        )
+        if kind in ("coat", "skirt"):
             x, _, z = self.path[0]
             front = min(1.0, max(0.0, (z + 0.012) / 0.092))
-            if front:
-                elev = []
-                for s in (-1, 1):
-                    axis = q.inverted() @ world("Thigh" + str(s))[0] @ V((0, -1, 0))
-                    weight = max(0.0, min(1.0, (s * x + 0.158) / 0.154))
-                    elev.append(max(0.0, axis.z) * weight)
-                lift = front * max(elev)
-                dq = Quaternion(
-                    (1, 0, 0), -lift * (1.18 if self.kind == "coat" else 1.12)
-                )
-                target = [bind[0] + q @ (dq @ (v - self.path[0])) for v in self.path]
-        if self.start is None:
-            self.start = target
-            self.last = solids
-            self.x = [a.copy() for a in target]
-            self.v = [V() for a in target]
-        for step in range(1, substeps + 1):
-            u = step / substeps
-            guides = [a.lerp(b, u) for a, b in zip(self.start, target)]
-            contacts = [
-                (a.lerp(c, u), b.lerp(d, u), r)
-                for (a, b, _), (c, d, r) in zip(self.last, solids)
+            item["lift"] = [
+                "Thigh-1",
+                "Thigh1",
+                *[
+                    min(1, max(0.0, (s * x + 0.158) / 0.154))
+                    * front
+                    * (1.17 if kind == "coat" else 1.12)
+                    for s in (-1, 1)
+                ],
             ]
-            self.step(t - interval * (1 - u), interval / substeps, guides, contacts)
-        self.start = target
-        self.last = solids
-        inv = q.inverted()
-        for j, name in enumerate(self.names):
-            a = max(j - 1, 0)
-            b = min(j + 1, self.n)
-            rest = self.path[b] - self.path[a]
-            bend = rest.rotation_difference(inv @ (self.x[b] - self.x[a]))
-            pose(name, move=inv @ (self.x[j] - bind[j]), rotation=bend)
+        return item
+
+
+def write_rig(path, strips):
+    data = path.read_bytes()
+    n = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20 : 20 + n])
+    rig = {
+        "start": 252,
+        "capsules": [
+            dict(
+                a="Head",
+                b="Head",
+                offsetA=[0, 0.078, 0],
+                offsetB=[0, 0.174, -0.018],
+                r=0.087,
+            ),
+            dict(
+                a="Spine",
+                b="Neck",
+                offsetA=[0, 0.037, 0],
+                offsetB=[0, -0.072, 0],
+                r=0.124,
+            ),
+            *[dict(a=f"Thigh{s}", b=f"Knee{s}", r=0.083) for s in (-1, 1)],
+        ],
+        "strips": [s.settings() for s in strips],
+    }
+    doc.setdefault("extras", {})["haeonMotion"] = rig
+    names = {name for s in strips for name in s.names}
+    assert names.issubset({node.get("name") for node in doc["nodes"]})
+    for clip in doc["animations"]:
+        # Blender can generate constant channels for unkeyed deformation joints.
+        pairs = [
+            (c, clip["samplers"][c["sampler"]])
+            for c in clip["channels"]
+            if doc["nodes"][c["target"]["node"]].get("name") not in names
+        ]
+        clip["channels"] = []
+        clip["samplers"] = []
+        for channel, sampler in pairs:
+            channel["sampler"] = len(clip["samplers"])
+            clip["channels"].append(channel)
+            clip["samplers"].append(sampler)
+    raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
+    raw += b" " * (-len(raw) % 4)
+    binary = data[20 + n :]
+    path.write_bytes(
+        struct.pack(
+            "<4sIII4s", b"glTF", 2, 20 + len(raw) + len(binary), len(raw), b"JSON"
+        )
+        + raw
+        + binary
+    )
+    print("RUNTIME", len(strips), len(names), flush=True)
+    return doc

@@ -109,7 +109,8 @@ struct App {
         for (auto& op : ops.items()) {
             try {
                 string name = op.str("op");
-                if (name == "pose")
+                if (name == "wind") results.push_back(scene->wind(*world, op));
+                else if (name == "pose")
                     results.push_back(scene->skeleton(*world, op.str("id")));
                 else if (name == "geometry") {
                     world->pump(true);

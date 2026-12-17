@@ -1,10 +1,11 @@
 """Offline checks for the animated Haryeon summon."""
 
-from pathlib import Path
 import json
 import struct
+import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "cli"))
@@ -63,8 +64,72 @@ class HaryeonTests(unittest.TestCase):
         self.assertEqual([c["event"] for c in seq["events"]][-1], "award")
         self.assertTrue(all(c["event"] in self.project["rules"] for c in seq["events"]))
 
-    def test_baked_channels(self):
-        """Check actual animation data including subframe continuity and independent follow-through."""
+    @unittest.skipUnless(
+        (root / "bin/Haeon.exe").exists() or (root / "bin/Haeon").exists(),
+        "Build Haeon to test native secondary motion",
+    )
+    def test_gust_at_fixed_pose(self):
+        import math
+
+        def simulate(ops):
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(root / "cli/haeon.py"),
+                    "simulate",
+                    str(summon.ROOT),
+                    "--ops",
+                    json.dumps(ops),
+                ],
+                cwd=root,
+                check=True,
+                capture_output=True,
+            )
+            data = json.loads(proc.stdout)
+            self.assertTrue(data["ok"])
+            self.assertFalse(data["errors"])
+            return data["results"]
+
+        ops = json.loads((summon.ROOT / "wind.json").read_text(encoding="utf8"))
+        pose = ops[1]
+        before, gust, after, settled, disabled, base, _, again = simulate(
+            ops
+            + [{"op": "wind", "id": "Haryeon", "gust": [12, 0, 0], "advance": 12}, pose]
+        )
+        self.assertEqual(before["elapsed"], after["elapsed"])
+        self.assertEqual(gust["chains"], 62)
+        self.assertLess(gust["maxStretch"], 1e-5)
+        self.assertLess(settled["maxStretch"], 1e-5)
+        self.assertEqual(settled["steps"] - gust["steps"], 270)
+        self.assertLess(settled["maxOffset"], gust["maxOffset"])
+        self.assertFalse(disabled["enabled"])
+        self.assertEqual(base["joints"], again["joints"])
+
+        def coords(frame):
+            return {j["name"]: j["world"] for j in frame["joints"]}
+
+        p, q = coords(before), coords(after)
+        for name in ("Head", "Wrist1", "Silk0", "Fringe7.0", "Sleeve1.0", "Hem3.0"):
+            self.assertEqual(p[name], q[name], name)
+        for name in (
+            "Silk7",
+            "Fringe7.5",
+            "Sleeve1.5",
+            "Hem3.4",
+            "Pleat1.2",
+            "Knot1.4",
+        ):
+            self.assertGreater(math.dist(p[name], q[name]), 0.0001, name)
+
+        # Missing draw calls must not change the fixed-rate trajectory.
+        middle, last = simulate(
+            [{"op": "step", "frames": 444}, pose, {"op": "step", "frames": 242}, pose]
+        )
+        self.assertEqual(middle["elapsed"], 444)
+        self.assertEqual(before["joints"], last["joints"])
+
+    def test_animation_and_dynamic_joints(self):
+        """Check actual animation data including key continuity and separate runtime strips."""
         import math
 
         path = summon.ROOT / self.project["assets"]["dancer"]
@@ -110,12 +175,6 @@ class HaryeonTests(unittest.TestCase):
             "Brow1",
             "Smile",
             "Cheek-1",
-            "Silk7",
-            "Wave2.6",
-            "Sleeve-1.5",
-            "Hem3.4",
-            "Pleat1.2",
-            "Knot1.4",
         ):
             p = channel(name, "translation")
             self.assertGreater(max(math.dist(p[0], v) for v in p), 0.002, name)
@@ -126,7 +185,6 @@ class HaryeonTests(unittest.TestCase):
                 f"Clavicle{s}",
                 f"Wrist{s}",
                 f"Elbow{s}",
-                f"Sleeve{s}.5",
             ):
                 values = channel(n)
                 self.assertGreater(
@@ -140,9 +198,38 @@ class HaryeonTests(unittest.TestCase):
         thumb = channel("Thumb1.1")
         self.assertGreater(max(math.dist(thumb[0], v) for v in thumb), 0.005)
         self.assertNotEqual(channel("Finger1.2.DIP"), channel("Finger1.0.DIP"))
-        self.assertNotEqual(
-            channel("Wave2.4", "translation"), channel("Wave3.4", "translation")
+        rig = g["extras"]["haeonMotion"]
+        strips = rig["strips"]
+        simulated = [name for strip in strips for name in strip["nodes"]]
+        self.assertEqual(len(set(simulated)), len(simulated))
+        self.assertEqual(len(strips), 62)
+        self.assertEqual(len(simulated), 330)
+        self.assertTrue(set(simulated).isdisjoint({k for k, path in tracks}))
+        self.assertTrue(
+            {
+                "Fringe7.5",
+                "Silk7",
+                "Wave2.6",
+                "Sleeve-1.5",
+                "Hem3.4",
+                "Pleat1.2",
+                "Knot1.4",
+            }
+            <= set(simulated)
         )
+        bones = {g["nodes"][j]["name"] for j in g["skins"][0]["joints"]}
+        self.assertTrue(set(simulated) <= bones)
+        self.assertTrue(all(o[k] in bones for o in rig["capsules"] for k in ("a", "b")))
+        for strip in strips:
+            self.assertTrue(
+                all(0 <= i < len(rig["capsules"]) for i in strip["contact"])
+            )
+            self.assertEqual(len(strip["tuning"]), 5)
+            self.assertTrue(all(math.isfinite(v) and v > 0 for v in strip["tuning"]))
+            self.assertTrue(2 <= len(strip["nodes"]) <= 64)
+            if strip["kind"] in ("skirt", "coat"):
+                self.assertTrue(strip["cloth"])
+                self.assertEqual(strip["lift"][:2], ["Thigh-1", "Thigh1"])
 
 
 if __name__ == "__main__":

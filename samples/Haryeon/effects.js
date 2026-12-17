@@ -5,7 +5,7 @@ const clamp=v=>min(1,max(0,v)),lerp=(a,b,t)=>a+(b-a)*t,frac=x=>x-Math.floor(x);
 const ease=(a,b,v)=>{let t=clamp((v-a)/(b-a));return t*t*(3-2*t)};
 const out=(a,b,v)=>1-pow(1-clamp((v-a)/(b-a)),4);
 const pulse=(t,w)=>exp(-t*t/(w*w));
-const canvas=document.getElementById("screen"),q=canvas.getContext('2d',{alpha:false,willReadFrequently:false});
+const canvas=document.getElementById("screen"),q=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
 let actor,sky,art,seed=7487;
 const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 const stars=Array.from({length:520},()=>[rand(),rand(),rand(),rand(),rand()]);
@@ -461,7 +461,16 @@ function reveal(t,poster=false){
  }
  label(a,t)
 }
+// Resolve the WebGL-to-Canvas2D transfer before the first offline character still.
+let resolvedActor=false;
 function render(t,mode="film",inspect=null){
+ if(offline&&!resolvedActor&&(mode==="inspect"||(mode==="film"&&t>=5&&t<12.25))){
+   drawFrame(t,mode,inspect);
+   resolvedActor=true;
+ }
+ return drawFrame(t,mode,inspect)
+}
+function drawFrame(t,mode,inspect){
  t=min(17.5,max(0,t));
  q.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
  q.fillStyle="#0c2246";q.fillRect(0,0,W,H);

@@ -50,6 +50,7 @@ OPS = {
     "step": "buttons?:ids frames?:ticks move?:v2 look?:v2 jump?:bool use?:bool sprint?:bool",
     "audit": "",
     "pose": "id:id",
+    "wind": "id:id enabled?:bool wind?:v3 gust?:v3 advance?:ticks",
     "geometry": "wait?:bool",
     "rt": "enabled:bool backend?:raymode textureMB?:texmem denoise?:filterpasses bounces?:raydepth accumulate?:samples",
     "trace": "path:str panorama?:bool denoise?:bool samples?:samples bounces?:bounces focus?:pos aperture?:nonneg seed?:int",

@@ -1,16 +1,17 @@
 """Haryeon • Blender 4.3 procedural character atelier. Game coordinates +Y up, +Z towards audience."""
 
-import bpy
 import math
-import random
 import os
+import random
 import sys
-import json
-import struct
 from functools import lru_cache
-from math import sin, cos, pi, sqrt, exp, radians as rad
-from mathutils import Vector as V, Quaternion, Euler
+from math import cos, exp, pi, sin, sqrt
+from math import radians as rad
 from pathlib import Path
+
+import bpy
+from mathutils import Euler, Quaternion
+from mathutils import Vector as V
 
 D = Path(__file__).resolve().parent
 os.chdir(D)
@@ -272,13 +273,14 @@ def flower(b, x, y, z, k):
 
 # Face with a shallow heart-shaped jaw, embedded whites, multi-layered luminous irises and fine calligraphic lashes.
 profile = [
-    (1.48, 0.005, 0.008, 0, 0.065),
-    (1.49, 0.030, 0.044, 0, 0.048),
-    (1.508, 0.061, 0.068, 0, 0.035),
-    (1.532, 0.088, 0.091, 0, 0.022),
-    (1.558, 0.105, 0.108, 0, 0.012),
-    (1.582, 0.114, 0.117, 0, 0.005),
-    (1.607, 0.118, 0.122, 0, 0),
+    (1.48, 0.0002, 0.0002, 0, 0.089),
+    (1.483, 0.018, 0.014, 0, 0.081),
+    (1.493, 0.040, 0.035, 0, 0.068),
+    (1.508, 0.063, 0.060, 0, 0.051),
+    (1.532, 0.088, 0.086, 0, 0.030),
+    (1.558, 0.101, 0.104, 0, 0.015),
+    (1.582, 0.108, 0.115, 0, 0.007),
+    (1.607, 0.113, 0.122, 0, 0),
     (1.64, 0.121, 0.125, 0, 0),
     (1.67, 0.117, 0.121, 0, 0),
     (1.70, 0.104, 0.109, 0, 0),
@@ -319,7 +321,7 @@ def headPoint(t, u):
     x = rx * sin(a)
     front = cos(a)
     if front > 0:
-        nose = 0.015 * exp(
+        nose = 0.012 * exp(
             -(((y - 1.554) / 0.012) ** 2) - (x / 0.011) ** 2
         ) + 0.006 * exp(-(((y - 1.571) / 0.022) ** 2) - (x / 0.014) ** 2)
         eye = 0.003 * exp(
@@ -327,7 +329,7 @@ def headPoint(t, u):
         )
         lip = 0.004 * exp(-(((y - 1.526) / 0.012) ** 2) - (x / 0.026) ** 2)
         z += (nose + eye + lip) * front
-        front = front**0.73
+        front = front ** (0.68 + 0.28 * smooth((1.555 - y) / 0.058))
     return (x, y, z + rz * front)
 
 
@@ -356,16 +358,24 @@ def faceUV(v, u):
     d = abs(x)
     # A slight arc keeps the irises looking forward on the sculpt.
     eyes = (
-        0.112 * min(1, d / 0.019)
-        + 3.94 * max(0, d - 0.019)
+        0.091 * min(1, d / 0.019)
+        + 4.47 * max(0, d - 0.019)
         + 0.032 * smooth((d - 0.082) / 0.027)
     )
     dx = min(lim, lerp(eyes, 4.52 * d, smooth((1.572 - y) / 0.02)))
-    return (0.50 + math.copysign(dx, x), 1 - interp)
+    return (
+        0.50 + math.copysign(dx, x),
+        1
+        - interp
+        - 0.013
+        * smooth((d - 0.045) / 0.037)
+        * smooth((y - 1.564) / 0.014)
+        * smooth((1.629 - y) / 0.01),
+    )
 
 
 sys.path.insert(0, str(D))
-from dynamics import Strip  # noqa: E402
+from dynamics import Strip, write_rig  # noqa: E402
 
 strips = []
 
@@ -521,9 +531,9 @@ for s in [-1, 1]:
 def lip(v, u):
     a = u * 2 - 1
     soft = 1 - a * a
-    x = a * 0.027
-    y = 1.533 + soft * (0.0009 - 0.0016 * v)
-    z = surfaceZ(x, y) + 0.00112
+    x = a * 0.0315
+    y = 1.533 + soft * (-0.0026 - 0.00137 * v)
+    z = surfaceZ(x, y) + 0.00155
     return (x, y, z)
 
 
@@ -554,9 +564,9 @@ def inlay(color, lower, upper, depth):
     )
 
 
-inlay("7a2438", lambda u: 0, lambda u: 1, 0)
-inlay("ffeddf", lambda u: 0.018, lambda u: 0.051 + 0.099 * sin(pi * u), 0.00041)
-inlay("ed7674", lambda u: 0.987 - 0.49 * (sin(pi * u) ** 1.64), lambda u: 0.99, 0.00053)
+inlay("8b2733", lambda u: 0, lambda u: 1, 0)
+inlay("ffeddf", lambda u: 0.018, lambda u: 0.08 + 0.111 * sin(pi * u), 0.00041)
+inlay("ee8174", lambda u: 0.987 - 0.56 * (sin(pi * u) ** 1.64), lambda u: 0.99, 0.00053)
 for edge in [0, 1]:
     tube(
         lambda v, u: lipskin(edge, v),
@@ -726,104 +736,217 @@ for s in (-1, 1):
             ((0.154 + j * 0.008) * s, 1.566, 0.044 - j * 0.021, 0.0001),
         ]
         lock(head, rows, [hair, ink, "23223e"][j], 0.59)
-# Forelock keeps the eyebrows and both eyes visible.
-bangs = [
+
+
+# Many unequal locks share each chain. The profile is raised at the part and concave at the tips.
+def ribbon(b, controls, tint, depth=0.39, fine=True, family=0):
+    steps = 40 if family and len(controls) > 20 else 36
+    path = samples(controls, steps)
+    frames = []
+    for i, p in enumerate(path):
+        t = i / steps
+        az = (V(path[min(i + 1, steps)][:3]) - V(path[max(i - 1, 0)][:3])).normalized()
+        side = az.cross(V((0, 0, 1))).normalized()
+        if frames and side.dot(frames[-1][0]) < 0:
+            side = -side
+        side = Quaternion(az, 0.35 * sin(t * 4.6 + 2 * controls[-1][0])) @ side
+        normal = side.cross(az).normalized()
+        if normal.z < 0:
+            normal = -normal
+        frames.append((side, normal))
+
+    def point(i, s, n):
+        side, normal = frames[i]
+        px, py, pz, w = path[i]
+        return (
+            V((px, py, pz)) + side * (s * w) + normal * (n * w * depth * (1 - 0.22 * s))
+        )
+
+    def band(t, u):
+        return point(round(t * steps), sin(TAU * u), cos(TAU * u))
+
+    grid(
+        b,
+        tint,
+        steps,
+        16,
+        band,
+        lambda t, u: (7 + family + 0.45 * (1 + sin(TAU * u)), 1 - t),
+    )
+    if not fine:
+        return
+    for k, offset in enumerate([-0.92, -0.57, 0.45, 0.81]):
+        micro = []
+        for i, p in enumerate(path):
+            t = i / steps
+            s = offset + 0.036 * sin(t * 5 + k)
+            centre = point(i, s, sqrt(1 - s * s) * 1.01)
+            micro.append((*centre, max(0.000025, p[3] * (0.009 if k != 1 else 0.016))))
+        tube(
+            b,
+            ["121128", "78658b", "1b1931", "3b375b"][k],
+            micro,
+            4,
+            0.29,
+            lambda t, u: (7 + family + 0.33, 1 - t),
+        )
+
+
+def streamLock(name, path, tint=hair, depth=0.42, kind="bang", fine=True, family=0):
+    b = chain(name, head, lambda t: cat(path, t), kind, 5)
+    ribbon(b, path, tint, depth, fine, family)
+    return b
+
+
+# Swooping side bang in front of the ear and behind the flower.
+sweeps = [
     [
-        (0.012, 1.723, 0.029, 0.008),
-        (-0.041, 1.766, 0.063, 0.042),
-        (-0.09, 1.732, 0.103, 0.036),
-        (-0.12, 1.665, 0.118, 0.022),
-        (-0.127, 1.604, 0.089, 0.013),
-        (-0.155, 1.57, 0.057, 0.00015),
+        (0.028, 1.744, 0.04, 0.002),
+        (0.034, 1.746, 0.092, 0.021),
+        (0.053, 1.701, 0.135, 0.026),
+        (0.077, 1.642, 0.137, 0.024),
+        (0.104, 1.603, 0.125, 0.017),
+        (0.141, 1.583, 0.099, 0.012),
+        (0.167, 1.603, 0.076, 0.00008),
     ],
     [
-        (0.018, 1.732, 0.038, 0.003),
-        (-0.024, 1.761, 0.098, 0.029),
-        (-0.064, 1.716, 0.143, 0.029),
-        (-0.086, 1.66, 0.135, 0.019),
-        (-0.107, 1.62, 0.121, 0.008),
-        (-0.135, 1.614, 0.083, 0.0001),
+        (0.028, 1.745, 0.052, 0.004),
+        (0.057, 1.727, 0.101, 0.026),
+        (0.078, 1.689, 0.122, 0.025),
+        (0.106, 1.642, 0.124, 0.023),
+        (0.144, 1.609, 0.089, 0.018),
+        (0.181, 1.585, 0.056, 0.006),
+        (0.2, 1.598, 0.03, 0.00007),
     ],
     [
-        (0.019, 1.743, 0.052, 0.001),
-        (-0.02, 1.748, 0.11, 0.027),
-        (-0.036, 1.693, 0.151, 0.022),
-        (-0.036, 1.654, 0.155, 0.016),
-        (-0.023, 1.632, 0.151, 0.009),
-        (-0.003, 1.622, 0.146, 0.0001),
+        (0.036, 1.744, 0.045, 0.005),
+        (0.09, 1.712, 0.073, 0.031),
+        (0.113, 1.659, 0.089, 0.032),
+        (0.133, 1.591, 0.083, 0.017),
+        (0.161, 1.555, 0.065, 0.014),
+        (0.194, 1.54, 0.043, 0.005),
+        (0.212, 1.553, 0.025, 0.0001),
     ],
     [
-        (0.01, 1.742, 0.05, 0.005),
-        (-0.004, 1.735, 0.109, 0.019),
-        (-0.008, 1.702, 0.141, 0.015),
-        (0.002, 1.659, 0.147, 0.009),
-        (0.023, 1.642, 0.137, 0.0001),
+        (0.025, 1.731, 0.077, 0.0001),
+        (0.027, 1.713, 0.114, 0.006),
+        (0.036, 1.674, 0.145, 0.006),
+        (0.051, 1.641, 0.153, 0.004),
+        (0.068, 1.623, 0.147, 0.00002),
     ],
     [
-        (0.014, 1.747, 0.024, 0.008),
-        (0.044, 1.737, 0.083, 0.029),
-        (0.066, 1.695, 0.136, 0.023),
-        (0.091, 1.66, 0.132, 0.019),
-        (0.126, 1.639, 0.106, 0.015),
-        (0.16, 1.648, 0.077, 0.0001),
+        (0.022, 1.749, 0.031, 0.001),
+        (-0.036, 1.769, 0.086, 0.038),
+        (-0.097, 1.728, 0.097, 0.039),
+        (-0.132, 1.637, 0.095, 0.033),
+        (-0.167, 1.592, 0.063, 0.024),
+        (-0.212, 1.572, 0.018, 0.013),
+        (-0.235, 1.543, 0.031, 0.00004),
     ],
     [
-        (0.014, 1.74, 0.018, 0.002),
-        (0.049, 1.743, 0.096, 0.026),
-        (0.079, 1.704, 0.131, 0.021),
-        (0.109, 1.679, 0.123, 0.014),
-        (0.13, 1.672, 0.109, 0.008),
-        (0.151, 1.685, 0.09, 0.0002),
+        (0.026, 1.744, 0.038, 0.001),
+        (-0.026, 1.757, 0.095, 0.029),
+        (-0.083, 1.711, 0.14, 0.031),
+        (-0.108, 1.658, 0.138, 0.025),
+        (-0.142, 1.615, 0.117, 0.018),
+        (-0.185, 1.598, 0.058, 0.009),
+        (-0.2, 1.614, 0.039, 0.0001),
+    ],
+    [
+        (0.027, 1.74, 0.061, 0.002),
+        (-0.003, 1.757, 0.111, 0.015),
+        (-0.046, 1.716, 0.145, 0.024),
+        (-0.065, 1.676, 0.155, 0.018),
+        (-0.07, 1.643, 0.146, 0.011),
+        (-0.059, 1.613, 0.143, 0.00002),
+    ],
+    [
+        (0.031, 1.731, 0.055, 0.0003),
+        (-0.002, 1.743, 0.108, 0.019),
+        (-0.03, 1.706, 0.153, 0.025),
+        (-0.04, 1.653, 0.16, 0.022),
+        (-0.031, 1.621, 0.158, 0.012),
+        (-0.009, 1.593, 0.143, 0.00002),
+    ],
+    [
+        (0.026, 1.739, 0.066, 0.0002),
+        (0.001, 1.724, 0.122, 0.012),
+        (-0.018, 1.684, 0.151, 0.014),
+        (-0.02, 1.649, 0.157, 0.011),
+        (-0.009, 1.61, 0.149, 0.004),
+        (0.004, 1.591, 0.136, 0.00005),
+    ],
+    [
+        (0.027, 1.733, 0.071, 0.0002),
+        (0.006, 1.716, 0.123, 0.008),
+        (-0.004, 1.678, 0.154, 0.004),
+        (-0.001, 1.633, 0.152, 0.002),
+        (0.014, 1.603, 0.144, 0.00001),
     ],
 ]
-for j, path in enumerate(bangs):
-    lock(
-        head,
+for j, path in enumerate(sweeps):
+    b = streamLock(
+        "Fringe%d." % j,
         path,
-        ["232143", "242240", "242141", "1b1938", "292447", "2b2747"][j],
-        0.49,
+        [
+            "29243e",
+            "25213e",
+            "1a1731",
+            "211a36",
+            "211e34",
+            "242139",
+            "25203c",
+            "2c2646",
+            "29233f",
+            "181428",
+        ][j],
+        0.36,
     )
-    for off in (-1, 1):
-        wisp = [
-            (x + 0.009 * off, y + 0.004 * off, z + 0.009, w * 0.068)
-            for x, y, z, w in path
-        ]
-        wisp[-1] = (
-            wisp[-1][0] + 0.009 * off,
-            wisp[-1][1] - 0.009,
-            wisp[-1][2] - 0.003,
-            0.0001,
-        )
-        lock(head, wisp, ink, 0.71, 0, False)
+    if j in (0, 2, 4, 5, 7, 8):
+        for offset in (-1, 1):
+            fine = [
+                (
+                    x + offset * (0.007 + 0.008 * (i / (len(path) - 1)) ** 2),
+                    y + 0.007 * offset,
+                    z + 0.004,
+                    0.00002 + 0.044 * w,
+                )
+                for i, (x, y, z, w) in enumerate(path)
+            ]
+            ribbon(b, fine, ink, 0.59, False)
 for j in range(3):
-    lock(
-        head,
-        [
-            (0.016, 1.735, 0.041, 0.0002),
-            (-0.024, 1.797 + 0.009 * j, 0.091, 0.004),
-            (-0.079, 1.781, 0.107 + 0.011 * j, 0.005 - j * 0.0017),
-            (-0.155 + 0.01 * j, 1.661 + 0.019 * j, 0.103, 0.0019),
-            (-0.169 + 0.016 * j, 1.581, 0.083, 0.0001),
-        ],
-        hair,
-        0.76,
-        0,
-        False,
-    )
-for s in (-1, 1):
-    lock(
-        head,
-        [
-            (0.123 * s, 1.673, 0.069, 0.001),
-            (0.164 * s, 1.612, 0.044, 0.003),
-            (0.174 * s, 1.551, 0.051, 0.002),
-            (0.129 * s, 1.524, 0.064, 0.0001),
-        ],
-        hair,
-        0.49,
-        0,
-        False,
-    )
+    path = [
+        (0.028, 1.75, 0.028, 0.0001),
+        (-0.006, 1.794 - 0.009 * j, 0.069, 0.0041),
+        (-0.083, 1.783, 0.096 + 0.009 * j, 0.0031),
+        (-0.153, 1.72 + 0.018 * j, 0.071, 0.0024),
+        (-0.188, 1.68 + 0.02 * j, 0.055, 0.0017),
+        (-0.172, 1.642 + 0.021 * j, 0.052, 0.0011),
+        (-0.134, 1.633 + 0.02 * j, 0.061, 0.00008),
+    ]
+    streamLock("Arc%d." % j, path, hair, 0.65, "fringe", False)
+for j in range(3):
+    s = 1 if j != 1 else -1
+    path = [
+        (s * 0.085, 1.686, 0.07, 0.001),
+        (0.108 * s, 1.637, 0.093, 0.016),
+        (0.11 * s, 1.589, 0.093, 0.014),
+        (0.103 * s, 1.568 - 0.021 * j, 0.110, 0.011),
+        (0.087 * s, 1.544 - 0.024 * j, 0.119, 0.006),
+        (0.062 * s, 1.549 - 0.022 * j, 0.122, 0.00007),
+    ]
+    streamLock("CheekLock%d." % j, path, "1a1932", 0.53, "fringe")
+for i in range(4):
+    h = 1.581 - 0.014 * i
+    path = [
+        (-0.099, 1.638, 0.013, 0.014),
+        (-0.127, h + 0.023, 0.006, 0.024),
+        (-0.166, h, 0.013, 0.023),
+        (-0.176 + 0.007 * i, h - 0.035, 0.059, 0.017),
+        (-0.146, h - 0.053, 0.073, 0.008),
+        (-0.132 + 0.006 * i, h - 0.04, 0.072, 0.0001),
+    ]
+    streamLock("Curl%d." % i, path, ink, 0.6, "fringe", False, 2)
 
 
 # Camellia, gilt comb and a small repoussé swallow
@@ -852,7 +975,7 @@ def camellia(b, x, y, z, k):
                     ),
                 )
 
-            grid(b, [wine, "c41333", "f13742"][j], 6, 9, petal, 0, False)
+            grid(b, ["971329", "d40e23", "eb222e"][j], 6, 9, petal, 0, False)
     for i in range(15):
         a = TAU * i / 15
         orb(
@@ -868,7 +991,7 @@ def camellia(b, x, y, z, k):
     orb(b, gold, x, y, z + 0.042 * k, k * 0.0066, tag=1, n=8)
 
 
-camellia(head, 0.118, 1.718, 0.113, 0.95)
+camellia(head, 0.128, 1.686, 0.132, 1.23)
 for j in range(6):
     tube(
         head,
@@ -882,59 +1005,133 @@ for j in range(6):
         0.47,
         1,
     )
-for j in range(5):
+# The flying bird sits proud of the camellia on a branch of gold filigree.
+for j in range(7):
+    u = j / 6
     tube(
         head,
-        gold,
+        gold if j % 2 else lightgold,
         [
-            (0.161, 1.723, 0.086, 0.004),
-            (0.157 + j * 0.005, 1.744, 0.084, 0.005),
-            (0.139 + j * 0.011, 1.779 - j * 0.007, 0.078, 0.00015),
+            (0.182, 1.66, 0.126, 0.001),
+            (0.197, 1.691, 0.153, 0.007),
+            (0.205 + u * 0.035, 1.715 - u * 0.031, 0.148, 0.006),
+            (0.219 + 0.04 * u, 1.756 - u * 0.074, 0.126, 0.00009),
         ],
-        6,
-        0.57,
+        8,
+        0.44,
         1,
     )
 tube(
     head,
-    gold,
+    lightgold,
     [
-        (0.146, 1.718, 0.08, 0.001),
-        (0.161, 1.725, 0.087, 0.007),
-        (0.181, 1.722, 0.09, 0.007),
-        (0.193, 1.734, 0.091, 0.002),
+        (0.141, 1.692, 0.157, 0.00005),
+        (0.16, 1.683, 0.162, 0.007),
+        (0.18, 1.658, 0.158, 0.010),
+        (0.2, 1.641, 0.143, 0.007),
+        (0.229, 1.635, 0.127, 0.00012),
     ],
-    9,
-    0.8,
+    10,
+    0.65,
     1,
 )
-for i in (-1, 1):
+for i in range(4):
     tube(
         head,
         gold,
         [
-            (0.169, 1.722, 0.09, 0.002),
-            (0.189, 1.714 + 0.006 * i, 0.088, 0.004),
-            (0.213, 1.703 + 0.009 * i, 0.084, 0.0002),
+            (0.184, 1.651, 0.158, 0.001),
+            (0.2, 1.636, 0.157, 0.004),
+            (0.216 + i * 0.007, 1.62 - 0.004 * i, 0.136, 0.003),
+            (0.236 + i * 0.009, 1.61 - 0.011 * i, 0.104, 0.00002),
+        ],
+        7,
+        0.69,
+        1,
+    )
+for j in range(5):
+    tube(
+        head,
+        lightgold if j % 2 else old,
+        [
+            (0.118, 1.669, 0.124, 0.002),
+            (0.135 + j * 0.006, 1.64, 0.136, 0.007),
+            (0.147 + j * 0.01, 1.602 + 0.008 * j, 0.128, 0.0001),
+        ],
+        8,
+        0.52,
+        1,
+    )
+# Braided gold along the sweeping part, with an enamel bud and fine stamen tips.
+for i in (-1, 1):
+    tube(
+        head,
+        old,
+        [
+            (0.031, 1.747, 0.091, 0.0006),
+            (0.054, 1.736, 0.126, 0.003),
+            (0.086, 1.703, 0.151, 0.0035),
+            (0.113, 1.664, 0.153, 0.003),
+            (0.148, 1.625, 0.116, 0.0007),
+        ],
+        8,
+        0.49,
+        1,
+    )
+    tube(
+        head,
+        lightgold,
+        [
+            (0.031, 1.747, 0.091, 0.0005),
+            (0.054 + i * 0.002, 1.736, 0.128, 0.001),
+            (0.086 + i * 0.002, 1.703, 0.153, 0.001),
+            (0.113 + i * 0.002, 1.664, 0.154, 0.001),
+            (0.148, 1.625, 0.116, 0.0002),
         ],
         6,
-        tag=1,
+        0.5,
+        1,
     )
-for i in range(10):
-    a = i / 10
+    tube(
+        head,
+        gold,
+        [
+            (0.124, 1.69, 0.115, 0.005),
+            (0.101 + i * 0.011, 1.747, 0.106, 0.009),
+            (0.083 + i * 0.021, 1.781, 0.065, 0.00015),
+        ],
+        8,
+        0.49,
+        1,
+    )
+    tube(
+        head,
+        teal,
+        [
+            (0.121, 1.692, 0.12, 0.004),
+            (0.112 + 0.006 * i, 1.739, 0.117, 0.008),
+            (0.106 + i * 0.017, 1.754, 0.093, 0.0001),
+        ],
+        8,
+        0.57,
+        3,
+    )
+for i in range(13):
+    t = i / 13
     orb(
         head,
         gold,
-        0.009 + 0.082 * a,
-        1.759 - 0.032 * a,
-        0.102 + 0.028 * a,
-        0.005,
-        0.011,
-        0.004,
+        0.041 + 0.066 * t,
+        1.748 - 0.079 * t,
+        0.124 + 0.029 * sin(t * pi * 0.77),
+        0.0029,
+        0.006,
+        0.0022,
         1,
         7,
-        -0.72,
+        0.99 if i % 2 else -0.34,
     )
+
 # Six independently simulated S-curves, navy outside, turquoise lining.
 paths = [
     [
@@ -1009,7 +1206,7 @@ for j, path in enumerate(paths):
         "Silk" if not j else "Wave%d." % j, head, lambda t: cat(path, t), "tail", 7
     )
     for i in range(4):
-        w = [0.072, 0.061, 0.049, 0.033, 0.022, 0.02][j]
+        w = [0.087, 0.08, 0.057, 0.044, 0.015, 0.021][j]
         work = []
         for k in range(46):
             t = k / 45
@@ -1018,25 +1215,25 @@ for j, path in enumerate(paths):
                 w
                 * (0.87 + 0.25 * sin(2.2 * pi * t) ** 2)
                 * (1 - t**2.63) ** 1.52
-                * (0.53 + 0.47 * smooth(t / 0.128))
+                * (0.03 + 0.97 * smooth(t / 0.128))
             )
             off = [0.0, -0.65, 0.69, -1.06, 1.09][i] * w * sin(t * pi * 0.91) ** 0.59
             wave = sin(12 * t + i + j) * t * (0.020 if i < 3 else 0.048)
             work.append(
                 (
                     x + off * sin(7 * t) + wave * 0.48,
-                    y + off + wave - 0.119 * t,
+                    y + off + wave - 0.183 * t,
                     z + 0.56 * off + 0.017 * sin(j + i + 9 * t),
-                    max(0.00012, r * [1, 0.52, 0.41, 0.067, 0.05][i]),
+                    max(0.00012, r * [1, 0.6, 0.27, 0.045, 0.031][i]),
                 )
             )
-        lock(
+        ribbon(
             b,
             work,
-            [hair, ink, "2f3055", hair, sheen][i],
-            0.64,
+            [hair, ink, "27253e", ink, sheen][i],
+            0.41,
+            i < 2,
             [1, 2, 2, 1, 1, 2][j],
-            i == 0,
         )
 for j in range(2):
     rows = [
@@ -1058,18 +1255,26 @@ for j in range(2):
         ],
         8,
     )
-    orb(b(0.661), aqua, *rows[4], 0.016, tag=3)
+    orb(b(0.661), aqua, *rows[4], 0.012, tag=3)
     orb(b(0.8), gold, *rows[5], 0.009, tag=1)
 
 # Tunic, collar, wrap sash and a pleated overskirt
 loft(
-    body,
+    lambda t, u: {
+        body: 1 - smooth((t - 0.55) / 0.39),
+        throat: 0.66 * smooth((t - 0.55) / 0.39),
+        head: 0.34 * smooth((t - 0.55) / 0.39),
+    },
     skin,
     [
         (1.309, 0.114, 0.067),
         (1.392, 0.078, 0.058),
-        (1.423, 0.053, 0.052),
-        (1.531, 0.049, 0.045),
+        (1.423, 0.046, 0.045),
+        (1.446, 0.042, 0.041),
+        (1.463, 0.041, 0.040),
+        (1.481, 0.043, 0.042),
+        (1.512, 0.045, 0.044),
+        (1.550, 0.046, 0.044),
     ],
     32,
     4,
@@ -1104,11 +1309,11 @@ loft(
         (1.365, 0.137, 0.101),
         (1.397, 0.112, 0.071),
         (1.424, 0.06, 0.056),
-        (1.464, 0.055, 0.054),
+        (1.464, 0.061, 0.058),
     ],
     44,
 )
-band(body, gold, 1.463, 0.056, 0.055, 0.005)
+band(body, gold, 1.463, 0.062, 0.059, 0.005)
 band(body, gold, 1.422, 0.073, 0.062, 0.005)
 for s in [-1, 1]:
     path = [
@@ -1602,8 +1807,8 @@ for s in (-1, 1):
         w = splined(
             [
                 (0.117, 0.029),
-                (0.169, 0.064),
-                (0.213, 0.061),
+                (0.169, 0.061),
+                (0.213, 0.058),
                 (0.264, 0.053),
                 (0.348, 0.048),
                 (0.414, 0.046),
@@ -1663,27 +1868,27 @@ for s in (-1, 1):
     # Draped furisode. The short edge rides the arm, the curved open edge has its own inertia.
     def sleev(v, u):
         t = TAU * (u + 0.5)
-        ext = 0.555 * v**1.28 * (1.0 - cos(t)) * 0.5
+        ext = 0.524 * v**1.16 * (1.0 - cos(t)) * 0.5
         edge = smooth((v - 0.54) / 0.46)
         return (
             s
             * (
                 0.232
                 + 0.21 * v
-                + ext * 0.82
+                + ext * 0.99
                 + edge * 0.091 * cos(4 * t)
                 + 0.022 * sin(6 * t) * v
-                + 0.082 * sin(8 * v) * ext
+                + 0.14 * sin(8 * v) * ext
             ),
             1.35
             + cos(t) * (0.074 + 0.052 * v)
-            - ext
-            + 0.04 * sin(t * 4) * v
-            + ext * 0.15 * sin(9 * v + 0.9),
+            - ext * 0.86
+            + 0.041 * sin(t * 4) * v
+            + ext * 0.235 * sin(9 * v + 0.9),
             0.011
             + sin(t) * (0.077 + v * 0.127)
             + 0.042 * v * v * sin(t * 3)
-            + ext * 0.18 * sin(13 * v + t),
+            + ext * 0.229 * sin(13 * v + t),
         )
 
     sleeve = chain("Sleeve%d." % s, arm, lambda t: sleev(t, 0), "sleeve", 5)
@@ -1725,9 +1930,9 @@ for s in (-1, 1):
             [
                 (0.661, 1.349, 0.017, 0.014, 0.022),
                 (0.679, 1.349, 0.024, 0.017, 0.023),
-                (0.703, 1.35, 0.034, 0.0195, 0.025),
-                (0.721, 1.351, 0.04, 0.0185, 0.026),
-                (0.747, 1.351, 0.041, 0.014, 0.025),
+                (0.703, 1.35, 0.034, 0.020, 0.025),
+                (0.721, 1.351, 0.04, 0.0189, 0.026),
+                (0.747, 1.351, 0.041, 0.013, 0.025),
                 (0.758, 1.353, 0.032, 0.011, 0.026),
                 (0.764, 1.358, 0.002, 0.003, 0.027),
             ],
@@ -1736,7 +1941,7 @@ for s in (-1, 1):
         return (x * s, y + w * cos(TAU * u), z + d * sin(TAU * u))
 
     grid(hand, skin, 21, 24, palm, 4, True, s < 0)
-    orb(hand, skin, 0.709 * s, 1.365, 0.034, 0.027, 0.021, 0.013, 4, 16, 0.44 * s)
+    orb(hand, skin, 0.709 * s, 1.365, 0.034, 0.029, 0.021, 0.013, 4, 20, 0.44 * s)
     for k in (-1, 1):
         tube(
             hand,
@@ -1769,7 +1974,7 @@ for s in (-1, 1):
         def fingerWeight(v, u):
             a = smooth((v - 0.372) / 0.25)
             d = smooth((v - 0.66) / 0.24)
-            m = smooth(v / 0.16)
+            m = smooth(v / 0.22)
             return {hand: 1 - m, joints[0]: m - a, joints[1]: a - d, joints[2]: d}
 
         def digit(v, u):
@@ -1795,7 +2000,7 @@ for s in (-1, 1):
                 0.026 + r * 0.94 * sin(TAU * u),
             )
 
-        grid(fingerWeight, skin, 27, 12, digit, 4, True, s < 0)
+        grid(fingerWeight, skin, 32, 16, digit, 4, True, s < 0)
         orb(
             joints[2],
             "ffc8ba",
@@ -1809,7 +2014,7 @@ for s in (-1, 1):
             9,
         )
     thumb = [
-        (0.698 * s, 1.366, 0.037),
+        (0.698 * s, 1.362 if s > 0 else 1.366, 0.030 if s > 0 else 0.037),
         (0.715 * s, 1.385, 0.045),
         (0.736 * s, 1.401, 0.052),
         (0.756 * s, 1.412, 0.055),
@@ -1833,8 +2038,8 @@ for s in (-1, 1):
                 *cat(thumb, t / 25),
                 splined(
                     [
-                        (0, 0.017),
-                        (0.29, 0.014),
+                        (0, 0.019),
+                        (0.29, 0.0136),
                         (0.68, 0.011),
                         (0.89, 0.0098),
                         (0.97, 0.006),
@@ -1912,6 +2117,96 @@ for j in range(16):
             5,
             tag=1,
         )
+
+
+# Shape in bind space. Apply the same map to vertices and edit-bone pivots.
+# Rearrange facial landmarks, rescale the skull, and lengthen femur and tibia.
+def descends(n, root_name):
+    while n:
+        if n == root_name:
+            return True
+        n = bone[n][0]
+    return False
+
+
+def shape(v, n):
+    x, y, z = v
+    if descends(n, head):
+        # Keep the arc lengths of the streaming lengths; scale the hairline with the skull.
+        tail = n.startswith(("Silk", "Wave", "Thread"))
+        factor = smooth((abs(x) - 0.075) / 0.39) if tail else 0
+        scale = 0.884 + 0.093 * factor
+        if n.startswith(("Earring", "Wisp")):
+            scale = 0.84
+        dy = 0.005 * smooth((y - 1.592) / 0.083)
+        if n in ("Head", "Jaw", "Smile") or n.startswith(
+            ("Lid", "Cheek", "Under", "Brow", "Eye")
+        ):
+            dy += (
+                0.005
+                + 0.001 * smooth((y - 1.481) / 0.032)
+                - 0.009 * smooth((y - 1.529) / 0.043)
+                + 0.003 * smooth((y - 1.612) / 0.07)
+            )
+            if y < 1.48:
+                dy *= smooth((y - 1.476) / 0.004)
+        if n == "Head" and y == 1.476:
+            dy = 0
+        return V(
+            (
+                x * scale,
+                1.467 + (y - 1.476 + dy) * (0.875 + 0.016 * factor) - 0.071 * factor,
+                z * scale,
+            )
+        )
+    if n.startswith(("Thigh", "Knee", "Ankle")):
+        return V((x * 1.044, 0.91 + (y - 0.91) * 1.079, z * 1.025))
+    if n.startswith(("Finger", "Thumb", "Wrist", "Rib", "Solstice")):
+        s = 1 if x > 0 else -1
+        a = 1.225 if x > 0 else 1.015
+        return V(
+            (
+                s * 0.708 + (x - s * 0.677) * a,
+                1.349 + (y - 1.349) * a,
+                0.023 + (z - 0.023) * a,
+            )
+        )
+    if n.startswith(("Arm", "Elbow", "Clavicle", "Sleeve")):
+        return V((x * 1.046, 1.349 + (y - 1.349) * 0.985, z * 0.98))
+    if n.startswith(("Hem", "Pleat", "Knot", "Bow")):
+        return V((x, y, z))
+    narrow = exp(-(((y - 1.124) / 0.102) ** 2))
+    nx = x * (
+        1.0
+        - 0.078 * narrow
+        + 0.031 * smooth((y - 1.2) / 0.16)
+        - 0.222 * smooth((y - 1.39) / 0.058)
+    )
+    rounding = exp(
+        -(((y - 1.257) / 0.064) ** 2) - ((abs(x) - 0.074) / 0.061) ** 2
+    ) * smooth((z - 0.02) / 0.074)
+    return V(
+        (
+            nx,
+            y,
+            z * (1.0 - 0.049 * narrow - 0.128 * smooth((y - 1.394) / 0.05))
+            + 0.028 * rounding,
+        )
+    )
+
+
+for i, w in enumerate(weights):
+    x, depth, y = pts[i]
+    p = V((x, y, -depth))
+    v = (
+        shape(p, w)
+        if isinstance(w, str)
+        else sum((shape(p, k) * v for k, v in w.items()), V())
+        / max(1e-6, sum(w.values()))
+    )
+    pts[i] = cv(v)
+for name, (p, v) in list(bone.items()):
+    bone[name] = (p, shape(v, name))
 
 # Native Blender armature with real pose channels and linear skinning
 armData = bpy.data.armatures.new("Wind and tide")
@@ -2044,7 +2339,7 @@ def pose(n, x=0, y=0, z=0, move=None, scale=None, rotation=None):
     p.rotation_quaternion = q
     p.keyframe_insert("rotation_quaternion", frame=frame)
     if move is not None:
-        p.location = T @ V(move)
+        p.location = T @ (V(move) * (0.803 if descends(n, head) else 1))
         p.keyframe_insert("location", frame=frame)
     if scale is not None:
         p.scale = (scale, 1, 1) if n.startswith("Rib") else (1, scale, 1)
@@ -2065,7 +2360,10 @@ def reach(s, wrist, pole, orientation):
     shoulder = c + cq @ (a - c)
     l1 = (b - a).length
     l2 = (h - b).length
-    target = V(wrist) - shoulder
+    target = (
+        V((wrist[0] * 1.036, 1.349 + (wrist[1] - 1.349) * 1.03, wrist[2] * 1.065))
+        - shoulder
+    )
     dist = min(l1 + l2 - 0.002, max(0.08, target.length))
     towards = target.normalized()
     bend = (V(pole) - towards * towards.dot(V(pole))).normalized()
@@ -2098,8 +2396,8 @@ def block(t):
             (8.94, -4, 20, -7, 0.04),
             (9.35, 2, -14, 6, -0.048),
             (10.58, -6, -378, -12, 0.155),
-            (11.26, -7, -319, -18, 0.09),
-            (11.81, -6, -316, -16, 0.09),
+            (11.26, -6, -314, -25, 0.095),
+            (11.81, -6, -314, -23, 0.081),
             (12.4, -3, -337, -7, 0.077),
             (13.3, 0, -360, 0, 0.015),
         ],
@@ -2117,8 +2415,8 @@ def block(t):
                 (8.5, -5, -5, -3),
                 (9.3, 8, 16, 9),
                 (10.54, -12, -18, -4),
-                (11.26, 1, -43, 12),
-                (11.93, 2, -42, 14),
+                (11.26, -6, -31, 4),
+                (11.93, -4, -33, 6),
                 (12.43, -2, -19, 14),
                 (13.3, -2, 1, 0),
             ],
@@ -2129,14 +2427,14 @@ def block(t):
         [
             (0, 8, -25, 8),
             (6.6, 12, 3, 3),
-            (7.34, 11, -8, 11),
-            (8.01, -6, -11, -4),
+            (7.34, 9, -9, 16),
+            (8.01, -7, -24, 5),
             (8.82, 0, -10, 6),
             (9.49, 9, -31, 3),
             (10.47, 1, 19, 11),
             (10.96, 9, 14, -6),
-            (11.31, -1, 2, 14),
-            (11.84, -3, -9, 16),
+            (11.31, -11, -31, 35),
+            (11.84, -8, -30, 33),
             (12.3, 4, -9, 4),
             (13.4, 0, 0, 1),
         ],
@@ -2163,11 +2461,13 @@ def block(t):
             (13.43, 0.19, 0, 0, 0),
         ],
     )
-    pose("Jaw", move=(0, -0.006 * smile, 0.002 * smile))
-    pose("Smile", move=(0, -0.022 * smile, -0.0039 * smile**1.97))
+    pose("Jaw", move=(0, -0.005 * smile, 0.002 * smile))
+    pose("Smile", move=(0, -0.0258 * smile, -0.0034 * smile**1.87))
     for s in (-1, 1):
         sh = str(s)
-        pose("Cheek" + sh, move=(s * smile * 0.002, smile * 0.006 - 0.00042 * s, 0.001))
+        pose(
+            "Cheek" + sh, move=(s * smile * 0.001, smile * -0.0068 - 0.0007 * s, 0.001)
+        )
         blink = 1 - ease(7.34, 7.657, t + 0.011 * s)
         for a in (8.72, 9.967, 11.026):
             blink += ease(a - 0.072, a, t + 0.006 * s) * (
@@ -2203,8 +2503,8 @@ def block(t):
                     (9.92, -0.243, 1.241, 0.324),
                     (10.34, -0.362, 1.463, 0.337),
                     (10.79, -0.599, 1.607, 0.082),
-                    (11.25, -0.608, 1.43, -0.155),
-                    (11.73, -0.592, 1.42, -0.197),
+                    (11.25, -0.564, 1.29, -0.268),
+                    (11.73, -0.572, 1.323, -0.234),
                     (12.54, -0.538, 1.582, -0.087),
                     (13.5, -0.533, 1.298, 0.243),
                 ],
@@ -2222,8 +2522,8 @@ def block(t):
                     (9.37, 1, 12, 12),
                     (10.09, -6, 9, 11),
                     (10.55, 3, -4, -35),
-                    (11.33, 2, 12, -28),
-                    (11.86, 1, 8, -21),
+                    (11.33, 2, -9, -38),
+                    (11.86, 1, -7, -34),
                     (12.43, 6, 6, -32),
                     (13.57, 0, 0, 13),
                 ],
@@ -2244,8 +2544,8 @@ def block(t):
                     (10.57, 0.623, 1.331, 0.095),
                     (10.93, 0.434, 1.229, 0.307),
                     (11.15, 0.349, 1.218, 0.417),
-                    (11.41, 0.388, 1.306, 0.501),
-                    (11.72, 0.418, 1.348, 0.473),
+                    (11.41, 0.309, 1.305, 0.585),
+                    (11.72, 0.322, 1.35, 0.537),
                     (12.27, 0.393, 1.319, 0.419),
                     (13.48, 0.482, 1.134, 0.25),
                 ],
@@ -2263,8 +2563,8 @@ def block(t):
                     (10.6, -29, -24, -24),
                     (10.98, -58, -61, -31),
                     (11.21, -44, -65, -39),
-                    (11.44, -7, -25, -59),
-                    (11.87, -9, -26, -55),
+                    (11.44, -12, -17, -40),
+                    (11.87, -9, -18, -35),
                     (12.24, -37, -53, -38),
                     (13.44, -26, -24, -22),
                 ],
@@ -2273,7 +2573,7 @@ def block(t):
         for j in range(4):
             id = "Finger%s.%d" % (s, j)
             if s > 0:
-                x = t - j * 0.042
+                x = t - j * 0.028
                 close = key(
                     x,
                     [
@@ -2284,15 +2584,15 @@ def block(t):
                         (9.28, 0.74),
                         (10.44, 0.27),
                         (10.92, 0.79),
-                        (11.23, 0.42),
-                        (11.355, 0.018),
+                        (11.18, 0.38),
+                        (11.31, 0.018),
                         (11.91, 0.087),
                         (12.52, 0.27),
                     ],
                 )[0]
-                spread = [28, 5, -13, -34][j] * (1 - 0.86 * close)
-                pose(id, 0, -(34 * close + [-9, -6, -2, 2][j]), spread)
-                pose(id + ".PIP", 0, -(61 * close + 5 + j * 2), 0)
+                spread = [30, 3, -20, -48][j] * (1 - 0.86 * close)
+                pose(id, 0, -(34 * close + [-13, -9, -2, 6][j]), spread)
+                pose(id + ".PIP", 0, -(61 * close + 4 + j * 1.2), 0)
                 pose(id + ".DIP", 0, -(31 * close + 2), 0)
             else:
                 grip = 3 * rise + 6 * sweep
@@ -2300,9 +2600,9 @@ def block(t):
                 pose(id + ".PIP", 0, [78, 80, 76, 68][j] + grip * 0.38, 0)
                 pose(id + ".DIP", 0, [57, 57, 56, 53][j], 0)
         if s > 0:
-            pose("Thumb1.0", 8 - 14 * close, -24 * close, 20 - 27 * close)
+            pose("Thumb1.0", 8 - 14 * close, -24 * close, 32 - 31 * close)
             pose("Thumb1.1", 2, -26 * close, 7 - 9 * close)
-            pose("Thumb1.2", 0, -19 * close, 12 - 15 * close)
+            pose("Thumb1.2", 0, -19 * close, 16 - 16 * close)
         else:
             pose("Thumb-1.0", 22, 4, 17)
             pose("Thumb-1.1", 7, -12, 26)
@@ -2316,8 +2616,8 @@ def block(t):
                     (8.7, -23, 14, -8),
                     (9.42, -35, 19, -5),
                     (10.45, -56, 24, 6),
-                    (11.24, -8, 5, -31),
-                    (11.8, -5, 7, -30),
+                    (11.24, -5, 2, -41),
+                    (11.8, -8, 7, -38),
                     (12.5, -19, 14, -13),
                     (13.4, -9, 7, 6),
                 ],
@@ -2331,8 +2631,8 @@ def block(t):
                     (8.78, -8, -6, 5),
                     (9.39, -18, -17, -15),
                     (10.39, 14, -21, -23),
-                    (11.35, -62, 12, 7),
-                    (11.84, -65, 16, 6),
+                    (11.35, -72, 7, 9),
+                    (11.84, -72, 6, 7),
                     (12.6, -21, 6, -5),
                     (13.5, -6, -6, -6),
                 ],
@@ -2349,13 +2649,13 @@ def block(t):
                     (8.68, 44 if s > 0 else 17, 0, 0),
                     (9.42, 41, 0, 5),
                     (10.49, 76 if s < 0 else 62, 0, 3),
-                    (11.3, 13 if s > 0 else 101, 0, 1),
-                    (11.84, 16 if s > 0 else 103, 0, 2),
+                    (11.3, 7 if s > 0 else 115, 0, 1),
+                    (11.84, 9 if s > 0 else 114, 0, 2),
                     (13.6, 13, 0, 0),
                 ],
             ),
         )
-        pose("Ankle" + sh, 18 + 7 * sin(3 * t) + 18 * accent, s * 9, 0)
+        pose("Ankle" + sh, 18 + 7 * sin(3 * t) + 28 * accent, s * 9, 0)
     amt = key(
         t,
         [
@@ -2376,49 +2676,12 @@ def block(t):
     pose("Solstice", 4 * sin(t * 5), 0, -3 + 6 * sin(t * 4))
 
 
-def secondary(t):
-    face = (xyz(head, (0, 1.562, 0)), xyz(head, (0, 1.672, -0.02)), 0.114)
-    torso = (xyz(body, (0, 1.05, 0)), xyz(body, (0, 1.344, 0)), 0.132)
-    legs = [
-        (
-            xyz("Thigh" + str(s), (s * 0.094, 0.894, 0.01)),
-            xyz("Thigh" + str(s), (s * 0.094, 0.515, 0.016)),
-            0.083,
-        )
-        for s in [-1, 1]
-    ]
-    for b in strips:
-        contacts = {
-            "skirt": legs,
-            "coat": legs,
-            "tail": [face, torso],
-            "fringe": [face],
-            "sleeve": [torso] + legs,
-            "ribbon": [face, torso] + legs,
-            "drop": [face],
-        }[b.kind]
-        b.bake(t, world, contacts, pose, 1 / sc.render.fps, substeps=3)
-
-
 for frame in [1, *range(253, 829), 1051]:
     t = (min(frame, 828) - 1) / sc.render.fps
     world.cache_clear()
     block(t)
-    secondary(t)
-for kind in sorted(set(b.kind for b in strips)):
-    group = [b for b in strips if b.kind == kind]
-    print(
-        "DYNAMICS",
-        kind,
-        len(group),
-        "peak offset",
-        round(max(b.lag for b in group), 4),
-        "relative stretch",
-        round(max(b.stretch for b in group), 6),
-        flush=True,
-    )
 rig.animation_data.action.name = "Starlit"
-sc.frame_set(687)
+sc.frame_set(490)
 ctx.view_layer.update()
 
 for area in ctx.screen.areas:
@@ -2433,6 +2696,7 @@ for area in ctx.screen.areas:
         sp.shading.show_cavity = True
 sc.view_settings.view_transform = "Standard"
 print("ASSET", len(pts), len(faces), len(bone), len(mats), flush=True)
+bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(D / "Haryeon.blend"), compress=True)
 bpy.ops.export_scene.gltf(
     filepath=str(A / "dancer.glb"),
@@ -2446,11 +2710,7 @@ bpy.ops.export_scene.gltf(
     export_yup=True,
     export_cameras=False,
 )
-with open(A / "dancer.glb", "rb") as fd:
-    fd.seek(12)
-    n = struct.unpack("<I", fd.read(4))[0]
-    fd.read(4)
-    d = json.loads(fd.read(n))
+d = write_rig(A / "dancer.glb", strips)
 print(
     "CLIPS",
     [(a["name"], len(a["channels"])) for a in d["animations"]],

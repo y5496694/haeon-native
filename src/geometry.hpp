@@ -1,5 +1,6 @@
 #pragma once
 #include "world.hpp"
+#include "secondary.hpp"
 namespace hn {
 struct Vertex {
     V p, n;
@@ -60,6 +61,7 @@ struct Weights {
     std::array<float, 4> weight{};
 };
 struct Model {
+    J secondary;
     vector<NodePose> nodes;
     vector<vector<Primitive>> parts;
     vector<Skin> skins;
@@ -86,6 +88,9 @@ struct Draw {
     vector<M> transforms;
 };
 struct Scene {
+    mutable std::map<string, StrandState> motion;
+    void follow(const Model&, const Entity&, int, vector<M>&) const;
+    J wind(World&, const J&) const;
     vector<Mesh> meshes;
     size_t generation = 0, pageEpoch = 0, fixed = 0;
     vector<int> unused;

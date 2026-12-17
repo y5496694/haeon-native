@@ -294,7 +294,10 @@ void Scene::reconcile(const World& w) {
         for (auto& [id, d] : p.values.fields())
             live[id] = p.serial;
     for (auto& [id, epoch] : tiles)
-        if (!live.contains(id) || live.at(id) != epoch) parts.erase(id);
+        if (!live.contains(id) || live.at(id) != epoch) {
+            parts.erase(id);
+            motion.erase(id);
+        }
     std::set<int> active;
     if (avatar >= 0) active.insert(avatar);
     for (auto& [key, page] : resident)
@@ -365,6 +368,7 @@ void Scene::collect(const World& w, float aspect, bool full, int height) {
                 const auto& model = models.at(part.model);
                 vector<NodePose> resolved;
                 auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);
+                if (part.definition == e.spec) follow(model, e, w.frame, pose);
                 for (size_t i = 0; i < model.nodes.size(); i++) {
                     auto& node = model.nodes[i];
                     if (node.mesh < 0) continue;

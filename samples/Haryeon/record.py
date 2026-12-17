@@ -3,10 +3,11 @@
 import base64
 import subprocess
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 
-def record(html, score, destination, fps=60, width=1920):
+def record(html, score, destination, fps=60, width=1920, forces=None):
     assert fps in (30, 60)
     total = int(fps * 17.5)
     with sync_playwright() as pw:
@@ -21,17 +22,19 @@ def record(html, score, destination, fps=60, width=1920):
         page.goto(Path(html).resolve().as_uri())
         page.wait_for_function("!!window.haeonSummon||window.fail", timeout=45000)
         page.evaluate(
-            """size=>{
+            """([size,forces])=>{
             const f=window.haeonSummon,c=f.canvas;
             if(f.offline)f.offline();
+            if(forces)f.wind(forces);
             c.width=size;c.height=size*9/16;
             window.grab=t=>{
               let info=f.render(t);
-              if(info.tick!==Math.round(t*60)||f.error())throw Error("Engine draw error at "+t);
-              return c.toDataURL("image/jpeg",.973).split(",")[1]
+              const jpg=c.toDataURL("image/jpeg",.973).split(",")[1];
+              if(info.tick!==Math.round(t*60)||f.error()||!jpg)throw Error("Engine draw error at "+t);
+              return jpg;
             }
         }""",
-            width,
+            [width, forces],
         )
         enc = subprocess.Popen(
             [

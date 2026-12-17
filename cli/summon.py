@@ -26,6 +26,28 @@ def module(name):
 def command(a):
     require(a.out, "Specify --out")
     require(not (a.face and a.hand), "Select either --face or --hand")
+    require(
+        a.action == "capture" or (a.advance is None and a.gust is None),
+        "Use --gust or --advance with capture",
+    )
+    require(
+        a.action != "build" or (a.wind is None and not a.no_physics),
+        "Use --wind or --no-physics with render or capture",
+    )
+    require(
+        not a.no_physics or (not a.wind and not a.gust and not a.advance),
+        "Wind requires physics",
+    )
+    require(a.advance is None or 0 <= a.advance <= 600, "Expected 0..600 steps")
+    require(not a.gust or a.advance != 0, "Use a positive --advance with --gust")
+    require(
+        all(math.isfinite(n) for v in (a.gust, a.wind) if v for n in v),
+        "Use finite wind components",
+    )
+    forces = {"enabled": not a.no_physics, "wind": a.wind or [1, 0, 0]}
+    settle = {"advance": a.advance if a.advance is not None else 12 if a.gust else 0}
+    if a.gust:
+        settle["gust"] = a.gust
     dest = Path(a.out).resolve()
     suffixes = {"build": (".html",), "capture": (".jpg", ".jpeg"), "render": (".mp4",)}
     require(
@@ -50,7 +72,7 @@ def command(a):
         if a.action == "render":
             require(shutil.which("ffmpeg"), "Install ffmpeg for video")
             return module("record").record(
-                page, ROOT / "assets/score.mp3", dest, a.fps, a.width
+                page, ROOT / "assets/score.mp3", dest, a.fps, a.width, forces
             )
         require(
             0 <= a.time <= 17.5 and math.isfinite(a.angle), "Invalid frame or angle"
@@ -65,13 +87,17 @@ def command(a):
                 tab.goto(page.as_uri())
                 tab.wait_for_function("!!window.haeonSummon?.offline", timeout=45000)
                 data = tab.evaluate(
-                    """([t,width,model,angle,face,hand])=>{
+                    """([t,width,model,angle,face,hand,forces,settle])=>{
                     const h=haeonSummon;
                     h.offline();
                     h.canvas.width=width;h.canvas.height=width*9/16;
+                    h.wind(forces);
+                    h.scene(t);
+                    const stats=h.wind(settle);
                     let info=h.render(t,model?'inspect':'film',{a:angle,b:.04,d:face?1.03:hand ? .57 : 3.58,y:face?1.55:1.04,focus:face?"face":hand});
-                    if(h.error())throw Error("WebGL draw error");
-                    return [info,h.canvas.toDataURL('image/jpeg',.973).split(',')[1]];
+                    const jpg=h.canvas.toDataURL('image/jpeg',.973).split(',')[1];
+                    if(h.error()||!jpg)throw Error("WebGL draw error");
+                    return [{...info,physics:stats},jpg];
                 }""",
                     [
                         a.time,
@@ -80,6 +106,8 @@ def command(a):
                         math.radians(a.angle),
                         a.face,
                         a.hand,
+                        forces,
+                        settle,
                     ],
                 )
                 dest.write_bytes(base64.b64decode(data[1]))

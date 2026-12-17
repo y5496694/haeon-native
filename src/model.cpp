@@ -96,6 +96,7 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
     Glb glb(file);
     auto& data = glb.root;
     Model m;
+    m.secondary=data.at("extras").at("haeonMotion");
     auto texture = [&](const J& desc) {
         if (!desc.has("index")) return string{};
         auto& ref = data.at("textures")[desc.integer("index")];

@@ -31,7 +31,7 @@ nav .round svg{width:1.6cqw;height:1.6cqw}
 #studio button{height:2.6cqw;font-size:max(10px,1.06cqw);min-height:22px;padding:0 1.11cqw}
 #studio input{width:22cqw;accent-color:var(--gold);cursor:pointer}
 #studio span{font-size:max(9px,.88cqw);font-variant-numeric:tabular-nums}
-#hint{position:absolute;bottom:4.27%;left:2.44%;font-size:max(9px,.85cqw);color:#fffee3;letter-spacing:.08em;text-shadow:0 1px 5px #040b23,0 1px 7px #040b23;pointer-events:none;transition:opacity 1s}
+#hint{position:absolute;bottom:12.3%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:max(10px,.85cqw);color:#fffee3;letter-spacing:.08em;text-shadow:0 1px 5px #040b23,0 1px 7px #040b23;pointer-events:none;transition:opacity 1s}
 [data-mode="film"] .brand,[data-mode="film"] #actions,[data-mode="film"] #view,[data-mode="inspect"] #actions,[data-mode="inspect"] #view,#frame:not([data-mode="film"]) .filmOnly,#frame:not([data-mode="inspect"]) .threeOnly,[data-mode="load"] button,[data-mode="load"] .brand{display:none!important}
 [data-mode="inspect"] canvas{cursor:grab}
 [data-mode="inspect"] canvas:active{cursor:grabbing}
@@ -42,12 +42,18 @@ nav .round svg{width:1.6cqw;height:1.6cqw}
 @media(max-width:650px){.brand small{font-size:1.22cqw}.brand strong{font-size:2.15cqw}#actions{bottom:10%;left:4.1%}#summon{min-height:24px;font-size:11px;min-width:23cqw}#view{min-height:22px}nav{top:3%}nav button{min-height:24px!important;font-size:10px}nav .round{min-width:24px}#hint{display:none}#studio{max-width:99%}#studio input{width:20cqw}#studio span{display:none}}
 #studio button[aria-pressed="true"]{border-color:#fbe6a7;background:#184861}
 @media(max-width:500px){#studio{gap:2px}#studio button{padding:0 1.1cqw;font-size:9px}#studio input{width:17cqw}}
+#physics[aria-pressed="true"]{background:#16465fdf;color:#ffedbf;border-color:#fbe6a7ad}
+#wind:disabled{opacity:.4;cursor:default}
+@media(max-width:540px){nav button.threeOnly{font-size:9px;padding:0 1.4cqw}nav{gap:1.1cqw}nav .round svg{width:12px;height:12px}}
+@container (max-width:880px){#hint{display:none}}
 </style></head><body>
 <div id="frame" data-mode="load"><canvas id="screen" width="1920" height="1080"></canvas><span id="note">별바다를 여는 중…</span>
 <div class="brand">
 <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18"/><path d="M24 1L29 18 47 24 29 29 24 47 19 29 1 24 19 18Z" fill="#163961"/><path d="M24 10L26 22 38 24 26 26 24 38 22 26 10 24 22 22Z" fill="#fff2c9"/><path d="M7 7L14 10 10 14ZM41 7L34 10 38 14ZM7 41L14 38 10 34ZM41 41L34 38 38 34Z"/></svg>
 <div><strong id="heading">별바다의 초대</strong><small>HAEON &nbsp;·&nbsp; NATIVE</small></div></div>
 <nav>
+<button id="physics" aria-pressed="true" class="threeOnly" title="실시간 물리 전환 (P)">물리 켬</button>
+<button id="wind" class="threeOnly" title="반대 방향으로 돌풍 보내기 (W)">돌풍 ←</button>
 <button id="back" class="threeOnly">돌아가기</button>
 <button class="filmOnly" id="skip">건너뛰기 <svg viewBox="0 0 24 24"><path d="M4 5L12 12 4 19 M12 5L20 12 12 19"/></svg></button>
 <button class="filmOnly round" id="pause" aria-label="일시 정지">Ⅱ</button>
@@ -56,7 +62,7 @@ nav .round svg{width:1.6cqw;height:1.6cqw}
 </nav>
 <div id="actions"><button id="summon"><svg viewBox="0 0 32 32"><path d="M16 1L19 11 27 5 21 13 31 16 21 19 27 27 19 21 16 31 13 21 5 27 11 19 1 16 11 13 5 5 13 11Z" fill="#c08c46"/><path d="M16 9L19 16 16 23 13 16Z" fill="ivory"/></svg><span id="startLabel">소환하기</span></button></div>
 <button id="view"><svg viewBox="0 0 24 24"><path d="M12 2L21 7V17L12 22 3 17V7ZM3 7L12 12 21 7M12 22V12"/></svg> 3D 감상</button>
-<div id="hint" class="threeOnly">드래그로 회전　·　휠로 확대</div>
+<div id="hint" class="threeOnly">드래그로 회전　·　휠로 확대　·　W 돌풍　·　P 물리</div>
 <div id="studio" class="threeOnly"><button id="spin">모션 재생</button><input id="scrub" aria-label="동작 시간" type="range" min="5.12" max="12.14" value="11.4" step=".01"><span id="stamp"></span><button id="speed" aria-label="재생 배속">1×</button><button id="face">얼굴</button><button id="hands" aria-label="손과 부채 번갈아 보기">손</button><button id="body">전신</button><button id="home">초기화</button></div>
 </div>
 <script>@@ENGINE@@</script>
