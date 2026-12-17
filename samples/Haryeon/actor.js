@@ -29,7 +29,7 @@ async function actorLayer(){
     N=normalize(pose*norm);
     uv=st;
     vec3 q=axes*(P-eye);
-    float w=st.x==2.?0.0:(st.x==5.?.00069:.00102);
+    float w=st.x==2.?0.0:(st.x>=5.?.00051:(st.x==4.?.00054:.00088));
     q+=outline*(axes*N)*w*min(1.75,.82+q.z*.24);
     gl_Position=vec4(q.xy/fov,1.001*q.z-.022,q.z);
  }`);
@@ -56,20 +56,44 @@ async function actorLayer(){
    if(family==2){
      vec3 skinShadow=mix(vec3(.835,.66,.72),vec3(1.),smoothstep(-.64,-.13,d));
      vec3 c=a*mix(skinShadow,vec3(1.),smoothstep(.25,.69,e));
+     vec2 q=vec2(abs(uv.x-.5),uv.y);
+     vec2 cheek=(q-vec2(.334,.402))*vec2(6.7,16.);
+     float flush=exp(-dot(cheek,cheek));
+     c=mix(c,vec3(1.,.48,.445),flush*.238);
+     float blush=sin(288.*(q.x-q.y*.46));
+     c-=vec3(0.,.064,.057)*flush*pow(max(0.,blush),6.);
+     float lip=length((q-vec2(0.,.77))*vec2(9.,20.));
+     c=mix(c,vec3(.993,.664,.62),.14*exp(-lip*lip));
+     c+=.038*vec3(.62,1.,.97)*smoothstep(.49,.69,uv.y)*smoothstep(.16,.26,q.x)*smoothstep(.36,.54,a.b);
      c+=vec3(.088,.099,.15)*pow(1.-e,4.);
      pixel=vec4(c,1.);return;
    }
    vec3 shadow=a*vec3(.644,.625,.816)+vec3(.015,.019,.049);
    vec3 c=mix(shadow,a,l)*(.962+.12*d)+.046*a*smoothstep(.72,.79,d);
-   float rim=pow(1.-e,3.5);
+   float rim=pow(1.-e,3.5)*(uv.x==4.?.31:1.);
    vec3 glint=mix(vec3(.08,.6,.97),vec3(1.,.68,.31),smoothstep(-.1,.4,-n.x));
    if(family==1){
-     c*=1.03+.02*sin(22.*uv.y);
+     c*=.997+.02*sin(22.*uv.y);
      float metallic=smoothstep(.12,.36,a.r-a.b)*smoothstep(.51,.9,a.r);
      c+=metallic*vec3(.47,.29,.12)*smoothstep(.51,.93,spec);
    }else if(uv.x==4.){
-     c=mix(a*vec3(.965,.787,.795),a,smoothstep(-.55,.055,d));
-     c+=vec3(.025,.02,.015)*smoothstep(.42,.47,d);
+     c=mix(a*vec3(.941,.632,.674),a,.47*smoothstep(-.57,.62,d)+.53*smoothstep(-.17,.015,d));
+     c+=vec3(.025,.013,.005)*smoothstep(.46,.71,d);
+     c=mix(c,vec3(.85,.36,.318),.159*pow(1.-e,1.4));
+   } else if(uv.x>=7.){
+     float strand=fract(uv.x)/.90;
+     float t=uv.y;
+     float ombre=smoothstep(.18,.89,t)*step(8.,uv.x);
+     float line=(sin(strand*72.)+sin(strand*118.+t*3.)*.56+sin(strand*26.))*smoothstep(.001,.028,1.-fwidth(strand)*19.);
+     float volume=pow(max(0.,1.-abs(2.*strand-1.)),.69);
+     vec3 fibre=mix(a,vec3(.049,.61,.69)+.11*l,ombre*(uv.x>9.?.99:.87));
+     c=fibre*(.59+.38*l+.17*volume+.048*line)+vec3(.012,.008,.052);
+     float h=dot(n,normalize(vec3(-.12,.98,.10)))+.027*line;
+     float satin=smoothstep(.24,.44,h)*(1.-smoothstep(.46,.58,h));
+     c+=vec3(.108,.096,.159)*(satin+.67*smoothstep(.59,.92,spec))*(.39+.61*e);
+     c+=vec3(.018,.103,.124)*ombre*(1.+l);
+     c+=vec3(.037,.03,.072)*volume*max(d,0.)+.105*pow(max(0.,spec),24.);
+     c+=.054*vec3(.9,.7,1.)*smoothstep(.879,.929,cos(59.*strand))*satin;
    } else if(uv.x==5.){
      float h=dot(n,normalize(vec3(.09,.97,.055)));
      c+=vec3(.092,.095,.178)*(smoothstep(.1,.39,h)-smoothstep(.42,.57,h))*(.37+.63*e);
@@ -83,7 +107,7 @@ async function actorLayer(){
    } else if(uv.x==3.){c=a*.98+vec3(.09,.16,.18)+.45*rim;}
    else if(uv.x==6.){c=mix(c,c*vec3(.56,1.03,1.15)+vec3(.04,.14,.23),uv.y*uv.y);}
    if(uv.x==2.)c=a;
-   else c+=rim*glint*.60+.035*glint;
+   else c+=rim*glint*(uv.x>=7.?.44:.57)+.023*glint;
    pixel=vec4(c,1.);
  }`);
  gl.linkProgram(program);
@@ -119,7 +143,7 @@ async function actorLayer(){
     let {eye,forward,up,right,fov}=r;
     if(inspect){
       const {a,b,d,y}=inspect,c=Math.cos(a),s=Math.sin(a),v=Math.sin(b),u=Math.cos(b);
-      eye=[d*s*u,y+d*v,d*c*u];forward=[-s*u,-v,-c*u];right=[c,0,-s];up=[-s*v,u,-c*v];
+      eye=[(inspect.x||0)+d*s*u,y+d*v,(inspect.z||0)+d*c*u];forward=[-s*u,-v,-c*u];right=[c,0,-s];up=[-s*v,u,-c*v];
       fov=39;
     }
     const ty=Math.tan(fov*Math.PI/360);

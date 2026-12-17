@@ -1314,7 +1314,8 @@ def parser():
             add("--time", type=float, default=11.4, help="Frame position in seconds, 0..17.5")
             add("--model", action="store_true", help="Orbit view instead of story camera")
             add("--angle", type=float,default=0, help="Model azimuth in degrees")
-            add("--face", action="store_true", help="Use portrait framing")
+            add("--face", action="store_true", help="Follow the head")
+            add("--hand", choices=("open", "fan"), help="Follow the open hand or the fan grip")
             add("--fps", type=int, choices=(30, 60), default=60)
             add("--width", type=int, choices=(1280,1920), default=1920)
             continue

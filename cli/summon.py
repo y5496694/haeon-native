@@ -25,6 +25,7 @@ def module(name):
 
 def command(a):
     require(a.out, "Specify --out")
+    require(not (a.face and a.hand), "Select either --face or --hand")
     dest = Path(a.out).resolve()
     suffixes = {"build": (".html",), "capture": (".jpg", ".jpeg"), "render": (".mp4",)}
     require(
@@ -64,20 +65,21 @@ def command(a):
                 tab.goto(page.as_uri())
                 tab.wait_for_function("!!window.haeonSummon?.offline", timeout=45000)
                 data = tab.evaluate(
-                    """([t,width,model,angle,face])=>{
+                    """([t,width,model,angle,face,hand])=>{
                     const h=haeonSummon;
                     h.offline();
                     h.canvas.width=width;h.canvas.height=width*9/16;
-                    let info=h.render(t,model?'inspect':'film',{a:angle,b:.04,d:face?1.03:3.58,y:face?1.55:1.04});
+                    let info=h.render(t,model?'inspect':'film',{a:angle,b:.04,d:face?1.03:hand ? .57 : 3.58,y:face?1.55:1.04,focus:face?"face":hand});
                     if(h.error())throw Error("WebGL draw error");
                     return [info,h.canvas.toDataURL('image/jpeg',.973).split(',')[1]];
                 }""",
                     [
                         a.time,
                         a.width,
-                        a.model or a.face or a.angle != 0,
+                        bool(a.model or a.face or a.hand or a.angle != 0),
                         math.radians(a.angle),
                         a.face,
+                        a.hand,
                     ],
                 )
                 dest.write_bytes(base64.b64decode(data[1]))

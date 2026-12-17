@@ -314,8 +314,14 @@ function playActor(t,f,inspect){
    if(t>7.5&&t<9.2)burst(t-7.74,fx,fy,.74,absGold);
    if(t>10.68){
      burst(t-10.71,fx,fy,.48,ice);
-     burst(t-11.28,hx,hy,.58,"#fff3c3");
+     burst(t-11.28,hx+90,hy-128,.33,"#fff3c3");
    }
+ }
+ if(inspect?.focus){
+    const key=inspect.focus;
+    const joint=name=>parts.find(b=>b.name===name).world;
+    const [x,y,z]=key==='face'?joint('Head'):key==='fan'?joint('Solstice'):joint('Finger1.1');
+    inspect={...inspect,x,y:y+(key==='face' ? .096 : 0),z};
  }
  const layer=actor.paint(f,canvas.width,canvas.height,inspect);
  if(!viewing){
@@ -337,13 +343,13 @@ function playActor(t,f,inspect){
     let k=ease(9.18,9.62,t);
     sun(fx,fy,26+21*sin(7*t),ice,t);
 
-    let v=ease(10.54,11.39,t),dx=hx+64;
-    let dy=hy-85+14*sin(t*6);
+    let v=ease(10.54,11.39,t),dx=hx+116;
+    let dy=hy-147+14*sin(t*6);
     let seek=ease(9.27,11.28,t);
     let sx=lerp(-171,dx,seek)+255*sin(t*4)*(1-seek);
     let sy=lerp(832,dy,seek)-443*sin(pi*seek);
-    swallow(t,sx,sy,127+25*cos(4*t),-.31+.2*sin(t*2));
-    sun(hx,hy,13+34*v+21*pulse(t-11.29,.22),ice,t*.68);
+    swallow(t,sx,sy,95+14*cos(4*t),-.31+.2*sin(t*2));
+    sun(dx,dy,5+9*v+12*pulse(t-11.29,.22),ice,t*.68);
 
     let trail=(t-9.16);
     over(waltz*.38);

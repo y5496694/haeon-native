@@ -1,20 +1,49 @@
 function img(name){const v=new Image();v.src="data:image/png;base64,"+FILES["assets/"+name+".png"];return v.decode().then(()=>v)}
+let recovering=false;
+function guardLayer(layer){
+ layer.gl.canvas.addEventListener('webglcontextlost',async e=>{
+   if(offline||recovering||layer!==actor)return;
+   e.preventDefault();
+   recovering=true;
+   const resume=mode==='film'&&!paused, t=resume?clock():0;
+   if(resume)song.pause();
+   try{
+      const fresh=await actorLayer();
+      if(fresh.gl.isContextLost())throw Error('WebGL을 다시 시작할 수 없습니다. 창을 새로고침해 주세요.');
+      actor=fresh;guardLayer(fresh);
+      performanceScale=.78;setSize();needsDraw=true;
+      if(resume&&mode==='film'&&!paused)playSound(t);
+   }catch(err){fatal(err)}
+   finally{recovering=false}
+ },{once:true})
+}
 async function init(){
  [actor,art,sky]=await Promise.all([actorLayer(),img("haryeon"),img("sky")]);
  document.getElementById("note").hidden=true;
+ guardLayer(actor);
  window.go=t=>render(t);
- window.haeonSummon={render,scene:actor.scene,pose:()=>actor.run({op:'pose',id:'Haryeon'}),error:()=>actor.gl.getError(),canvas};
+ window.haeonSummon={render,scene:(...args)=>actor.scene(...args),pose:()=>actor.run({op:'pose',id:'Haryeon'}),error:()=>actor.gl.getError(),canvas};
 }
 function fatal(e){window.fail=true;let note=document.getElementById('note');note.hidden=false;note.textContent=String(e);console.error(e.stack||e)}
 
 const $=id=>document.getElementById(id);
 let mode="load",offline=false,paused=false,drag=null,prior="poster",showingMotion=false,needsDraw=true,then=0,muted=false,idleAt=0;
-let shot=11.4,orbit,performanceScale=1,lastTick=0,slow=0,wall=0;
+let speed=1,shot=11.4,orbit,performanceScale=1,lastTick=0,slow=0,wall=0;
 const song=new Audio("data:audio/mpeg;base64,"+FILES["assets/score.mp3"]);
 song.preload='auto';song.volume=.89;
 const duration=17.5;
 const resetOrbit=()=>orbit={a:.05,b:.05,d:3.86,y:.908};
 resetOrbit();
+function selectLens(focus){
+ Object.assign(orbit,{focus,b:.04,d:focus==='face'?1.03:focus ? .57 : 3.86,y:focus==='face'?1.55:.908});
+ $('hands').textContent=focus==='open'?'부채':'손';
+ $('hands').setAttribute('aria-pressed',String(focus==='open'||focus==='fan'));
+ $('face').setAttribute('aria-pressed',String(focus==='face'));
+ needsDraw=true;
+}
+function resetStudio(){
+ resetOrbit();selectLens(null);shot=11.4;speed=1;$('speed').textContent='1×'
+}
 function setMode(next){
  mode=next;$('frame').dataset.mode=next;$('frame').classList.remove('dim');
  $('startLabel').textContent=mode==="award"?"다시 소환":"소환하기";
@@ -57,7 +86,7 @@ function pause(){
 function toggleStudio(){
  if(mode==='film'||mode==='load')return;
  if(mode==='inspect'){setMode(prior);return}
- prior=mode;setMode('inspect');resetOrbit();showingMotion=false;shot=11.4;$('spin').textContent='모션 재생'
+ prior=mode;setMode('inspect');resetStudio();showingMotion=false;$('spin').textContent='모션 재생'
 }
 function spin(){
  showingMotion=!showingMotion;$('spin').textContent=showingMotion?'멈춤':'모션 재생';
@@ -77,9 +106,11 @@ $('summon').onclick=start;
 $('view').onclick=toggleStudio;$('back').onclick=toggleStudio;
 $('spin').onclick=spin;
 $('scrub').oninput=()=>{if(showingMotion)spin();shot=+$('scrub').value;needsDraw=true};
-$('body').onclick=()=>{orbit.d=3.86;orbit.y=.908;orbit.b=.05;needsDraw=true};
-$('face').onclick=()=>{orbit.d=1.03;orbit.y=1.55;orbit.b=.04;needsDraw=true};
-$('home').onclick=()=>{if(showingMotion)spin();resetOrbit();shot=11.4;needsDraw=true};
+$('body').onclick=()=>selectLens(null);
+$('hands').onclick=()=>selectLens(orbit.focus==='open'?'fan':'open');
+$('speed').onclick=()=>{speed=speed===1 ? .5 : speed===.5 ? .25 : 1;$('speed').textContent=speed+'×';wake()};
+$('face').onclick=()=>selectLens('face');
+$('home').onclick=()=>{if(showingMotion)spin();resetStudio()};
 $('music').onclick=()=>{muted=!muted;song.muted=muted;$('music').classList.toggle('muted',muted);$('music').setAttribute("aria-pressed",String(muted))};
 $('skip').onclick=()=>{if(mode==='film'){if(!paused&&clock()<12.24)playSound(12.24);else stopAtEnd()}};
 $('pause').onclick=pause;
@@ -97,7 +128,7 @@ canvas.onpointermove=e=>{
  drag.x=e.clientX;drag.y=e.clientY;needsDraw=true;
 }
 canvas.onlostpointercapture=()=>drag=null;
-canvas.onwheel=e=>{if(mode==='inspect'){e.preventDefault();orbit.d=min(5,max(.7,orbit.d*Math.exp(.001*e.deltaY)));needsDraw=true}};
+canvas.onwheel=e=>{if(mode==='inspect'){e.preventDefault();orbit.d=min(5,max(orbit.focus ? .35 : .7,orbit.d*Math.exp(.001*e.deltaY)));needsDraw=true}};
 document.addEventListener('keydown',key);
 document.addEventListener('pointermove',wake);
 document.addEventListener('pointerdown',wake);
@@ -105,6 +136,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='fi
 window.addEventListener('resize',setSize);
 function update(now){
  if(offline)return;
+ if(recovering){requestAnimationFrame(update);return}
  const dt=Math.min(.1,(now-then)/1000);then=now;
  if(mode==='film'){
     let time=paused?lastTick:clock();
@@ -115,7 +147,7 @@ function update(now){
        performanceScale*=.78;slow=0;setSize();render(time)
     }
  }else if(mode==='inspect'){
-    if(showingMotion){shot+=dt;if(shot>12.14)shot=5.12;}
+    if(showingMotion){shot+=dt*speed;if(shot>12.14)shot=5.12;}
     if(now-idleAt>2400)$('hint').style.opacity=0;
     if(needsDraw||showingMotion){
       render(shot,'inspect',orbit);$('scrub').value=shot;$('stamp').textContent=shot.toFixed(2)+' s';
@@ -132,6 +164,6 @@ init().then(()=>{
  f.offline=()=>{offline=true;song.pause()};
  f.mode=()=>mode;
  f.start=start;
- f.read=()=>({mode,paused,motion:showingMotion,shot,orbit,time:mode==='film'?clock():song.currentTime});
+ f.read=()=>({mode,paused,motion:showingMotion,speed,shot,orbit,recovering,time:mode==='film'?clock():song.currentTime});
  requestAnimationFrame(update)
 }).catch(fatal);

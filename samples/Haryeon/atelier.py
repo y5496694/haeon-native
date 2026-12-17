@@ -1,6 +1,13 @@
 """Haryeon • Blender 4.3 procedural character atelier. Game coordinates +Y up, +Z towards audience."""
 
-import bpy, math, random, os, sys, json, struct
+import bpy
+import math
+import random
+import os
+import sys
+import json
+import struct
+from functools import lru_cache
 from math import sin, cos, pi, sqrt, exp, radians as rad
 from mathutils import Vector as V, Quaternion, Euler
 from pathlib import Path
@@ -11,9 +18,9 @@ A = D / "assets"
 A.mkdir(exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
-sc.render.fps = 30
+sc.render.fps = 60
 sc.frame_start = 1
-sc.frame_end = 526
+sc.frame_end = 1051
 r = random.Random(1125)
 TAU = 2 * pi
 ink = "171735"
@@ -49,7 +56,8 @@ def joint(n, p, at):
 
 root = joint("Voyager", None, (0, 0.92, 0))
 body = joint("Spine", root, (0, 1.0, 0))
-head = joint("Head", body, (0, 1.476, 0))
+throat = joint("Neck", body, (0, 1.404, 0))
+head = joint("Head", throat, (0, 1.476, 0))
 
 
 def cv(v):
@@ -134,9 +142,9 @@ def loft(b, c, rows, n=28, tag=0, flute=0):
 
 
 def orb(b, c, x, y, z, w, h=None, d=None, tag=0, n=14, turn=0):
-    if h == None:
+    if h is None:
         h = w
-    if d == None:
+    if d is None:
         d = w
 
     def surface(v, u):
@@ -356,353 +364,702 @@ def faceUV(v, u):
     return (0.50 + math.copysign(dx, x), 1 - interp)
 
 
+sys.path.insert(0, str(D))
+from dynamics import Strip  # noqa: E402
+
+strips = []
+
+
+def chain(name, base, path, kind, count):
+    obj = Strip(
+        joint,
+        name,
+        base,
+        [path(j / count)[:3] for j in range(count + 1)],
+        kind,
+        len(strips),
+    )
+    strips.append(obj)
+    return obj
+
+
+def cat(data, t):
+    n = len(data) - 1
+    return splined([(i / n, *p) for i, p in enumerate(data)], t)
+
+
+def samples(rows, n=30):
+    return [cat(rows, i / n) for i in range(n + 1)]
+
+
 def expression(t, u):
     x, y, z = headPoint(t, u)
     if abs(u - 0.5) > 0.25:
         return head
-    eyes = (
-        smooth((abs(x) - 0.006) / 0.017)
-        * smooth((0.114 - abs(x)) / 0.017)
-        * smooth((y - 1.55) / 0.025)
-        * smooth((1.633 - y) / 0.018)
+    s = str(1 if x >= 0 else -1)
+    brows = (
+        smooth((abs(x) - 0.002) / 0.014)
+        * smooth((0.116 - abs(x)) / 0.02)
+        * smooth((y - 1.61) / 0.012)
+        * smooth((1.657 - y) / 0.02)
     )
-    mouth = (
-        smooth((0.053 - abs(x)) / 0.021)
-        * smooth((y - 1.492) / 0.021)
-        * smooth((1.551 - y) / 0.017)
+    eye = (
+        smooth((abs(x) - 0.005) / 0.01)
+        * smooth((0.112 - abs(x)) / 0.019)
+        * smooth((y - 1.554) / 0.016)
+        * smooth((1.617 - y) / 0.013)
+        * (1 - brows)
     )
+    jaw = 0.55 * smooth((1.54 - y) / 0.028)
     return {
-        head: 1 - eyes - mouth,
-        ("Eye1" if x >= 0 else "Eye-1"): eyes,
-        "Smile": mouth,
+        head: max(0, 1 - brows - eye - jaw),
+        "Brow" + s: brows,
+        "Eye" + s: eye,
+        "Jaw": jaw,
     }
 
 
-grid(expression, "Portrait", 81, 114, headPoint, faceUV, False)
+joint("Jaw", head, (0, 1.55, 0.014))
 
 
-# head cap and layered curved locks
-def cap(v, u):
-    a = TAU * u
-    t = 0.001 + v * (1.15 + 1.05 * (1 - cos(a)) * 0.5 + 0.11 * sin(a * 5))
-    return (
-        0.137 * sin(t) * sin(a),
-        1.625 + 0.163 * cos(t),
-        0.144 * sin(t) * cos(a) - 0.016,
+def cleanUV(v, u):
+    a, b = faceUV(v, u)
+    if 1 - b > 0.709:
+        b = 1 - (0.709 - 0.013 * smooth(((1 - b) - 0.709) / 0.226))
+    return a, b
+
+
+grid(expression, "Portrait", 113, 152, headPoint, cleanUV, False)
+
+
+def surfaceZ(x, y):
+    radius = splined(profile, y)[0]
+    return headPoint(
+        (y - 1.48) / 0.282, 0.5 + math.asin(min(0.999, max(-0.999, x / radius))) / TAU
+    )[2]
+
+
+# Real moving lids cover a stationary iris. The lash edge remains thick at full closure.
+for s in [-1, 1]:
+    sh = str(s)
+    joint("Brow" + sh, head, (0.053 * s, 1.63, 0.11))
+    upper = joint("Lid" + sh, head, (0.052 * s, 1.609, 0.121))
+    lower = joint("Under" + sh, head, (0.052 * s, 1.569, 0.115))
+    for top, jname in [(True, upper), (False, lower)]:
+
+        def lid(t, u):
+            x = 0.009 + 0.097 * u
+            dy = sin(u * pi)
+            base = 1.576 + 0.003 * u - 0.003 * dy
+            y = base + (0.036 if top else -0.013) * dy**0.66
+            # Hidden when open, pushed forward into contact when closing.
+            y = lerp(y, 1.626 if top else 1.558, t)
+            z = surfaceZ(x, y) - 0.00076 - 0.0016 * t
+            return (s * x, y, z)
+
+        def lidweight(t, u):
+            w = sin(pi * u) ** 0.66 * (1 - t**1.65)
+            return {head: 1 - w, jname: w}
+
+        grid(
+            lidweight,
+            "Portrait",
+            10,
+            40,
+            lid,
+            lambda t, u: (
+                0.5 + 0.035 * s * u,
+                0.61 + 0.036 * t if top else 0.45 - 0.017 * t,
+            ),
+            False,
+            top != (s > 0),
+        )
+
+    def lash(t, u):
+        x = 0.014 + 0.087 * t
+        y = 1.576 + 0.003 * t - 0.003 * sin(pi * t) + 0.0355 * sin(pi * t) ** 0.66
+        return x * s, y, surfaceZ(x, y) - 0.00103
+
+    def lashW(t, u):
+        w = sin(pi * t) ** 0.66
+        return {head: 1 - w, upper: w}
+
+    tube(
+        lashW,
+        "291734",
+        [
+            (
+                *lash(i / 40, 0),
+                0.00006 + 0.0024 * sin(pi * i / 40) ** 0.67 * (0.59 + i / 40),
+            )
+            for i in range(41)
+        ],
+        8,
+        0.5,
+        2,
+    )
+    for j in range(4):
+        t = 0.705 + j * 0.045
+        x, y, z = lash(t, 0)
+        tube(
+            lashW(t, 0),
+            "291734",
+            [
+                (x, y, z, 0.0016),
+                (x + s * 0.005, y + 0.001, z - 0.003, 0.001),
+                (x + s * 0.012, y + 0.006, z - 0.009, 0.0001),
+            ],
+            6,
+            0.51,
+            2,
+        )
+# Animated arched smile with separate corners, ivory upper teeth and a warm tongue.
+for s in [-1, 1]:
+    joint("Cheek" + str(s), head, (s * 0.027, 1.533, 0.11))
+
+
+def lip(v, u):
+    a = u * 2 - 1
+    soft = 1 - a * a
+    x = a * 0.027
+    y = 1.533 + soft * (0.0009 - 0.0016 * v)
+    z = surfaceZ(x, y) + 0.00112
+    return (x, y, z)
+
+
+def lipskin(v, u):
+    a = abs(2 * u - 1)
+    c = a * a
+    return {
+        "Smile": (1 - c) * v,
+        head: (1 - c) * (1 - v),
+        "Cheek" + str(1 if u >= 0.5 else -1): c,
+    }
+
+
+def inlay(color, lower, upper, depth):
+    def layer(v, u):
+        x, y, z = lip(lerp(lower(u), upper(u), v), u)
+        return x, y, z + depth
+
+    grid(
+        lambda v, u: lipskin(lerp(lower(u), upper(u), v), u),
+        color,
+        6,
+        36,
+        layer,
+        2,
+        False,
+        True,
     )
 
 
-grid(head, hair, 21, 56, cap, 5, True, True)
+inlay("7a2438", lambda u: 0, lambda u: 1, 0)
+inlay("ffeddf", lambda u: 0.018, lambda u: 0.051 + 0.099 * sin(pi * u), 0.00041)
+inlay("ed7674", lambda u: 0.987 - 0.49 * (sin(pi * u) ** 1.64), lambda u: 0.99, 0.00053)
+for edge in [0, 1]:
+    tube(
+        lambda v, u: lipskin(edge, v),
+        "51182c" if not edge else "c15a5a",
+        [(*lip(edge, i / 40), 0.00079 if not edge else 0.0004) for i in range(41)],
+        6,
+        0.78,
+        2,
+    )
+# Slight return to the jaw, visible at grazing angles.
+for edge in (0, 1):
+
+    def skinEdge(t, u):
+        x, y, z = lip(edge, u)
+        return x, y, z - 0.007 * t
+
+    grid(
+        lambda t, u: lipskin(edge, u),
+        "e69286" if edge else "762f33",
+        2,
+        36,
+        skinEdge,
+        2,
+        False,
+    )
 
 
-def strand(b, rows, c=hair, thin=0.44, streak=True):
-    tube(b, c, rows, 12, thin, 5)
-    if streak:
-        rows2 = [
-            (x - w * 0.22, y, z + w * thin * 0.967, w * 0.051) for x, y, z, w in rows
-        ]
-        tube(b, sheen, rows2, 5, 0.33, 5)
+# Soft hair cards with volumetric, lenticular cross sections. UV.x stores the family and transverse position.
+def cap(v, u):
+    a = TAU * u
+    t = 0.001 + v * (1.024 + 1.32 * (1 - cos(a)) * 0.5 + 0.05 * sin(a * 5))
+    return (
+        0.139 * sin(t) * sin(a),
+        1.622 + 0.167 * cos(t),
+        0.147 * sin(t) * cos(a) - 0.016,
+    )
 
 
-def lock(b, rows, c, thin=0.32, stripe=True):
-    strand(b, rows, c, thin, False)
-    if stripe:
-        for z in [-0.57, 0.36]:
-            parts = [
-                (x + z * w, y, d + 0.88 * thin * w, max(0.00008, w * 0.021))
-                for x, y, d, w in rows
-            ]
-            tube(b, "413e68" if z < 0 else ink, parts, 5, 0.54, 5)
+grid(head, ink, 27, 64, cap, 5, True, True)
 
 
-# Flared swept fringe with an offset part, fine tips, and flowing side locks.
-for s in [-1, 1]:
-    for j in range(5):
-        w = [0.019, 0.025, 0.027, 0.024, 0.025][j]
-        y = [1.632, 1.645, 1.646, 1.613, 1.571][j] + (0.006 if s > 0 else 0)
-        # Short fine tips peel away from the forehead instead of crossing the eyes.
-        x = [0.028, 0.058, 0.094, 0.119, 0.135][j]
-        side = 0.013 * (1 - j / 4)
-        rows = [
-            (0.014, 1.752, -0.036, 0.001),
-            (0.018 + s * (0.019 + j * 0.007), 1.75, 0.061, w),
-            (0.019 + s * (0.021 + j * 0.013), 1.720, 0.114 - j * 0.009, w * 1.24),
-            (side + s * (0.011 + 0.021 * j), 1.689, 0.142 - j * 0.011, w * 1.09),
-            (
-                side + s * (x * 0.68),
-                1.669 + (y - 1.64) * 0.42,
-                0.146 - j * 0.009,
-                w * 0.76,
-            ),
-            (side + s * (x * 0.83), y + 0.015, 0.139 - j * 0.01, w * 0.36),
-            (side + s * x, y, 0.134 - j * 0.01, 0.0002),
-        ]
-        lock(head, rows, [hair, "302d54", "2c284e", hair, ink][j], 0.49, j < 3)
-    for j in range(3):
+def lock(b, rows, c=hair, thin=0.44, end=0, fine=True, n=32):
+    path = samples(rows, n) if len(rows) < 12 else rows
+    tube(
+        b,
+        c,
+        path,
+        14 if fine else 10,
+        thin,
+        lambda t, u: (7 + end + 0.45 * (1 + sin(TAU * u)), 1 - t),
+    )
+    if fine:
+        for dx, col in [(-0.62, "393658"), (0.73, "171830")]:
+            lip = []
+            for i, (x, y, z, w) in enumerate(path):
+                tangent = V(path[min(len(path) - 1, i + 1)][:3]) - V(
+                    path[max(i - 1, 0)][:3]
+                )
+                delta = tangent.normalized().cross(V((0, 0, 1))).normalized()
+                e = V((x, y, z)) + w * (
+                    delta * dx + V((0, 0, thin * sqrt(1 - dx * dx)))
+                )
+                lip.append((*e, max(0.00003, w * 0.019)))
+            tube(b, col, lip, 5, 0.44, lambda t, u: (7 + end + 0.15, 1 - t))
+
+
+# Side part, long brush-like points and a softly curved line at the temples.
+for s in (-1, 1):
+    for i in range(8):
+        a = (1.09 + i * 0.285) * s
+        start = (0.009, 1.776, -0.023, 0.017)
         lock(
             head,
             [
-                (0.012 * s, 1.746, -0.02, 0.013),
-                (0.089 * s, 1.726, 0.065, 0.032),
-                (0.122 * s, 1.66, 0.067 - 0.025 * j, 0.026),
-                ((0.105 + 0.009 * j) * s, 1.594, 0.076 - 0.028 * j, 0.019),
-                ((0.112 + 0.016 * j) * s, 1.534, 0.088 - 0.022 * j, 0.014),
-                ((0.095 + 0.019 * j) * s, 1.478, 0.094 - 0.02 * j, 0.012),
-                ((0.125 + 0.018 * j) * s, 1.418 - 0.012 * j, 0.092 - 0.058 * j, 0.007),
-                ((0.15 + 0.019 * j) * s, 1.385 - 0.014 * j, 0.046, 0.00016),
+                start,
+                (0.097 * sin(a), 1.745, 0.096 * cos(a) - 0.017, 0.038),
+                (0.128 * sin(a), 1.658, 0.131 * cos(a) - 0.017, 0.044),
+                (0.132 * sin(a), 1.579, 0.13 * cos(a) - 0.023, 0.032),
+                (0.112 * sin(a), 1.506, 0.098 * cos(a) - 0.034, 0.021),
+                (0.146 * sin(a), 1.472 + 0.03 * sin(i), 0.12 * cos(a) - 0.035, 0.0002),
             ],
-            ink if j == 2 else hair,
-            0.54,
-        )
-    for j in range(6):
-        a = 1.37 + j * 0.31
-        strand(
-            head,
-            [
-                (0.02 * s, 1.752, -0.02, 0.012),
-                (0.099 * s * sin(a), 1.734, 0.101 * cos(a) - 0.02, 0.035),
-                (0.135 * s * sin(a), 1.64, 0.137 * cos(a) - 0.024, 0.043),
-                (0.12 * s * sin(a), 1.524, 0.119 * cos(a) - 0.023, 0.032),
-                (
-                    0.110 * s * sin(a),
-                    1.459 + 0.037 * cos(j),
-                    0.083 * cos(a) - 0.019,
-                    0.016,
-                ),
-                (
-                    0.137 * s * sin(a),
-                    1.417 + 0.037 * cos(j),
-                    0.086 * cos(a) - 0.016,
-                    0.0001,
-                ),
-            ],
-            hair,
-            0.72,
+            hair if i % 2 else ink,
+            0.65,
+            0,
             False,
+            19,
         )
-    ear = joint("Earring" + str(s), head, (s * 0.119, 1.552, 0.05))
-    line(ear, gold, (s * 0.12, 1.555, 0.053), (s * 0.131, 1.46, 0.069), 0.0019)
-    orb(ear, lightgold, s * 0.12, 1.55, 0.053, 0.007, tag=1)
-    jewel(ear, 0.131 * s, 1.463, 0.07, 0.54)
-    tube(
-        ear,
-        red,
-        [
-            (0.13 * s, 1.46, 0.068, 0.004),
-            (0.133 * s, 1.437, 0.07, 0.006),
-            (0.136 * s, 1.408, 0.071, 0.0021),
-        ],
-        7,
-        0.72,
+    for j in range(3):
+        rows = [
+            (0.016, 1.751, -0.018, 0.008),
+            (0.066 * s, 1.731, 0.07 - j * 0.022, 0.038),
+            (0.106 * s, 1.67, 0.088 - j * 0.031, 0.032),
+            ((0.115 + j * 0.012) * s, 1.6, 0.078 - j * 0.025, 0.018),
+            ((0.099 + j * 0.021) * s, 1.545, 0.093 - j * 0.039, 0.014),
+            ((0.098 + j * 0.023) * s, 1.513 - j * 0.011, 0.103 - j * 0.038, 0.008),
+            ((0.078 + j * 0.031) * s, 1.5 - j * 0.022, 0.12 - j * 0.03, 0.0001),
+        ]
+        b = (
+            chain("Temple%d.%d." % (s, j), head, lambda v: cat(rows, v), "fringe", 3)
+            if j != 1
+            else head
+        )
+        lock(b, rows, [hair, "1b1b37", hair][j], 0.57)
+    for i in range(2):
+        rows = [
+            (0.122 * s, 1.613, 0.019, 0.011),
+            (0.127 * s, 1.552, 0.021 - i * 0.02, 0.021),
+            (0.151 * s, 1.486, 0.041 + i * 0.009, 0.016),
+            (0.13 * s, 1.431 - i * 0.01, 0.063 + i * 0.026, 0.014),
+            (0.157 * s, 1.384 - i * 0.02, 0.075, 0.01),
+            (0.216 * s, 1.341, 0.09, 0.006),
+            (0.24 * s, 1.36, 0.091, 0.0001),
+        ]
+        b = chain("Wisp%d.%d." % (s, i), head, lambda v: cat(rows, v), "fringe", 4)
+        lock(b, rows, hair, 0.44, 2, True)
+    # Filigree earrings and articulated tassels
+    ex = 0.136 * s
+    rows = [
+        (0.119 * s, 1.555, 0.039),
+        (ex, 1.507, 0.081),
+        (ex, 1.464, 0.085),
+        (s * 0.144, 1.395, 0.09),
+    ]
+    e = chain("Earring%d." % s, head, lambda t: cat(rows, t), "drop", 3)
+    line(e, gold, rows[0], rows[1], 0.0017)
+    orb(e(0), gold, *rows[0], 0.008, tag=1)
+    for i in (-1, 1):
+        tube(
+            e(0.41),
+            gold,
+            [
+                (ex, 1.52, 0.082, 0.001),
+                (ex + 0.012 * i, 1.49, 0.084, 0.002),
+                (ex, 1.458, 0.086, 0.0008),
+            ],
+            7,
+            tag=1,
+        )
+    jewel(e(0.53), ex, 1.485, 0.086, 0.39)
+    for k in range(5):
+        tube(
+            lambda t, u: e(0.61 + 0.39 * t),
+            [red, wine, rose][k % 3],
+            [
+                (ex, 1.457, 0.085, 0.001),
+                (ex + 0.006 * cos(2 * k), 1.416, 0.09 + 0.006 * sin(2 * k), 0.0039),
+                (
+                    s * 0.145 + 0.013 * cos(2 * k),
+                    1.391 + 0.006 * cos(k),
+                    0.09 + 0.008 * sin(2 * k),
+                    0.0002,
+                ),
+            ],
+            6,
+            0.7,
+        )
+for s in (-1, 1):
+    for j in range(3):
+        x = 0.026
+        top = 1.793 - 0.013 * j
+        rows = [
+            (x, 1.746, -0.061, 0.004),
+            (x + 0.046 * s, top - 0.021, 0.018, 0.029),
+            (x + 0.081 * s, top - 0.059, 0.074, 0.035),
+            (0.128 * s, 1.663 + 0.008 * j, 0.089 - 0.013 * j, 0.024),
+            (0.128 * s, 1.608 + 0.007 * j, 0.073 - 0.013 * j, 0.015),
+            ((0.154 + j * 0.008) * s, 1.566, 0.044 - j * 0.021, 0.0001),
+        ]
+        lock(head, rows, [hair, ink, "23223e"][j], 0.59)
+# Forelock keeps the eyebrows and both eyes visible.
+bangs = [
+    [
+        (0.012, 1.723, 0.029, 0.008),
+        (-0.041, 1.766, 0.063, 0.042),
+        (-0.09, 1.732, 0.103, 0.036),
+        (-0.12, 1.665, 0.118, 0.022),
+        (-0.127, 1.604, 0.089, 0.013),
+        (-0.155, 1.57, 0.057, 0.00015),
+    ],
+    [
+        (0.018, 1.732, 0.038, 0.003),
+        (-0.024, 1.761, 0.098, 0.029),
+        (-0.064, 1.716, 0.143, 0.029),
+        (-0.086, 1.66, 0.135, 0.019),
+        (-0.107, 1.62, 0.121, 0.008),
+        (-0.135, 1.614, 0.083, 0.0001),
+    ],
+    [
+        (0.019, 1.743, 0.052, 0.001),
+        (-0.02, 1.748, 0.11, 0.027),
+        (-0.036, 1.693, 0.151, 0.022),
+        (-0.036, 1.654, 0.155, 0.016),
+        (-0.023, 1.632, 0.151, 0.009),
+        (-0.003, 1.622, 0.146, 0.0001),
+    ],
+    [
+        (0.01, 1.742, 0.05, 0.005),
+        (-0.004, 1.735, 0.109, 0.019),
+        (-0.008, 1.702, 0.141, 0.015),
+        (0.002, 1.659, 0.147, 0.009),
+        (0.023, 1.642, 0.137, 0.0001),
+    ],
+    [
+        (0.014, 1.747, 0.024, 0.008),
+        (0.044, 1.737, 0.083, 0.029),
+        (0.066, 1.695, 0.136, 0.023),
+        (0.091, 1.66, 0.132, 0.019),
+        (0.126, 1.639, 0.106, 0.015),
+        (0.16, 1.648, 0.077, 0.0001),
+    ],
+    [
+        (0.014, 1.74, 0.018, 0.002),
+        (0.049, 1.743, 0.096, 0.026),
+        (0.079, 1.704, 0.131, 0.021),
+        (0.109, 1.679, 0.123, 0.014),
+        (0.13, 1.672, 0.109, 0.008),
+        (0.151, 1.685, 0.09, 0.0002),
+    ],
+]
+for j, path in enumerate(bangs):
+    lock(
+        head,
+        path,
+        ["232143", "242240", "242141", "1b1938", "292447", "2b2747"][j],
+        0.49,
     )
-lock(
-    head,
-    [
-        (0.019, 1.76, 0.016, 0.005),
-        (0.012, 1.752, 0.089, 0.023),
-        (-0.016, 1.681, 0.147, 0.018),
-        (-0.042, 1.643, 0.142, 0.009),
-        (-0.069, 1.634, 0.136, 0.0001),
-    ],
-    "2c2957",
-    0.34,
-)
-lock(
-    head,
-    [
-        (0.02, 1.779, 0.016, 0.0005),
-        (0.041, 1.796, 0.064, 0.002),
-        (0.056, 1.777, 0.094, 0.002),
-        (0.059, 1.752, 0.107, 0.0002),
-    ],
-    sheen,
-    0.8,
-    False,
-)
-lock(
-    head,
-    [
-        (-0.001, 1.769, 0.046, 0.001),
-        (-0.063, 1.76, 0.095, 0.0016),
-        (-0.116, 1.708, 0.097, 0.002),
-        (-0.124, 1.581, 0.102, 0.0001),
-    ],
-    sheen,
-    0.72,
-    False,
-)
+    for off in (-1, 1):
+        wisp = [
+            (x + 0.009 * off, y + 0.004 * off, z + 0.009, w * 0.068)
+            for x, y, z, w in path
+        ]
+        wisp[-1] = (
+            wisp[-1][0] + 0.009 * off,
+            wisp[-1][1] - 0.009,
+            wisp[-1][2] - 0.003,
+            0.0001,
+        )
+        lock(head, wisp, ink, 0.71, 0, False)
 for j in range(3):
     lock(
         head,
         [
-            (-0.025, 1.753, 0.007, 0.007),
-            (-0.071 - j * 0.009, 1.737, 0.072, 0.018),
-            (-0.091 - j * 0.011, 1.705, 0.10, 0.018),
-            (-0.111 - j * 0.006, 1.641, 0.093, 0.014),
-            (-0.098 - j * 0.009, 1.584, 0.091, 0.006),
-            (-0.12 - j * 0.004, 1.536, 0.103, 0.00004),
+            (0.016, 1.735, 0.041, 0.0002),
+            (-0.024, 1.797 + 0.009 * j, 0.091, 0.004),
+            (-0.079, 1.781, 0.107 + 0.011 * j, 0.005 - j * 0.0017),
+            (-0.155 + 0.01 * j, 1.661 + 0.019 * j, 0.103, 0.0019),
+            (-0.169 + 0.016 * j, 1.581, 0.083, 0.0001),
         ],
-        "252344",
-        0.69,
+        hair,
+        0.76,
+        0,
+        False,
     )
-# Curls around the crown and along the cheek
-for s in [-1, 1]:
+for s in (-1, 1):
     lock(
         head,
         [
-            (0.075 * s, 1.71, 0.05, 0.003),
-            (0.127 * s, 1.638, 0.085, 0.0032),
-            (0.137 * s, 1.55, 0.09, 0.003),
-            (0.144 * s, 1.49, 0.11, 0.0022),
-            (0.182 * s, 1.45, 0.087, 0.0013),
-            (0.199 * s, 1.478, 0.061, 0.0001),
+            (0.123 * s, 1.673, 0.069, 0.001),
+            (0.164 * s, 1.612, 0.044, 0.003),
+            (0.174 * s, 1.551, 0.051, 0.002),
+            (0.129 * s, 1.524, 0.064, 0.0001),
         ],
         hair,
-        0.68,
+        0.49,
+        0,
         False,
     )
-flower(head, 0.111, 1.711, 0.114, 1.04)
-flower(head, 0.142, 1.668, 0.093, 0.64)
-for j in range(4):
+
+
+# Camellia, gilt comb and a small repoussé swallow
+def camellia(b, x, y, z, k):
+    for j in range(3):
+        for i in range(6):
+            ang = TAU * i / 6 + j * 0.57
+
+            def petal(t, u):
+                a = ang + (u - 0.5) * (1.68 - 0.57 * t) + 0.41 * t
+                radius = (
+                    (0.006 + 0.046 * t)
+                    * (1 - 0.235 * j)
+                    * (1 - 0.175 * (2 * u - 1) ** 2)
+                )
+                return (
+                    x + k * radius * cos(a),
+                    y + k * radius * sin(a),
+                    z
+                    + k
+                    * (
+                        0.013 * j
+                        + 0.013 * t
+                        + 0.006 * cos(TAU * u) * t
+                        + 0.004 * sin(4 * pi * u) * t * t
+                    ),
+                )
+
+            grid(b, [wine, "c41333", "f13742"][j], 6, 9, petal, 0, False)
+    for i in range(15):
+        a = TAU * i / 15
+        orb(
+            b,
+            lightgold,
+            x + 0.008 * k * cos(a),
+            y + 0.007 * k * sin(a),
+            z + 0.044 * k,
+            k * (0.0017 + 0.001 * (i % 2)),
+            tag=1,
+            n=7,
+        )
+    orb(b, gold, x, y, z + 0.042 * k, k * 0.0066, tag=1, n=8)
+
+
+camellia(head, 0.118, 1.718, 0.113, 0.95)
+for j in range(6):
     tube(
         head,
         gold,
         [
-            (0.124, 1.692, 0.079, 0.005),
-            (0.154 + j * 0.004, 1.713 - j * 0.007, 0.078, 0.009),
-            (0.178 + j * 0.009, 1.756 - j * 0.021, 0.068, 0.0001),
+            (0.118, 1.685, 0.094, 0.001),
+            (0.137 + 0.004 * j, 1.678 + 0.005 * j, 0.098, 0.006),
+            (0.137 + 0.009 * j, 1.645 + 0.008 * j, 0.089, 0.0002),
         ],
-        7,
-        0.24,
+        8,
+        0.47,
         1,
     )
-orb(head, red, 0, 1.749, -0.108, 0.069, 0.067, 0.051, 0)
-band(head, gold, 1.77, 0.063, 0.054, 0.016, -0.114)
-# high ponytail, 4-link chain with teal lining and red filaments
-anchors = [
-    (0, 1.748, -0.126),
-    (0.18, 1.728, -0.30),
-    (0.364, 1.505, -0.406),
-    (0.61, 1.278, -0.473),
-]
-for i, a in enumerate(anchors):
-    joint("Silk" + str(i), head if i == 0 else "Silk" + str(i - 1), a)
-
-
-def silk(v, u):
-    t = min(3, v * 4.3)
-    j = int(t)
-    if j >= 3:
-        return "Silk3"
-    return {"Silk" + str(j): 1 - (t - j), "Silk" + str(j + 1): t - j}
-
-
-for j in range(23):
-    k = (j - 11) / 11
-    path = []
-    for i in range(34):
-        t = i / 33
-        x = (
-            (0.907 + 0.19 * sin(j * 2.35)) * t
-            + 0.069 * sin(t * TAU * 1.3)
-            + k * (0.021 + 0.12 * t)
-        )
-        y = (
-            1.753
-            + 0.113 * sin(t * TAU * 1.2)
-            - (0.749 + 0.149 * cos(j * 1.2)) * t
-            + 0.041 * k
-            + 0.072 * t * sin(j + t * 9)
-        )
-        z = -0.13 - 0.382 * sin(2.12 * t) + 0.031 * cos(t * 6 + j)
-        path.append(
-            (
-                x,
-                y,
-                z,
-                max(
-                    0.0004,
-                    smooth(t / 0.085)
-                    * (0.046 + 0.020 * cos(j))
-                    * sin((0.18 + 0.82 * t) * pi) ** 0.90,
-                ),
-            )
-        )
-    strand(
-        silk,
-        path,
-        [ink, hair, teal, sheen, hair, "157b94", hair][j % 7],
-        0.56,
-        j % 4 == 0,
-    )
-
-for j in range(4):
-    lockPath = []
-    for i in range(41):
-        t = i / 40
-        x = 0.962 * t + 0.084 * sin(7.13 * t) + (-0.084 + j * 0.048) * smooth(t / 0.21)
-        y = (
-            1.74
-            + 0.132 * sin(t * 7.72)
-            - 0.76 * t
-            + 0.035 * (j - 1.5) * smooth(t / 0.21)
-        )
-        z = -0.137 - 0.382 * sin(2.1 * t) + 0.011 * j
-        lockPath.append(
-            (
-                x,
-                y,
-                z,
-                max(
-                    0.0006,
-                    smooth(t / 0.088) * 0.081 * sin((0.11 + 0.89 * t) * pi) ** 0.79,
-                ),
-            )
-        )
-    strand(silk, lockPath, [ink, hair, hair, "15416b"][j], 0.61, False)
-
-# Fine flyaway hair, a satin bow and its gold binding.
-for s in (-1, 1):
-    tube(
-        head,
-        red,
-        [
-            (0, 1.74, -0.13, 0.015),
-            (0.074 * s, 1.803, -0.133, 0.039),
-            (0.103 * s, 1.791, -0.141, 0.024),
-            (0.04 * s, 1.744, -0.133, 0.022),
-        ],
-        11,
-        0.47,
-    )
+for j in range(5):
     tube(
         head,
         gold,
         [
-            (0, 1.742, -0.12, 0.0026),
-            (0.074 * s, 1.806, -0.112, 0.003),
-            (0.112 * s, 1.789, -0.132, 0.002),
-            (0.04 * s, 1.744, -0.108, 0.001),
+            (0.161, 1.723, 0.086, 0.004),
+            (0.157 + j * 0.005, 1.744, 0.084, 0.005),
+            (0.139 + j * 0.011, 1.779 - j * 0.007, 0.078, 0.00015),
+        ],
+        6,
+        0.57,
+        1,
+    )
+tube(
+    head,
+    gold,
+    [
+        (0.146, 1.718, 0.08, 0.001),
+        (0.161, 1.725, 0.087, 0.007),
+        (0.181, 1.722, 0.09, 0.007),
+        (0.193, 1.734, 0.091, 0.002),
+    ],
+    9,
+    0.8,
+    1,
+)
+for i in (-1, 1):
+    tube(
+        head,
+        gold,
+        [
+            (0.169, 1.722, 0.09, 0.002),
+            (0.189, 1.714 + 0.006 * i, 0.088, 0.004),
+            (0.213, 1.703 + 0.009 * i, 0.084, 0.0002),
         ],
         6,
         tag=1,
     )
-for j in range(12):
-    rows = []
-    for i in range(31):
-        t = i / 30
-        rows.append(
-            (
-                0.99 * t + 0.056 * sin(7 * t) + 0.074 * sin(13 * t + j) * t,
-                1.744
-                + 0.116 * sin(t * 7)
-                - 0.71 * t
-                + (0.11 * cos(j) - 0.07) * sin(t * 8.74),
-                -0.10 - 0.331 * sin(2.1 * t) + 0.066 * cos(j) * t,
-                0.00009 + 0.003 * (sin(pi * t) ** 0.48),
+for i in range(10):
+    a = i / 10
+    orb(
+        head,
+        gold,
+        0.009 + 0.082 * a,
+        1.759 - 0.032 * a,
+        0.102 + 0.028 * a,
+        0.005,
+        0.011,
+        0.004,
+        1,
+        7,
+        -0.72,
+    )
+# Six independently simulated S-curves, navy outside, turquoise lining.
+paths = [
+    [
+        (0.01, 1.752, -0.118),
+        (0.097, 1.846, -0.189),
+        (0.252, 1.832, -0.218),
+        (0.452, 1.742, -0.242),
+        (0.683, 1.754, -0.299),
+        (0.873, 1.725, -0.311),
+        (1.006, 1.563, -0.261),
+        (0.945, 1.397, -0.232),
+        (0.746, 1.384, -0.198),
+    ],
+    [
+        (0.01, 1.755, -0.119),
+        (0.157, 1.798, -0.185),
+        (0.27, 1.761, -0.222),
+        (0.451, 1.645, -0.26),
+        (0.66, 1.734, -0.282),
+        (0.829, 1.715, -0.286),
+        (0.963, 1.54, -0.265),
+        (0.925, 1.302, -0.217),
+        (1.004, 1.169, -0.208),
+        (1.106, 1.24, -0.251),
+    ],
+    [
+        (0, 1.742, -0.126),
+        (0.157, 1.755, -0.219),
+        (0.339, 1.611, -0.301),
+        (0.506, 1.552, -0.347),
+        (0.741, 1.633, -0.338),
+        (0.86, 1.526, -0.283),
+        (0.797, 1.333, -0.239),
+        (0.814, 1.158, -0.166),
+        (0.935, 1.015, -0.174),
+        (1.033, 1.091, -0.193),
+    ],
+    [
+        (0, 1.74, -0.12),
+        (0.149, 1.78, -0.191),
+        (0.297, 1.686, -0.181),
+        (0.348, 1.509, -0.178),
+        (0.447, 1.405, -0.144),
+        (0.603, 1.458, -0.183),
+        (0.686, 1.544, -0.23),
+        (0.632, 1.596, -0.219),
+    ],
+    [
+        (0, 1.752, -0.127),
+        (0.141, 1.849, -0.183),
+        (0.321, 1.862, -0.25),
+        (0.499, 1.787, -0.233),
+        (0.722, 1.871, -0.199),
+        (0.923, 1.795, -0.159),
+        (1.005, 1.678, -0.142),
+        (0.941, 1.598, -0.1),
+        (0.832, 1.596, -0.134),
+    ],
+    [
+        (0, 1.751, -0.111),
+        (0.147, 1.788, -0.15),
+        (0.291, 1.646, -0.228),
+        (0.315, 1.504, -0.238),
+        (0.414, 1.364, -0.22),
+        (0.605, 1.316, -0.232),
+        (0.761, 1.413, -0.19),
+        (0.82, 1.535, -0.202),
+    ],
+]
+for j, path in enumerate(paths):
+    b = chain(
+        "Silk" if not j else "Wave%d." % j, head, lambda t: cat(path, t), "tail", 7
+    )
+    for i in range(4):
+        w = [0.072, 0.061, 0.049, 0.033, 0.022, 0.02][j]
+        work = []
+        for k in range(46):
+            t = k / 45
+            x, y, z = cat(path, t)
+            r = (
+                w
+                * (0.87 + 0.25 * sin(2.2 * pi * t) ** 2)
+                * (1 - t**2.63) ** 1.52
+                * (0.53 + 0.47 * smooth(t / 0.128))
             )
+            off = [0.0, -0.65, 0.69, -1.06, 1.09][i] * w * sin(t * pi * 0.91) ** 0.59
+            wave = sin(12 * t + i + j) * t * (0.020 if i < 3 else 0.048)
+            work.append(
+                (
+                    x + off * sin(7 * t) + wave * 0.48,
+                    y + off + wave - 0.119 * t,
+                    z + 0.56 * off + 0.017 * sin(j + i + 9 * t),
+                    max(0.00012, r * [1, 0.52, 0.41, 0.067, 0.05][i]),
+                )
+            )
+        lock(
+            b,
+            work,
+            [hair, ink, "2f3055", hair, sheen][i],
+            0.64,
+            [1, 2, 2, 1, 1, 2][j],
+            i == 0,
         )
-    tube(silk, ["534d88", "2b2751", "23aab8", "16204b"][j % 4], rows, 5, 0.46, 5)
+for j in range(2):
+    rows = [
+        (0.114, 1.694, 0.093),
+        (0.194, 1.637, -0.016),
+        (0.263, 1.503 + 0.019 * j, -0.069),
+        (0.378, 1.466 + 0.088 * j, -0.053),
+        (0.457, 1.528 + 0.074 * j, -0.09),
+        (0.518, 1.526 + 0.064 * j, -0.11),
+        (0.59, 1.492 + 0.044 * j, -0.13),
+    ]
+    b = chain("Thread%d." % j, head, lambda v: cat(rows, v), "ribbon", 6)
+    tube(
+        b,
+        red,
+        [
+            (*a, 0.0041 if v < 24 else 0.011 * (1 - 0.9 * (v - 24) / 6))
+            for v, a in enumerate(samples(rows))
+        ],
+        8,
+    )
+    orb(b(0.661), aqua, *rows[4], 0.016, tag=3)
+    orb(b(0.8), gold, *rows[5], 0.009, tag=1)
 
 # Tunic, collar, wrap sash and a pleated overskirt
 loft(
@@ -743,235 +1100,321 @@ loft(
     body,
     "Night",
     [
-        (1.337, 0.188, 0.111),
-        (1.378, 0.168, 0.084),
-        (1.416, 0.091, 0.064),
-        (1.438, 0.061, 0.056),
-        (1.463, 0.058, 0.055),
+        (1.324, 0.154, 0.114, 0, 0.006),
+        (1.365, 0.137, 0.101),
+        (1.397, 0.112, 0.071),
+        (1.424, 0.06, 0.056),
+        (1.464, 0.055, 0.054),
     ],
     44,
 )
-band(body, gold, 1.46, 0.059, 0.056, 0.008)
-band(body, gold, 1.42, 0.083, 0.067, 0.009)
-jewel(body, 0, 1.383, 0.089, 0.8)
+band(body, gold, 1.463, 0.056, 0.055, 0.005)
+band(body, gold, 1.422, 0.073, 0.062, 0.005)
 for s in [-1, 1]:
-    for k, c in enumerate([navy, gold]):
-        path = [
-            (s * 0.113, 1.397, 0.074),
-            (s * 0.083, 1.357, 0.101),
-            (s * 0.045, 1.307, 0.127),
-            (s * 0.007, 1.253, 0.141),
-            (-s * 0.051, 1.19, 0.109),
-            (-s * 0.078, 1.122, 0.075),
-        ]
-        tube(
+    path = [
+        (s * 0.039, 1.429, 0.04),
+        (s * 0.094, 1.39, 0.053),
+        (s * 0.116, 1.356, 0.086),
+        (s * 0.082, 1.343, 0.108),
+        (s * 0.027, 1.321, 0.123),
+        (0, 1.307, 0.131),
+    ]
+    tube(body, gold, [(*p, 0.0037) for p in path], 8, 0.67, 1)
+    tube(
+        body,
+        navy,
+        [
+            (s * 0.066, 1.416, 0.019, 0.021),
+            (s * 0.117, 1.391, 0.033, 0.022),
+            (s * 0.128, 1.364, 0.051, 0.019),
+            (s * 0.133, 1.332, 0.067, 0.015),
+            (s * 0.118, 1.258, 0.096, 0.012),
+            (s * 0.077, 1.158, 0.08, 0.003),
+        ],
+        11,
+        0.41,
+    )
+    tube(
+        body,
+        gold,
+        [
+            (s * 0.149, 1.37, 0.071, 0.002),
+            (s * 0.151, 1.319, 0.072, 0.004),
+            (s * 0.151, 1.255, 0.075, 0.006),
+            (s * 0.123, 1.198, 0.069, 0.004),
+            (s * 0.07, 1.154, 0.082, 0.003),
+        ],
+        8,
+        0.51,
+        1,
+    )
+    for k in range(6):
+        orb(
             body,
-            c,
-            [(x, y, z + 0.011 * k, 0.019 if not k else 0.0026) for x, y, z in path],
-            10,
-            0.47,
-            1 if k else 0,
+            gold,
+            s * (0.02 + 0.015 * k),
+            1.319 + 0.006 * k,
+            0.125 - 0.005 * k,
+            0.003,
+            0.008,
+            0.003,
+            1,
+            7,
+            0.48 * s,
         )
-    for j in range(3):
         orb(
             body,
             lightgold,
-            0.129 * s - j * 0.013 * s,
-            1.242 - j * 0.036,
-            0.093,
-            0.005,
-            0.009,
+            s * (0.006 + 0.009 * k),
+            1.404 - 0.005 * k,
+            0.078 + 0.003 * k,
+            0.003,
             0.006,
+            0.002,
             1,
-            n=7,
-            turn=-s * 0.44,
+            6,
+            0.41 * s,
         )
-    tube(
-        body,
-        gold,
-        [
-            (s * 0.15, 1.32, 0.056, 0.006),
-            (s * 0.14, 1.25, 0.078, 0.008),
-            (s * 0.087, 1.18, 0.091, 0.007),
-            (s * 0.071, 1.122, 0.075, 0.004),
-        ],
-        9,
-        0.61,
-        1,
-    )
+camellia(body, 0, 1.309, 0.138, 0.45)
+jewel(body, 0, 1.357, 0.109, 0.61)
 loft(
     body,
-    "Crimson",
+    "Night",
     [
-        (0.932, 0.168, 0.11),
-        (0.986, 0.155, 0.113),
-        (1.047, 0.14, 0.102),
-        (1.108, 0.124, 0.096),
-        (1.152, 0.13, 0.099),
+        (0.957, 0.16, 0.115),
+        (1.021, 0.15, 0.116),
+        (1.111, 0.129, 0.098),
+        (1.159, 0.144, 0.102),
     ],
-    42,
+    36,
 )
-for k in range(4):
-    band(
-        body,
-        [gold, "Crimson", wine, gold][k],
-        [0.992, 1.031, 1.069, 1.105][k],
-        0.159 - k * 0.008,
-        0.116 - k * 0.004,
-        [0.014, 0.058, 0.046, 0.012][k],
-    )
-for s in [-1, 1]:
-    tube(
-        body,
-        rose,
-        [
-            (s * 0.155, 1.056, 0, 0.013),
-            (s * 0.12, 1.073, 0.08, 0.012),
-            (s * 0.055, 1.05, 0.112, 0.012),
-            (0, 1.053, 0.13, 0.009),
-        ],
-        8,
-    )
-jewel(body, 0.004, 1.044, 0.131, 1.04)
-flower(body, -0.12, 1.023, 0.09, 0.81)
+for k in range(3):
+    for h in range(3):
+        path = []
+        for j in range(121):
+            a = j * TAU / 120
+            t = h * TAU / 3 + 22 * a
+            d = 0.008 * cos(t)
+            path.append(
+                (
+                    (0.16 - 0.013 * k + d) * sin(a),
+                    1.003 + k * 0.051 + 0.012 * sin(2 * a + 0.4 * k) + 0.008 * sin(t),
+                    (0.13 - 0.009 * k + d) * cos(a),
+                    0.0102,
+                )
+            )
+        tube(body, [wine, "bc1027", "e02639"][h], path, 7, ref=(0, 1, 0))
+for s in (-1, 1):
+    path = [
+        (s * 0.165, 1.047, 0.044),
+        (s * 0.13, 0.996, 0.117),
+        (s * 0.067, 0.969, 0.152),
+        (0.026, 0.999, 0.152),
+    ]
+    tube(body, gold, [(x, y, z, 0.0023) for x, y, z in path], 6, tag=1)
+    for j, p in enumerate(samples(path, 10)):
+        orb(body, gold, *p, 0.0046, tag=1, n=6)
+    jewel(body, s * 0.07, 0.962, 0.152, 0.42)
 for j in range(8):
-    t = TAU * j / 8
+    a = TAU * j / 8
+    L = 0.08 if j % 2 == 0 else 0.051
     tube(
         body,
         gold,
         [
-            (0.116, 0.99, 0.104, 0.004),
-            (0.116 + 0.035 * cos(t), 0.99 + 0.035 * sin(t), 0.106, 0.007),
-            (0.116 + 0.071 * cos(t), 0.99 + 0.071 * sin(t), 0.107, 0.0004),
+            (0.028, 0.993, 0.157, 0.004),
+            (0.028 + 0.029 * cos(a), 0.993 + 0.029 * sin(a), 0.158, 0.012),
+            (0.028 + L * cos(a), 0.993 + L * sin(a), 0.16, 0.0002),
         ],
         7,
-        0.4,
+        0.5,
         1,
     )
-jewel(body, 0.116, 0.99, 0.112, 0.84)
-for j in range(9):
-    x = 0.039 * (j - 4)
-    a = x / 0.19
-    orb(
-        body,
-        lightgold,
-        x,
-        1.34 - 0.012 * cos(a * 2),
-        0.115 * sqrt(1 - a * a),
-        0.003,
-        0.013 if j % 2 else 0.007,
-        0.003,
-        1,
-        6,
-        turn=0.33 * a,
-    )
-band(body, gold, 1.441, 0.065, 0.061, 0.004)
-for s in (-1, 1):
-    for k in (1, 2):
-        path = [
-            (s * 0.151, 1.047, 0.044),
-            (s * 0.131, 1.003, 0.099),
-            (s * 0.067, 0.977 - 0.022 * k, 0.156),
-            (s * 0.018, 0.999, 0.146),
-        ]
-        tube(body, gold, [(x, y, z, 0.0021) for x, y, z in path], 6, tag=1)
-        jewel(body, s * 0.07, 0.941, 0.159, 0.42)
-# Skirt, a ring of split panels and borders, scalloped haori tails
-for j, (c, h, w) in enumerate(
+tube(
+    body,
+    old,
     [
-        (ink, 0.737, 0.288),
-        (lilac, 0.755, 0.303),
-        (ivory, 0.784, 0.307),
-        (gold, 0.800, 0.309),
-        (blue, 0.819, 0.307),
-        (gold, 0.831, 0.307),
-        (deep, 0.846, 0.304),
-    ]
-):
-
-    def bell(v, u):
-        t = TAU * u
-        a = 1 + 0.038 * cos(t * 14) * v
-        return (
-            sin(t) * lerp(0.157, w, v) * a,
-            lerp(1.003, h, v) + 0.013 * sin(t * 7) * v + 0.031 * v * sin(t * 2),
-            cos(t) * lerp(0.111, w * 0.88, v) * a,
+        (
+            0.028 + 0.051 * cos(i * TAU / 44),
+            0.993 + 0.051 * sin(i * TAU / 44),
+            0.152,
+            0.0036,
         )
+        for i in range(45)
+    ],
+    6,
+    tag=1,
+)
+jewel(body, 0.028, 0.994, 0.166, 0.83)
+for j in (-1, 1):
+    tube(
+        body,
+        red,
+        [
+            (-0.148, 1.011, 0.079, 0.008),
+            (-0.21, 1.02 + j * 0.037, 0.114, 0.012),
+            (-0.252, 0.987 + j * 0.059, 0.104, 0.009),
+            (-0.197, 0.997, 0.101, 0.011),
+            (-0.149, 1.012, 0.083, 0.013),
+        ],
+        10,
+    )
+camellia(body, -0.155, 1.014, 0.095, 0.54)
+# Soft inner skirt with a continuous weighted hem and two layers of ruffles.
+petals = []
 
-    if j == 6:
-        grid(
-            root,
-            "Silk",
-            11,
-            112,
-            bell,
-            lambda v, u: atlas(1, v, 1 - abs(4 * u - 2 * int(2 * u) - 1)),
-            True,
-            True,
-        )
-    else:
-        grid(root, c, 6, 112, bell, 0 if c != gold else 1, True, True)
+
+def bell(v, u):
+    t = TAU * u
+    k = 0.004 + 0.025 * v * v
+    d = 0.157 + 0.155 * (v**1.19) + k * cos(13 * t)
+    return (
+        d * sin(t),
+        1.00
+        - 0.268 * v
+        + (0.023 * sin(7 * t) + 0.039 * cos(t + 0.8) + 0.031 * sin(t * 2)) * v**2,
+        (d - 0.043) * cos(t),
+    )
+
+
 for j in range(10):
+    petals.append(chain("Pleat%d." % j, root, lambda v: bell(v, j / 10), "skirt", 2))
+
+
+def wrap(t, u):
+    k = int(u * 10)
+    w = u * 10 - k
+    weights = {}
+    for b, m in [(petals[k % 10], 1 - w), (petals[(k + 1) % 10], w)]:
+        for name, a in b(t).items():
+            weights[name] = a * m
+    return weights
+
+
+for k, c in enumerate([teal, gold, "Silk"]):
+
+    def outer(v, u):
+        x, y, z = bell(v, u)
+        r = 1 + k * 0.022 * v
+        return (r * x, y + [0, 0.029, 0.034][k] * v, z * r)
+
+    grid(
+        wrap,
+        c,
+        13,
+        100,
+        outer,
+        (lambda v, u: atlas(0, v, abs(4 * u - 2 * int(2 * u) - 1)))
+        if k == 2
+        else int(k == 1),
+        True,
+        True,
+    )
+for j in range(8):
     s = -1 if j % 2 else 1
-    theta = s * (0.565 + (j // 2) * 0.592)
-    length = [0.291, 0.452, 0.670, 0.792, 0.766][j // 2]
-    b = joint("Hem" + str(j), root, (0.144 * sin(theta), 0.974, 0.113 * cos(theta)))
+    theta = s * (0.59 + (j // 2) * 0.745)
+    length = [0.347, 0.46, 0.645, 0.78][j // 2] + (0.053 if s > 0 else -0.015)
 
     def leaf(v, u):
-        t = (
-            theta
-            + (u - 0.5) * (0.69 - 0.12 * v * v)
-            + s * 0.14 * sin(3 * v)
-            + 0.06 * sin(6 * v) * v
+        t = theta + (u - 0.5) * (0.82 - 0.18 * v * v) + s * 0.128 * sin(5 * v)
+        d = (
+            0.168
+            + 0.185 * sin(v * 1.65)
+            + length * 0.56 * v * v
+            + 0.019 * v * cos(u * 3 * pi)
         )
-        d = 0.163 + 0.196 * sin(v * 1.57) + length * 0.35 * v * v
         return (
             d * sin(t),
-            0.989 - length * v + 0.074 * v**3 * abs(2 * u - 1),
-            d * (0.74 + 0.13 * v) * cos(t) - v * v * 0.12,
+            0.985 - length * v + 0.073 * v**3 * abs(2 * u - 1) + 0.025 * sin(9 * v) * v,
+            d * (0.752 + 0.148 * v) * cos(t) - v * v * 0.11,
         )
 
-    def dye(i, k):
-        if i in (12, 15) or k in (0, 11):
-            return gold
-        if i > 12:
-            return teal
-        if i in (9, 10, 11) and abs(k - 5.5) < 1.51:
-            return aqua
-        return [ivory, blue, deep, teal, deep][j // 2]
-
+    b = chain("Hem%d." % j, root, lambda t: leaf(t, 0.5), "coat", 4)
     grid(
         b,
         "Silk",
-        18,
-        14,
+        21,
+        19,
         leaf,
-        lambda v, u: atlas([0, 2, 1, 0, 2][j // 2], v, u),
+        lambda v, u: atlas([0, 0, 1, 2][j // 2], v, u),
         False,
         True,
     )
     for edge in (0, 1):
-        tube(b, gold, [(*leaf(p / 15, edge), 0.0036) for p in range(16)], 6, 0.92, 1)
-    jewel(b, *leaf(0.913, 0.5), 0.44)
-for s in [-1, 1]:
-    b = joint("Bow" + str(s), root, (s * 0.124, 1.026, 0.061))
-    x = s * 0.146
-    tube(
-        b,
-        red,
+        tube(b, gold, [(*leaf(p / 23, edge), 0.0029) for p in range(24)], 6, 0.92, 1)
+    tube(b(1), gold, [(*leaf(1, p / 19), 0.003) for p in range(20)], 6, 0.92, 1)
+    jewel(b(0.97), *leaf(0.973, 0.5), 0.50)
+for s in (-1, 1):
+    run = (
         [
-            (x, 1.027, 0.061, 0.024),
-            (x + s * 0.04, 0.922, 0.155, 0.029),
-            (x + s * 0.105, 0.805, 0.226, 0.024),
-            (x + s * 0.14, 0.685, 0.234, 0.022),
-            (x + s * 0.095, 0.569, 0.247, 0.018),
-            (x + s * 0.154, 0.461, 0.25, 0.0001),
-        ],
-        10,
-        0.28,
+            (-0.153, 1.01, 0.091),
+            (-0.297, 1.041, 0.075),
+            (-0.421, 1.036, 0.063),
+            (-0.572, 0.908, 0.058),
+            (-0.682, 0.859, 0.116),
+            (-0.771, 0.749, 0.028),
+            (-0.721, 0.595, -0.12),
+        ]
+        if s == -1
+        else [
+            (0.14, 1.014, -0.009),
+            (0.24, 0.915, -0.166),
+            (0.287, 0.756, -0.255),
+            (0.23, 0.651, -0.409),
+            (0.246, 0.48, -0.5),
+            (0.366, 0.37, -0.48),
+        ]
     )
-    for j in range(3):
-        jewel(b, x + s * (0.03 + 0.022 * j), 0.971 - 0.043 * j, 0.14 + 0.035 * j, 0.42)
+    b = chain("Bow%d." % s, root, lambda v: cat(run, v), "ribbon", 5)
+
+    def braid(t, u):
+        w = (0.027 + 0.012 * sin(9 * t)) * (1 - 0.42 * t) * cos(u * TAU)
+        phi = 4 * t + 1.52 * sin(5 * t)
+        x, y, z = cat(run, t)
+        return (
+            x + 0.53 * w * sin(phi),
+            y + w * cos(phi),
+            z + w * sin(phi) + 0.003 * sin(u * TAU),
+        )
+
+    grid(b, red, 48, 12, braid)
+    for side in (0, 0.5):
+        tube(b, gold, [(*braid(p / 42, side), 0.00184) for p in range(43)], 6, tag=1)
+    jewel(b(1), *run[-1], 0.54)
+    if s < 0:
+        for k in (-1, 1):
+
+            def tassel(t):
+                return (
+                    -0.177 - (0.195 + 0.043 * k) * t - 0.016 * sin(t * 7),
+                    1.008 - (0.199 - k * 0.035) * t,
+                    0.115 + 0.165 * t,
+                )
+
+            c = chain("Knot%s." % k, root, tassel, "ribbon", 4)
+            tube(
+                lambda t, u: c(0.65 * t),
+                wine,
+                [(*tassel(i / 20), 0.009) for i in range(14)],
+                7,
+            )
+            for h in range(8):
+                trail = []
+                for step_id in range(11):
+                    x, y, z = tassel(0.61 + 0.039 * step_id)
+                    trail.append(
+                        (
+                            x + 0.019 * cos(h * 2.39) * step_id / 10,
+                            y + 0.011 * sin(2 * h) * step_id / 10,
+                            z + 0.016 * sin(h * 2.39) * step_id / 10,
+                            0.006 * (1 - 0.9 * (step_id / 10) ** 5),
+                        )
+                    )
+                tube(
+                    lambda t, u: c(0.61 + 0.39 * t), [red, rose, wine][h % 3], trail, 6
+                )
+            orb(c(0.639), gold, *tassel(0.64), 0.015, tag=1, n=10)
+            jewel(c(0.46), *tassel(0.46), 0.71)
     # Legs and boots
     x = s * 0.094
     thigh = joint("Thigh" + str(s), root, (x, 0.91, 0))
@@ -989,54 +1432,68 @@ for s in [-1, 1]:
         24,
         4,
     )
+
+    # Single continuous weighted leg profile from thigh to ankle.
+    def hose(v, u):
+        k = smooth((v - 0.16) / 0.31)
+        return {thigh: 1 - k, shin: k}
+
     loft(
-        thigh,
-        "Night",
-        [
-            (0.665, 0.076, 0.082, x, 0.014),
-            (0.59, 0.065, 0.069, x, 0.012),
-            (0.536, 0.054, 0.063, x, 0.013),
-            (0.505, 0.055, 0.055, x, 0.017),
-            (0.471, 0.045, 0.039, x, 0.017),
-        ],
-        24,
-    )
-    for h, c in [(0.667, gold), (0.644, ink), (0.631, gold)]:
-        band(thigh, c, h, 0.079, 0.085, 0.009, 0.014, x)
-    orb(shin, navy, x, 0.51, 0.018, 0.055, 0.055, 0.055, n=16)
-    loft(
-        shin,
+        hose,
         navy,
         [
-            (0.514, 0.055, 0.055, x, 0.016),
-            (0.461, 0.052, 0.059, x, 0.003),
-            (0.386, 0.055, 0.061, x, -0.01),
-            (0.25, 0.04, 0.044, x, 0),
-            (0.125, 0.034, 0.036, x, 0),
+            (0.677, 0.078, 0.084, x, 0.013),
+            (0.61, 0.067, 0.074, x, 0.012),
+            (0.562, 0.056, 0.066, x, 0.012),
+            (0.518, 0.056, 0.062, x, 0.017),
+            (0.486, 0.053, 0.056, x, 0.009),
+            (0.45, 0.053, 0.059, x, 0.001),
+            (0.396, 0.054, 0.061, x, -0.011),
+            (0.34, 0.05, 0.056, x, -0.007),
+            (0.255, 0.039, 0.046, x, 0),
+            (0.174, 0.033, 0.037, x, 0),
+            (0.1, 0.032, 0.035, x, 0.002),
         ],
-        26,
+        30,
     )
-    loft(
-        shin,
-        "Night",
+    for h, c in [
+        (0.676, gold),
+        (0.666, ink),
+        (0.649, gold),
+        (0.76, ink),
+        (0.768, gold),
+    ]:
+        band(
+            thigh,
+            c,
+            h,
+            0.091 if h > 0.7 else 0.079,
+            0.095 if h > 0.7 else 0.085,
+            0.021 if c == ink else 0.005,
+            0.011,
+            x,
+        )
+    jewel(thigh, x + s * 0.048, 0.752, 0.088, 0.58)
+    tube(
+        thigh,
+        gold,
         [
-            (0.437, 0.059, 0.068, x, -0.008),
-            (0.39, 0.061, 0.07, x, -0.01),
-            (0.28, 0.049, 0.052, x, -0.004),
-            (0.177, 0.041, 0.045, x, 0),
-            (0.105, 0.04, 0.046, x, 0),
+            (x + s * 0.049, 0.754, 0.088, 0.003),
+            (x + s * 0.035, 0.709, 0.09, 0.005),
+            (x + s * 0.027, 0.677, 0.094, 0.003),
         ],
-        24,
+        6,
+        tag=1,
     )
-    for h in [0.439, 0.42, 0.171, 0.148]:
+    for h in [0.286, 0.17, 0.15]:
         band(
             shin,
             gold,
             h,
-            0.062 if h > 0.2 else 0.045,
-            0.071 if h > 0.2 else 0.047,
-            0.011,
-            -0.007 if h > 0.2 else 0,
+            0.047 if h > 0.2 else 0.04,
+            0.05 if h > 0.2 else 0.041,
+            0.007,
+            -0.004 if h > 0.2 else 0,
             x,
         )
     for m in (-1, 1):
@@ -1044,24 +1501,88 @@ for s in [-1, 1]:
             shin,
             gold,
             [
-                (x + 0.05 * m, 0.437, 0.038, 0.006),
-                (x + 0.012 * m, 0.387, 0.06, 0.008),
-                (x + 0.032 * m, 0.303, 0.042, 0.004),
-                (x + 0.019 * m, 0.205, 0.042, 0.005),
-                (x, 0.151, 0.047, 0.006),
+                (x + 0.046 * m, 0.41, 0.026, 0.0005),
+                (x + 0.023 * m, 0.366, 0.055, 0.006),
+                (x + 0.017 * m, 0.316, 0.049, 0.004),
+                (x + 0.033 * m, 0.258, 0.034, 0.006),
+                (x, 0.196, 0.04, 0.004),
             ],
             7,
             tag=1,
         )
-    jewel(shin, x, 0.383, 0.059, 0.81)
-    orb(foot, ink, x, 0.104, 0.013, 0.042, 0.061, 0.064)
-    orb(foot, navy, x, 0.068, 0.067, 0.052, 0.043, 0.111)
-    orb(foot, ink, x, 0.026, -0.018, 0.03, 0.044, 0.026)
-    orb(foot, gold, x, 0.048, 0.091, 0.054, 0.031, 0.097, 1, 16)
-    orb(foot, navy, x, 0.067, 0.09, 0.052, 0.035, 0.092)
-    jewel(foot, x, 0.102, 0.092, 0.65)
+    jewel(shin, x, 0.264, 0.046, 0.66)
+    for k in range(9):
+        a = k / 8 * pi
+        orb(
+            shin,
+            gold,
+            x + s * 0.041 * cos(a),
+            0.392 + 0.02 * sin(a),
+            0.048 - 0.016 * abs(cos(a)),
+            0.004,
+            0.012,
+            0.005,
+            1,
+            7,
+            -s * a,
+        )
+
+    def shoe(t, u):
+        z, h, w, d = cat(
+            [
+                (-0.061, 0.08, 0.004, 0.006),
+                (-0.047, 0.087, 0.031, 0.039),
+                (-0.02, 0.1, 0.043, 0.058),
+                (0.017, 0.094, 0.042, 0.058),
+                (0.05, 0.068, 0.041, 0.041),
+                (0.106, 0.052, 0.048, 0.034),
+                (0.154, 0.048, 0.041, 0.029),
+                (0.191, 0.052, 0.007, 0.009),
+            ],
+            t,
+        )
+        return x + w * sin(TAU * u), h + d * cos(TAU * u), z
+
+    grid(foot, ink, 34, 24, shoe)
+    loft(
+        foot,
+        gold,
+        [
+            (0.003, 0.012, 0.012, x, -0.026),
+            (0.039, 0.014, 0.017, x, -0.026),
+            (0.074, 0.027, 0.03, x, -0.026),
+        ],
+        16,
+        1,
+    )
+    for m in (-1, 1):
+        tube(
+            foot,
+            gold,
+            [
+                (x + m * 0.034, 0.12, 0.016, 0.004),
+                (x + m * 0.04, 0.069, 0.038, 0.004),
+                (x + m * 0.044, 0.038, 0.117, 0.004),
+                (x, 0.052, 0.192, 0.005),
+            ],
+            8,
+            tag=1,
+        )
+        tube(
+            foot,
+            gold,
+            [
+                (x + m * 0.043, 0.04, 0.122, 0.004),
+                (x + m * 0.022, 0.079, 0.098, 0.008),
+                (x, 0.096, 0.066, 0.003),
+            ],
+            7,
+            tag=1,
+        )
+    jewel(foot, x, 0.099, 0.067, 0.49)
     # arms, gathered sleeve cap, fitted undergloves and wide embroidered silk
-    arm = joint("Arm" + str(s), body, (0.16 * s, 1.349, 0))
+    collar = joint("Clavicle" + str(s), body, (0.041 * s, 1.369, 0))
+    arm = joint("Arm" + str(s), collar, (0.16 * s, 1.349, 0))
     low = joint("Elbow" + str(s), arm, (0.43 * s, 1.349, 0.015))
     hand = joint("Wrist" + str(s), low, (0.677 * s, 1.349, 0.023))
 
@@ -1081,8 +1602,8 @@ for s in [-1, 1]:
         w = splined(
             [
                 (0.117, 0.029),
-                (0.169, 0.070),
-                (0.213, 0.068),
+                (0.169, 0.064),
+                (0.213, 0.061),
                 (0.264, 0.053),
                 (0.348, 0.048),
                 (0.414, 0.046),
@@ -1101,24 +1622,15 @@ for s in [-1, 1]:
         upper = smooth(v / 0.15)
         return {body: 1 - upper, arm: upper * (1 - elbow), low: elbow}
 
-    grid(
-        armBlend,
-        "Silk",
-        39,
-        25,
-        armShape,
-        lambda v, u: atlas(0, v, abs(u * 2 - 1)),
-        False,
-        s < 0,
-    )
-    cuff(arm, deep, 0.19, 0.265, 0.082, 0.073)
-    for k in (0.191, 0.221, 0.26):
+    grid(armBlend, skin, 39, 25, armShape, 4, True, s < 0)
+    cuff(arm, deep, 0.206, 0.263, 0.076, 0.069)
+    for k in (0.206, 0.221, 0.26):
         cuff(
             arm,
             gold,
             k,
             k + 0.006,
-            0.084 if k < 0.24 else 0.075,
+            0.077 if k < 0.24 else 0.075,
             0.077 if k < 0.24 else 0.07,
             1,
         )
@@ -1147,120 +1659,214 @@ for s in [-1, 1]:
             n=7,
         )
     jewel(low, 0.625 * s, 1.348, 0.051, 0.38)
-    sleeve = joint("Sleeve" + str(s), arm, (0.256 * s, 1.349, 0.01))
 
+    # Draped furisode. The short edge rides the arm, the curved open edge has its own inertia.
     def sleev(v, u):
         t = TAU * (u + 0.5)
-        ext = 0.368 * v**1.36 * (1.0 - cos(t)) * 0.5
-        cuff = smooth((v - 0.53) / 0.47)
+        ext = 0.555 * v**1.28 * (1.0 - cos(t)) * 0.5
+        edge = smooth((v - 0.54) / 0.46)
         return (
             s
             * (
-                0.242
+                0.232
                 + 0.21 * v
-                + ext * 0.30
-                + cuff * 0.049 * cos(4 * t)
-                + 0.01 * sin(6 * t) * v
+                + ext * 0.82
+                + edge * 0.091 * cos(4 * t)
+                + 0.022 * sin(6 * t) * v
+                + 0.082 * sin(8 * v) * ext
             ),
-            1.35 + cos(t) * (0.07 + 0.032 * v) - ext + 0.023 * sin(t * 4) * v,
-            0.011 + sin(t) * (0.073 + v * 0.115) + 0.02 * v * v * sin(t * 3),
+            1.35
+            + cos(t) * (0.074 + 0.052 * v)
+            - ext
+            + 0.04 * sin(t * 4) * v
+            + ext * 0.15 * sin(9 * v + 0.9),
+            0.011
+            + sin(t) * (0.077 + v * 0.127)
+            + 0.042 * v * v * sin(t * 3)
+            + ext * 0.18 * sin(13 * v + t),
         )
 
-    def drape(v, u):
-        w = smooth(v * 1.58) * (0.32 + 0.68 * (1 + cos(TAU * u)) * 0.5)
-        return {sleeve: w, arm: 1 - w}
+    sleeve = chain("Sleeve%d." % s, arm, lambda t: sleev(t, 0), "sleeve", 5)
 
-    for k in range(2):
+    def drape(v, u):
+        w = smooth(v * 2.18) * (0.06 + 0.94 * (1 + cos(TAU * u)) * 0.5)
+        return {**{j: h * w for j, h in sleeve(v).items()}, arm: 1 - w}
+
+    for a, d, k in [(0, 0.69, 0), (0.69, 0.877, 2), (0.877, 1, 1)]:
 
         def ss(v):
-            return 0.74 * v if k == 0 else 0.74 + 0.26 * v
+            return lerp(a, d, v)
 
         grid(
             lambda v, u: drape(ss(v), u),
             "Silk",
-            14,
-            76,
+            14 if not a else 6,
+            72,
             lambda v, u: sleev(ss(v), u),
-            lambda v, u: atlas(
-                k * 2, v if not k else 0.37 + 0.63 * v, 1 - abs(2 * u - 1)
-            ),
+            lambda v, u: atlas(k, v if not a else 0.28 + 0.64 * v, abs(2 * u - 1)),
             False,
             s < 0,
         )
-    # The trim follows exactly the same two bone weights as the flared fabric.
-    for k in (0, 0.94):
+    for a in (0.046, 0.69, 0.872, 0.985):
 
         def trim(v, u):
-            x, y, z = sleev(0.74 + 0.263 * (k + v * 0.052), u)
+            x, y, z = sleev(a + v * 0.011, u)
             return (
                 x + 0.001 * s,
-                y + 0.002 * cos(TAU * u + pi),
-                z + 0.002 * sin(TAU * u + pi),
+                y + 0.001 * cos(TAU * u + pi),
+                z + 0.001 * sin(TAU * u + pi),
             )
 
-        grid(
-            lambda v, u: drape(0.74 + 0.263 * (k + v * 0.052), u),
-            gold,
-            2,
-            76,
-            trim,
-            1,
-            False,
-            s < 0,
+        grid(lambda v, u: drape(a + v * 0.011, u), gold, 2, 72, trim, 1, False, s < 0)
+
+    # Palm taper and thenar pad, MCP/PIP/DIP on all four fingers, CMC/MCP/IP on each thumb.
+    def palm(v, u):
+        x, y, w, d, z = cat(
+            [
+                (0.661, 1.349, 0.017, 0.014, 0.022),
+                (0.679, 1.349, 0.024, 0.017, 0.023),
+                (0.703, 1.35, 0.034, 0.0195, 0.025),
+                (0.721, 1.351, 0.04, 0.0185, 0.026),
+                (0.747, 1.351, 0.041, 0.014, 0.025),
+                (0.758, 1.353, 0.032, 0.011, 0.026),
+                (0.764, 1.358, 0.002, 0.003, 0.027),
+            ],
+            v,
         )
-    # Single open hand with independent tapered fingertips.
-    orb(hand, skin, 0.716 * s, 1.349, 0.024, 0.052, 0.037, 0.019, 4, 16)
-    for k in range(4):
-        length = [0.074, 0.082, 0.073, 0.056][k]
-        y = 1.376 - k * 0.017
-        a = joint("Finger%s.%d" % (s, k), hand, (0.747 * s, y, 0.024))
-        d = (1.4 - k) * 0.009
-        if s == 1:
-            data = [
-                (0.737, y, 0.026, 0.0104),
-                (0.757, y, 0.027, 0.0102),
-                (0.75 + 0.46 * length, y + 0.41 * d, 0.035, 0.009),
-                (0.75 + length, y + d, 0.035 + 0.004 * k, 0.0062),
-                (0.755 + length, y + d, 0.034 + 0.004 * k, 0.001),
-            ]
-        else:
-            data = [
-                (0.737, y, 0.024, 0.0115),
-                (0.764, y, 0.027, 0.011),
-                (0.78, y, 0.047, 0.010),
-                (0.769, y, 0.066, 0.009),
-                (0.749, y, 0.064, 0.007),
-            ]
+        return (x * s, y + w * cos(TAU * u), z + d * sin(TAU * u))
+
+    grid(hand, skin, 21, 24, palm, 4, True, s < 0)
+    orb(hand, skin, 0.709 * s, 1.365, 0.034, 0.027, 0.021, 0.013, 4, 16, 0.44 * s)
+    for k in (-1, 1):
         tube(
-            a, skin, [(s * x, Y, Z, w) for x, Y, Z, w in data], 10, 1, 4, ref=(0, 1, 0)
+            hand,
+            "f3ae93",
+            [
+                (s * 0.701, 1.358 + k * 0.006, 0.043, 0.00004),
+                (s * 0.714, 1.346 + k * 0.005, 0.0446, 0.00036),
+                (s * 0.728, 1.341 + k * 0.005, 0.044, 0.0001),
+            ],
+            6,
+            0.67,
+            2,
         )
+    for k in range(4):
+        length = [0.079, 0.088, 0.081, 0.064 if s > 0 else 0.072][k]
+        y = 1.381 - 0.0198 * k
+        start = 0.75 - [0.001, 0, 0.002, 0.008 if s > 0 else 0.004][k]
+        joints = []
+        prefix = "Finger%s.%d" % (s, k)
+        for i, h in enumerate([0, 0.44, 0.742]):
+            n = prefix + ["", ".PIP", ".DIP"][i]
+            joints.append(
+                joint(
+                    n,
+                    hand if i == 0 else joints[-1],
+                    ((start + length * h) * s, y, 0.026),
+                )
+            )
+
+        def fingerWeight(v, u):
+            a = smooth((v - 0.372) / 0.25)
+            d = smooth((v - 0.66) / 0.24)
+            m = smooth(v / 0.16)
+            return {hand: 1 - m, joints[0]: m - a, joints[1]: a - d, joints[2]: d}
+
+        def digit(v, u):
+            r = splined(
+                [
+                    (0, 0.0123),
+                    (0.158, 0.0107),
+                    (0.31, 0.0095),
+                    (0.46, 0.0091),
+                    (0.532, 0.0093),
+                    (0.643, 0.0086),
+                    (0.75, 0.00845),
+                    (0.861, 0.00787),
+                    (0.925, 0.00745),
+                    (0.973, 0.00586),
+                    (1, 0.00034),
+                ],
+                v,
+            )[0] * (1 - 0.052 * k)
+            return (
+                (start + length * (v * 1.16 - 0.16)) * s,
+                y + r * cos(TAU * u),
+                0.026 + r * 0.94 * sin(TAU * u),
+            )
+
+        grid(fingerWeight, skin, 27, 12, digit, 4, True, s < 0)
+        orb(
+            joints[2],
+            "ffc8ba",
+            s * (start + 0.854 * length),
+            y,
+            0.0196,
+            0.008,
+            0.005,
+            0.0016,
+            4,
+            9,
+        )
+    thumb = [
+        (0.698 * s, 1.366, 0.037),
+        (0.715 * s, 1.385, 0.045),
+        (0.736 * s, 1.401, 0.052),
+        (0.756 * s, 1.412, 0.055),
+    ]
+    joints = []
+    for j in range(3):
+        joints.append(
+            joint("Thumb%d.%d" % (s, j), hand if not j else joints[-1], thumb[j])
+        )
+
+    def thumbSkin(v, u):
+        k = smooth((v - 0.22) / 0.21)
+        d = smooth((v - 0.57) / 0.21)
+        return {joints[0]: 1 - k, joints[1]: k - d, joints[2]: d}
+
     tube(
-        hand,
+        thumbSkin,
         skin,
         [
-            (0.706 * s, 1.362, 0.025, 0.018),
-            (0.722 * s, 1.389, 0.048, 0.014),
-            (0.744 * s, 1.407, 0.058, 0.012),
-            (0.753 * s, 1.424 if s > 0 else 1.399, 0.062, 0.006),
+            (
+                *cat(thumb, t / 25),
+                splined(
+                    [
+                        (0, 0.017),
+                        (0.29, 0.014),
+                        (0.68, 0.011),
+                        (0.89, 0.0098),
+                        (0.97, 0.006),
+                        (1, 0.0003),
+                    ],
+                    t / 25,
+                )[0],
+            )
+            for t in range(26)
         ],
-        9,
+        13,
         1,
         4,
     )
 # Celestial folding fan. Sixteen independent ribs open about a common pin.
-fan = joint("Solstice", "Wrist-1", (-0.757, 1.349, 0.045))
-line(fan, gold, (-0.757, 1.247, 0.045), (-0.757, 1.437, 0.045), 0.009)
-jewel(fan, -0.757, 1.354, 0.066, 0.69)
+fan = joint("Solstice", "Wrist-1", (-0.765, 1.414, 0.056))
+# The lower handle stays in the grip. The hinged leaves can rotate independently above the palm.
+line("Wrist-1", old, (-0.762, 1.272, 0.051), (-0.765, 1.414, 0.056), 0.008)
+line("Wrist-1", gold, (-0.762, 1.272, 0.051), (-0.763, 1.304, 0.052), 0.0085)
+orb("Wrist-1", gold, -0.762, 1.272, 0.051, 0.0086, tag=1, n=10)
+line(fan, gold, (-0.765, 1.414, 0.056), (-0.765, 1.49, 0.056), 0.009)
+jewel(fan, -0.765, 1.419, 0.066, 0.69)
 for j in range(16):
-    b = joint("Rib%02d" % j, fan, (-0.757, 1.35, 0.045))
+    b = joint("Rib%02d" % j, fan, (-0.765, 1.415, 0.056))
 
     def panel(t, u):
         a = (u - 0.5) * 0.164
         radius = 0.078 + t * 0.329
         return (
-            -0.757 + radius * sin(a),
-            1.35 + radius * cos(a),
-            0.045 + 0.0065 * abs(2 * u - 1) + j * 0.00023,
+            -0.765 + radius * sin(a),
+            1.415 + radius * cos(a),
+            0.056 + 0.0065 * abs(2 * u - 1) + j * 0.00023,
         )
 
     def dye(i, k):
@@ -1279,18 +1885,18 @@ for j in range(16):
         return ivory
 
     grid(b, "Silk", 18, 4, panel, lambda v, u: atlas(2, 1 - v, (j + 1 - u) / 16), False)
-    line(b, gold, (-0.757, 1.35, 0.061), (-0.757, 1.759, 0.061), 0.0026)
-    orb(b, lightgold, -0.757, 1.744, 0.065, 0.006, 0.017, 0.004, 1, 6)
-    orb(b, mint, -0.757, 1.636, 0.066, 0.008, 0.016, 0.005, 3, 7)
+    line(b, gold, (-0.765, 1.415, 0.063), (-0.765, 1.824, 0.063), 0.0026)
+    orb(b, lightgold, -0.765, 1.809, 0.065, 0.006, 0.017, 0.004, 1, 6)
+    orb(b, mint, -0.765, 1.701, 0.066, 0.008, 0.016, 0.005, 3, 7)
     for s in (-1, 1):
         tube(
             b,
             gold,
             [
-                (-0.757, 1.611, 0.057, 0.001),
-                (-0.757 + s * 0.014, 1.622, 0.058, 0.003),
-                (-0.757 + s * 0.016, 1.646, 0.058, 0.0016),
-                (-0.757, 1.662, 0.057, 0.0007),
+                (-0.765, 1.676, 0.067, 0.001),
+                (-0.765 + s * 0.014, 1.687, 0.068, 0.003),
+                (-0.765 + s * 0.016, 1.711, 0.068, 0.0016),
+                (-0.765, 1.727, 0.067, 0.0007),
             ],
             5,
             tag=1,
@@ -1299,9 +1905,9 @@ for j in range(16):
             b,
             teal,
             [
-                (-0.757, 1.70, 0.058, 0.001),
-                (-0.757 + s * 0.014, 1.711, 0.059, 0.004),
-                (-0.757 + s * 0.021, 1.724, 0.06, 0.0001),
+                (-0.765, 1.765, 0.068, 0.001),
+                (-0.765 + s * 0.014, 1.776, 0.059, 0.004),
+                (-0.765 + s * 0.021, 1.789, 0.07, 0.0001),
             ],
             5,
             tag=1,
@@ -1332,7 +1938,7 @@ for name in bone:
     char.vertex_groups.new(name=name)
 groups = {}
 for i, w in enumerate(weights):
-    if type(w) == str:
+    if isinstance(w, str):
         w = {w: 1.0}
     for n, v in w.items():
         if v > 0.00001:
@@ -1367,8 +1973,8 @@ for p, c in zip(mesh.polygons, colors):
     p.material_index = mats[c]
     p.use_smooth = True
 uv = mesh.uv_layers.new(name="Haeon")
-for l in mesh.loops:
-    uv.data[l.index].uv = params[l.vertex_index]
+for corner in mesh.loops:
+    uv.data[corner.index].uv = params[corner.vertex_index]
 
 
 def ease(a, b, t):
@@ -1405,10 +2011,33 @@ rest = armData.bones[root].matrix_local.to_quaternion()
 T = rest.inverted() @ C
 prev = {}
 
+local = {}
 
-def pose(n, x=0, y=0, z=0, move=None, scale=None):
+
+def rot(x, y, z):
+    return Euler(tuple(map(rad, (x, y, z))), "XYZ").to_quaternion()
+
+
+@lru_cache(None)
+def world(n):
+    if not n:
+        return Quaternion(), V()
+    parent, p = bone[n]
+    q, pos = world(parent)
+    angle, move = local[n]
+    return q @ angle, pos + q @ (p + move - angle @ p)
+
+
+def xyz(n, p):
+    q, x = world(n)
+    return x + q @ V(p)
+
+
+def pose(n, x=0, y=0, z=0, move=None, scale=None, rotation=None):
     p = rig.pose.bones[n]
-    q = T @ Euler(tuple(map(rad, (x, y, z))), "XYZ").to_quaternion() @ T.inverted()
+    angle = rotation if rotation is not None else rot(x, y, z)
+    local[n] = (angle, V(move) if move is not None else V())
+    q = T @ angle @ T.inverted()
     if n in prev and q.dot(prev[n]) < 0:
         q.negate()
     prev[n] = q
@@ -1418,13 +2047,46 @@ def pose(n, x=0, y=0, z=0, move=None, scale=None):
         p.location = T @ V(move)
         p.keyframe_insert("location", frame=frame)
     if scale is not None:
-        p.scale = (1, scale, 1)
+        p.scale = (scale, 1, 1) if n.startswith("Rib") else (1, scale, 1)
         p.keyframe_insert("scale", frame=frame)
 
 
-for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
-    t = frame / 30 - 1 / 30
-    # Entrance, fan unfurl, turn, aerial reach
+def reach(s, wrist, pole, orientation):
+    """Two segment arm, in chest space. Pole is a direction, never an absolute elbow target."""
+    sh = str(s)
+    collar, upper, fore, palm = [
+        "Clavicle" + sh,
+        "Arm" + sh,
+        "Elbow" + sh,
+        "Wrist" + sh,
+    ]
+    cq = local[collar][0]
+    c, a, b, h = [bone[n][1] for n in [collar, upper, fore, palm]]
+    shoulder = c + cq @ (a - c)
+    l1 = (b - a).length
+    l2 = (h - b).length
+    target = V(wrist) - shoulder
+    dist = min(l1 + l2 - 0.002, max(0.08, target.length))
+    towards = target.normalized()
+    bend = (V(pole) - towards * towards.dot(V(pole))).normalized()
+    along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist)
+    elbow = towards * along + bend * sqrt(max(0, l1 * l1 - along * along))
+    forearm = towards * dist - elbow
+    qa = (b - a).rotation_difference(elbow)
+    qb = (h - b).rotation_difference(forearm)
+    # Forearm pronation follows the wrist so the cuff doesn't twist independently.
+    residual = qb.inverted() @ orientation
+    twist = Quaternion((residual.w, residual.x, 0, 0)).normalized()
+    if twist.w < 0:
+        twist.negate()
+    qb = qb @ Quaternion().slerp(twist, 0.57)
+    pose(upper, rotation=cq.inverted() @ qa)
+    pose(fore, rotation=qa.inverted() @ qb)
+    pose(palm, rotation=qb.inverted() @ orientation)
+
+
+def block(t):
+    # Counter-rotation leads the turn and eases into the airborne scooping pose.
     pitch, yaw, roll, lift = key(
         t,
         [
@@ -1436,13 +2098,14 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
             (8.94, -4, 20, -7, 0.04),
             (9.35, 2, -14, 6, -0.048),
             (10.58, -6, -378, -12, 0.155),
-            (11.2, 1, -344, 4, 0.042),
-            (12, 3, -337, 9, 0.075),
-            (13, 0, -360, 0, 0.015),
-            (17.5, 0, -360, 0, 0.015),
+            (11.26, -7, -319, -18, 0.09),
+            (11.81, -6, -316, -16, 0.09),
+            (12.4, -3, -337, -7, 0.077),
+            (13.3, 0, -360, 0, 0.015),
         ],
     )
-    pose(root, pitch, yaw, roll, move=(0, lift + 0.014 * sin(t * 3.4), 0))
+    accent = ease(10.42, 11.32, t) - ease(11.99, 13.2, t)
+    pose(root, pitch, yaw, roll, move=(-0.048 * accent, lift + 0.009 * sin(t * 3.4), 0))
     pose(
         body,
         *key(
@@ -1454,13 +2117,14 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
                 (8.5, -5, -5, -3),
                 (9.3, 8, 16, 9),
                 (10.54, -12, -18, -4),
-                (11.1, 1, -4, -5),
-                (12.3, -2, -9, -7),
+                (11.26, 1, -43, 12),
+                (11.93, 2, -42, 14),
+                (12.43, -2, -19, 14),
                 (13.3, -2, 1, 0),
             ],
         ),
     )
-    neck = key(
+    x, y, z = key(
         t,
         [
             (0, 8, -25, 8),
@@ -1470,149 +2134,179 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
             (8.82, 0, -10, 6),
             (9.49, 9, -31, 3),
             (10.47, 1, 19, 11),
-            (11.17, -4, -12, -10),
-            (12.3, 4, -21, -12),
+            (10.96, 9, 14, -6),
+            (11.31, -1, 2, 14),
+            (11.84, -3, -9, 16),
+            (12.3, 4, -9, 4),
             (13.4, 0, 0, 1),
         ],
     )
-    pose(head, neck[0] + sin(t * 3) * 1.8, neck[1], neck[2])
-    pose(
-        "Smile",
-        scale=0.46
-        + 0.50 * ease(7.5, 8.13, t)
-        - 0.34 * ease(8.47, 9.51, t)
-        + 0.35 * ease(10.24, 11.27, t)
-        + 0.032 * sin(7 * t),
+    pose(throat, 0.35 * x, 0.36 * y, 0.31 * z)
+    pose(head, 0.65 * x + sin(t * 3) * 1.18, 0.64 * y, 0.69 * z)
+    smile, raiseBrow, gazeX, gazeY = key(
+        t,
+        [
+            (0, 0.037, 0, 0, 0),
+            (7.24, 0.083, -0.002, -0.002, -0.002),
+            (7.52, 0.14, 0.004, -0.002, 0.001),
+            (7.79, 0.29, 0.003, 0, 0),
+            (8.17, 0.85, 0.005, 0.0004, 0.001),
+            (8.56, 0.56, 0.0018, 0.0003, 0),
+            (8.89, 0.27, 0.0016, -0.001, 0),
+            (9.41, 0.067, -0.002, -0.002, -0.002),
+            (10.22, 0.13, 0, 0.002, 0),
+            (10.88, 0.32, 0.002, 0.002, -0.001),
+            (11.12, 0.5, 0.004, 0.0018, -0.0008),
+            (11.37, 0.98, 0.005, 0, 0.0006),
+            (11.76, 0.91, 0.003, -0.0004, 0.001),
+            (12.47, 0.42, 0.002, -0.001, 0),
+            (13.43, 0.19, 0, 0, 0),
+        ],
     )
+    pose("Jaw", move=(0, -0.006 * smile, 0.002 * smile))
+    pose("Smile", move=(0, -0.022 * smile, -0.0039 * smile**1.97))
     for s in (-1, 1):
         sh = str(s)
-        blink = (
-            ease(7.32, 7.72, t)
-            * (1 - exp(-(((t - 8.78) / 0.067) ** 2)))
-            * (1 - exp(-(((t - 10.05) / 0.12) ** 2)))
-        )
-        pose("Eye" + sh, scale=0.075 + 0.925 * blink)
+        pose("Cheek" + sh, move=(s * smile * 0.002, smile * 0.006 - 0.00042 * s, 0.001))
+        blink = 1 - ease(7.34, 7.657, t + 0.011 * s)
+        for a in (8.72, 9.967, 11.026):
+            blink += ease(a - 0.072, a, t + 0.006 * s) * (
+                1 - ease(a + 0.022, a + 0.152, t + 0.006 * s)
+            )
         pose(
-            "Earring" + sh,
-            7 * sin(t * 5),
+            "Brow" + sh,
             0,
-            11 * sin(5 * t + s) + 28 * exp(-(((t - 10.1) / 0.66) ** 2)),
+            0,
+            s * raiseBrow * 570,
+            move=(0, raiseBrow + s * 0.0009 * sin(t * 5), 0),
         )
+        pose("Eye" + sh, move=(gazeX, gazeY, 0))
+        pose("Lid" + sh, move=(0, -0.0359 * blink, 0.0125 * blink))
+        pose("Under" + sh, move=(0, 0.0134 * blink, 0.0091 * blink))
+        rise = exp(-(((t - 7.29) / 0.55) ** 2))
+        sweep = exp(-(((t - 9.53) / 0.6) ** 2))
         if s < 0:
-            arm = key(
+            pose("Clavicle-1", 0, 4 + 9 * rise, 3 - 10 * accent - 8 * rise)
+            wrist = key(
                 t,
                 [
-                    (0, 0, 17, -16),
-                    (6.53, -12, 26, 50),
-                    (7.2, -15, 40, 54),
-                    (7.48, -15, 46, 38),
-                    (8.32, 7, 15, -15),
-                    (8.83, 9, 0, -22),
-                    (9.32, 8, 31, 18),
-                    (10.12, 0, -26, -42),
-                    (10.64, 7, 22, 7),
-                    (11.4, 11, 7, -14),
-                    (12.4, 6, 2, -22),
-                    (13.4, 7, 20, 12),
+                    (0, -0.563, 1.474, 0.244),
+                    (5.72, -0.36, 1.642, 0.254),
+                    (6.44, -0.343, 1.306, 0.362),
+                    (6.88, -0.161, 1.218, 0.317),
+                    (7.21, -0.118, 1.226, 0.346),
+                    (7.5, -0.204, 1.286, 0.352),
+                    (7.96, -0.501, 1.391, 0.304),
+                    (8.37, -0.612, 1.547, 0.119),
+                    (8.88, -0.565, 1.643, 0.011),
+                    (9.355, -0.475, 1.386, 0.25),
+                    (9.92, -0.243, 1.241, 0.324),
+                    (10.34, -0.362, 1.463, 0.337),
+                    (10.79, -0.599, 1.607, 0.082),
+                    (11.25, -0.608, 1.43, -0.155),
+                    (11.73, -0.592, 1.42, -0.197),
+                    (12.54, -0.538, 1.582, -0.087),
+                    (13.5, -0.533, 1.298, 0.243),
                 ],
             )
-            low = key(
+            angle = key(
                 t,
                 [
-                    (0, 0, 12, -17),
-                    (6.82, 3, 38, -62),
-                    (7.44, 0, 53, -73),
-                    (8.35, -9, 10, -18),
-                    (9.51, 0, 10, -18),
-                    (10.34, 0, 40, -38),
-                    (11, 0, 7, -9),
-                    (13.42, -4, 14, -29),
+                    (0, -8, 12, -8),
+                    (6.74, 5, 5, 26),
+                    (7.33, -6, 0, 17),
+                    (7.65, -6, -4, 17),
+                    (8.08, -5, -8, -22),
+                    (8.51, 5, -8, -4),
+                    (8.93, -13, -5, 19),
+                    (9.37, 1, 12, 12),
+                    (10.09, -6, 9, 11),
+                    (10.55, 3, -4, -35),
+                    (11.33, 2, 12, -28),
+                    (11.86, 1, 8, -21),
+                    (12.43, 6, 6, -32),
+                    (13.57, 0, 0, 13),
                 ],
             )
-            hand = key(
-                t,
-                [
-                    (0, 0, -14, 16),
-                    (7.56, 0, -109, 26),
-                    (8.38, 0, -42, 47),
-                    (9.2, 0, -17, 47),
-                    (10.14, 18, 5, 40),
-                    (10.80, 5, -37, 8),
-                    (11.69, -8, -28, 28),
-                    (13.42, -1, -27, 30),
-                ],
-            )
+            reach(s, wrist, (-0.65, -1, -0.27), rot(*angle))
         else:
-            arm = key(
+            pose("Clavicle1", 0, -4 - 9 * accent - 5 * sweep, 3 + 3 * accent)
+            wrist = key(
                 t,
                 [
-                    (0, -4, 10, -56),
-                    (6.90, -12, -18, -53),
-                    (7.86, -5, -26, -42),
-                    (8.74, -4, -16, -16),
-                    (9.42, 16, -42, -35),
-                    (10.27, -9, 4, -11),
-                    (10.64, -6, -16, -22),
-                    (11.28, 5, -46, -17),
-                    (12.35, 3, -57, -11),
-                    (13.44, 3, -19, -41),
+                    (0, 0.402, 0.949, 0.068),
+                    (6.54, 0.426, 1.041, 0.231),
+                    (7.56, 0.431, 1.015, 0.192),
+                    (8.29, 0.604, 1.19, 0.167),
+                    (8.8, 0.623, 1.442, 0.092),
+                    (9.49, 0.135, 1.225, 0.272),
+                    (10.08, 0.43, 1.098, 0.28),
+                    (10.57, 0.623, 1.331, 0.095),
+                    (10.93, 0.434, 1.229, 0.307),
+                    (11.15, 0.349, 1.218, 0.417),
+                    (11.41, 0.388, 1.306, 0.501),
+                    (11.72, 0.418, 1.348, 0.473),
+                    (12.27, 0.393, 1.319, 0.419),
+                    (13.48, 0.482, 1.134, 0.25),
                 ],
             )
-            low = key(
+            angle = key(
                 t,
                 [
-                    (0, 0, -34, 5),
-                    (6.78, 0, -55, -16),
-                    (8.67, 0, -5, 9),
-                    (9.4, -42, -85, -11),
-                    (10.1, 0, -15, 2),
-                    (10.71, 0, 2, 3),
-                    (11.44, 0, -20, 14),
-                    (12.32, 0, -17, 16),
-                    (13.57, 0, -25, -19),
+                    (0, -16, -13, -54),
+                    (6.93, -11, -48, -55),
+                    (7.79, -23, -33, -32),
+                    (8.47, -41, -19, -11),
+                    (8.87, -36, -14, 11),
+                    (9.41, -9, -78, -26),
+                    (10.25, -32, -43, -41),
+                    (10.6, -29, -24, -24),
+                    (10.98, -58, -61, -31),
+                    (11.21, -44, -65, -39),
+                    (11.44, -7, -25, -59),
+                    (11.87, -9, -26, -55),
+                    (12.24, -37, -53, -38),
+                    (13.44, -26, -24, -22),
                 ],
             )
-            hand = key(
-                t,
-                [
-                    (0, 0, 8, 0),
-                    (8.49, 36, 10, -19),
-                    (10.08, 78, 0, 15),
-                    (11.45, 43, 35, 21),
-                    (12.25, 57, 37, 14),
-                    (13.36, 24, 12, -17),
-                ],
-            )
-        # Offset shoulder, elbow and wrist timing, with an accent in the reach.
-        weight = exp(-(((t - 11.16) / 0.54) ** 2))
-        swing = exp(-(((t - 9.77) / 0.57) ** 2))
-        arm[0] += s * 6 * sin(3 * t + 0.17) - 9 * swing
-        arm[2] += s * (6 * sin(3 * t) - 19 * weight) - 5 * swing
-        low[2] += s * (9 + 7 * weight + 4 * sin(t * 3 - 0.7))
-        low[1] += -s * 8 - s * 5 * sin(3 * t - 0.82)
-        hand[0] += 6 * sin(t * 4 - 1)
-        hand[1] += s * 11 * sin(t * 3.7 - 0.83)
-        hand[2] += s * (9 * sin(3 * t - 1.4) - 5 * weight)
-        pose("Arm" + sh, *arm)
-        pose("Elbow" + sh, *low)
-        pose("Wrist" + sh, *hand)
+            reach(s, wrist, (0.86, -1, -0.32), rot(*angle))
         for j in range(4):
-            pose(
-                "Finger" + sh + "." + str(j),
-                0,
-                (20 * sin(t * 2.36 - j * 0.44) + 21) * (1 - ease(10.4, 11.27, t))
-                + 6 * sin(t * 4.5 - j * 0.58)
-                - 5 * j
-                if s == 1
-                else 0,
-                (1.5 - j) * (4 + 3 * weight) if s == 1 else 0,
-            )
-        pose(
-            "Sleeve" + sh,
-            9 * cos(3 * t - 0.5),
-            -11 * sin(t * 3.1) + 14 * swing,
-            -arm[2] * 0.67 + 7 * sin(4 * t + s - 0.7),
-        )
+            id = "Finger%s.%d" % (s, j)
+            if s > 0:
+                x = t - j * 0.042
+                close = key(
+                    x,
+                    [
+                        (0, 0.29),
+                        (6.35, 0.42),
+                        (7.63, 0.66),
+                        (8.6, 0.095),
+                        (9.28, 0.74),
+                        (10.44, 0.27),
+                        (10.92, 0.79),
+                        (11.23, 0.42),
+                        (11.355, 0.018),
+                        (11.91, 0.087),
+                        (12.52, 0.27),
+                    ],
+                )[0]
+                spread = [28, 5, -13, -34][j] * (1 - 0.86 * close)
+                pose(id, 0, -(34 * close + [-9, -6, -2, 2][j]), spread)
+                pose(id + ".PIP", 0, -(61 * close + 5 + j * 2), 0)
+                pose(id + ".DIP", 0, -(31 * close + 2), 0)
+            else:
+                grip = 3 * rise + 6 * sweep
+                pose(id, 0, [26, 25, 29, 34][j] + grip * 0.48, 1 - j)
+                pose(id + ".PIP", 0, [78, 80, 76, 68][j] + grip * 0.38, 0)
+                pose(id + ".DIP", 0, [57, 57, 56, 53][j], 0)
+        if s > 0:
+            pose("Thumb1.0", 8 - 14 * close, -24 * close, 20 - 27 * close)
+            pose("Thumb1.1", 2, -26 * close, 7 - 9 * close)
+            pose("Thumb1.2", 0, -19 * close, 12 - 15 * close)
+        else:
+            pose("Thumb-1.0", 22, 4, 17)
+            pose("Thumb-1.1", 7, -12, 26)
+            pose("Thumb-1.2", 0, -14, 12)
         hip = (
             key(
                 t,
@@ -1622,8 +2316,9 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
                     (8.7, -23, 14, -8),
                     (9.42, -35, 19, -5),
                     (10.45, -56, 24, 6),
-                    (11.34, -37, 16, -8),
-                    (12.5, -31, 14, -7),
+                    (11.24, -8, 5, -31),
+                    (11.8, -5, 7, -30),
+                    (12.5, -19, 14, -13),
                     (13.4, -9, 7, 6),
                 ],
             )
@@ -1636,7 +2331,9 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
                     (8.78, -8, -6, 5),
                     (9.39, -18, -17, -15),
                     (10.39, 14, -21, -23),
-                    (11.36, -5, -9, -20),
+                    (11.35, -62, 12, 7),
+                    (11.84, -65, 16, 6),
+                    (12.6, -21, 6, -5),
                     (13.5, -6, -6, -6),
                 ],
             )
@@ -1652,18 +2349,13 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
                     (8.68, 44 if s > 0 else 17, 0, 0),
                     (9.42, 41, 0, 5),
                     (10.49, 76 if s < 0 else 62, 0, 3),
-                    (11.3, 59 if s > 0 else 10, 0, 1),
+                    (11.3, 13 if s > 0 else 101, 0, 1),
+                    (11.84, 16 if s > 0 else 103, 0, 2),
                     (13.6, 13, 0, 0),
                 ],
             ),
         )
-        pose("Ankle" + sh, 25 + 10 * sin(3 * t), s * 13, 0)
-        pose(
-            "Bow" + sh,
-            5 + 11 * sin(4 * t + s),
-            7 * sin(4 * t + s),
-            s * (10 + 10 * sin(3 * t) + 21 * exp(-(((t - 10) / 0.66) ** 2))),
-        )
+        pose("Ankle" + sh, 18 + 7 * sin(3 * t) + 18 * accent, s * 9, 0)
     amt = key(
         t,
         [
@@ -1680,29 +2372,54 @@ for frame in sorted(set([1, *range(145, 407, 2), *range(407, 527, 3), 526])):
         ],
     )[0]
     for j in range(16):
-        pose("Rib%02d" % j, 0, 0, (j - 7.5) * 8.88 * amt)
-    pose("Solstice", 7 * sin(t * 5), 0, -9 + 10 * sin(t * 4))
-    for j in range(10):
-        s = -1 if j % 2 else 1
-        kick = exp(-(((t - 10.08) / 0.62) ** 2))
-        pose(
-            "Hem" + str(j),
-            -14 if j < 2 else 9 + 8 * sin(4 * t + j),
-            -9 - kick * 32 + 5 * sin(3 * t - j),
-            s * (6 + 5 * sin(t * 5 - j * 0.6) + kick * 22),
+        pose("Rib%02d" % j, 0, 0, (j - 7.5) * 8.88 * amt, scale=0.22 + 0.78 * amt)
+    pose("Solstice", 4 * sin(t * 5), 0, -3 + 6 * sin(t * 4))
+
+
+def secondary(t):
+    face = (xyz(head, (0, 1.562, 0)), xyz(head, (0, 1.672, -0.02)), 0.114)
+    torso = (xyz(body, (0, 1.05, 0)), xyz(body, (0, 1.344, 0)), 0.132)
+    legs = [
+        (
+            xyz("Thigh" + str(s), (s * 0.094, 0.894, 0.01)),
+            xyz("Thigh" + str(s), (s * 0.094, 0.515, 0.016)),
+            0.083,
         )
-    for j in range(4):
-        swing = exp(-(((t - 10.20 - j * 0.12) / 0.6) ** 2))
-        pose(
-            "Silk" + str(j),
-            5 * sin(t * 3 - j),
-            12 * sin(t * 3.1 - j) + swing * 23,
-            10 * sin(t * 3.7 - j * 1.2) + swing * 7,
-        )
+        for s in [-1, 1]
+    ]
+    for b in strips:
+        contacts = {
+            "skirt": legs,
+            "coat": legs,
+            "tail": [face, torso],
+            "fringe": [face],
+            "sleeve": [torso] + legs,
+            "ribbon": [face, torso] + legs,
+            "drop": [face],
+        }[b.kind]
+        b.bake(t, world, contacts, pose, 1 / sc.render.fps, substeps=3)
+
+
+for frame in [1, *range(253, 829), 1051]:
+    t = (min(frame, 828) - 1) / sc.render.fps
+    world.cache_clear()
+    block(t)
+    secondary(t)
+for kind in sorted(set(b.kind for b in strips)):
+    group = [b for b in strips if b.kind == kind]
+    print(
+        "DYNAMICS",
+        kind,
+        len(group),
+        "peak offset",
+        round(max(b.lag for b in group), 4),
+        "relative stretch",
+        round(max(b.stretch for b in group), 6),
+        flush=True,
+    )
 rig.animation_data.action.name = "Starlit"
-sc.frame_set(341)
+sc.frame_set(687)
 ctx.view_layer.update()
-from mathutils import Vector
 
 for area in ctx.screen.areas:
     if area.type == "VIEW_3D":
@@ -1716,13 +2433,13 @@ for area in ctx.screen.areas:
         sp.shading.show_cavity = True
 sc.view_settings.view_transform = "Standard"
 print("ASSET", len(pts), len(faces), len(bone), len(mats), flush=True)
-bpy.ops.wm.save_as_mainfile(filepath=str(D / "Haryeon.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=str(D / "Haryeon.blend"), compress=True)
 bpy.ops.export_scene.gltf(
     filepath=str(A / "dancer.glb"),
     export_format="GLB",
     export_animations=True,
     export_force_sampling=True,
-    export_frame_step=2,
+    export_frame_step=1,
     export_skins=True,
     export_animation_mode="ACTIONS",
     export_materials="EXPORT",

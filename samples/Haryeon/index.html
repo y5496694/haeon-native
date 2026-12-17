@@ -40,6 +40,8 @@ nav .round svg{width:1.6cqw;height:1.6cqw}
 #frame[data-mode="poster"] #actions,#frame[data-mode="award"] #actions{animation:pop .45s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(12px)}}
 @media(max-width:650px){.brand small{font-size:1.22cqw}.brand strong{font-size:2.15cqw}#actions{bottom:10%;left:4.1%}#summon{min-height:24px;font-size:11px;min-width:23cqw}#view{min-height:22px}nav{top:3%}nav button{min-height:24px!important;font-size:10px}nav .round{min-width:24px}#hint{display:none}#studio{max-width:99%}#studio input{width:20cqw}#studio span{display:none}}
+#studio button[aria-pressed="true"]{border-color:#fbe6a7;background:#184861}
+@media(max-width:500px){#studio{gap:2px}#studio button{padding:0 1.1cqw;font-size:9px}#studio input{width:17cqw}}
 </style></head><body>
 <div id="frame" data-mode="load"><canvas id="screen" width="1920" height="1080"></canvas><span id="note">별바다를 여는 중…</span>
 <div class="brand">
@@ -55,7 +57,7 @@ nav .round svg{width:1.6cqw;height:1.6cqw}
 <div id="actions"><button id="summon"><svg viewBox="0 0 32 32"><path d="M16 1L19 11 27 5 21 13 31 16 21 19 27 27 19 21 16 31 13 21 5 27 11 19 1 16 11 13 5 5 13 11Z" fill="#c08c46"/><path d="M16 9L19 16 16 23 13 16Z" fill="ivory"/></svg><span id="startLabel">소환하기</span></button></div>
 <button id="view"><svg viewBox="0 0 24 24"><path d="M12 2L21 7V17L12 22 3 17V7ZM3 7L12 12 21 7M12 22V12"/></svg> 3D 감상</button>
 <div id="hint" class="threeOnly">드래그로 회전　·　휠로 확대</div>
-<div id="studio" class="threeOnly"><button id="spin">모션 재생</button><input id="scrub" aria-label="동작 시간" type="range" min="5.12" max="12.14" value="11.4" step=".01"><span id="stamp"></span><button id="face">얼굴</button><button id="body">전신</button><button id="home">초기화</button></div>
+<div id="studio" class="threeOnly"><button id="spin">모션 재생</button><input id="scrub" aria-label="동작 시간" type="range" min="5.12" max="12.14" value="11.4" step=".01"><span id="stamp"></span><button id="speed" aria-label="재생 배속">1×</button><button id="face">얼굴</button><button id="hands" aria-label="손과 부채 번갈아 보기">손</button><button id="body">전신</button><button id="home">초기화</button></div>
 </div>
 <script>@@ENGINE@@</script>
 <script>
