@@ -129,6 +129,36 @@ class HaryeonTests(unittest.TestCase):
             [k["time"] for k in keys if k["curve"] == "cut"], [149, 302, 417, 551, 738]
         )
 
+    def test_capture_timing(self):
+        actor = summon.module("acting")
+        for key, clip, start, end in [
+            ("spin", "05_02", 500, 829),
+            ("offer", "15_06", 3354, 3541),
+        ]:
+            take = actor.TAKES[key]
+            self.assertEqual(
+                (take["clip"], take["first"], take["last"], take["hz"]),
+                (clip, start, end, 120),
+            )
+            for track in take["tracks"].values():
+                self.assertEqual(len(track), end - start + 1)
+        # The mirrored turn preserves the performer's head turn and weight transfer.
+        yaw = [
+            actor.Performance(t).pelvis((0, 0, 0), (0, 0, 0))[0][1]
+            for t in (9.36, 9.90, 10.32)
+        ]
+        self.assertGreater(yaw[0] - yaw[1], 120)
+        self.assertGreater(yaw[1] - yaw[2], 100)
+        angles = [actor.Performance(t).head((0, 0, 0))[1] for t in (9.66, 10.15)]
+        self.assertGreater(angles[0] - angles[1], 55)
+        # The captured wrist, not a static wrist target, drives extension.
+        hand = [
+            actor.Performance(t).wrist(1, (0.1, 1.22, 0.33), (0, -1, 0), (0, 0, 0))[0]
+            for t in (10.92, 11.42)
+        ]
+        self.assertGreater(hand[1][2] - hand[0][2], 0.12)
+        self.assertGreater(hand[1][1] - hand[0][1], 0.12)
+
     def test_cue_times(self):
         seq = self.project["sequences"]["invitation"]
         self.assertEqual(seq["length"], 1050)
@@ -277,7 +307,18 @@ class HaryeonTests(unittest.TestCase):
             return [d / travel for d in distances]
 
         a, b = openness("1"), openness("-1")
-        self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 0.05)
+        # Except for the intentional wink, opening is binocular.
+        self.assertLess(
+            max(
+                abs(x - y)
+                for tick, (x, y) in enumerate(zip(a, b), 301)
+                if not 482 <= tick <= 508
+            ),
+            0.05,
+        )
+        for tick in range(490, 496):
+            self.assertGreater(a[tick - 301], 0.80)
+            self.assertLess(b[tick - 301], 0.025)
         for values in (a, b):
 
             def at(seconds):
@@ -286,7 +327,7 @@ class HaryeonTests(unittest.TestCase):
             self.assertLess(at(7.33), 0.01)
             self.assertTrue(0.31 < at(7.45) < 0.79)
             self.assertGreater(at(7.62), 0.95)
-            self.assertLess(at(8.88), 0.04)
+            self.assertGreater(at(8.88), 0.91)
             self.assertGreater(at(9.1), 0.93)
             self.assertGreater(min(values[round(10.6 * 60) - 301 :]), 0.77)
         for name in (

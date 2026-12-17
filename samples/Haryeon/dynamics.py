@@ -11,14 +11,14 @@ from mathutils import Vector as V
 
 # Spring frequency, drag, wind gain, contact radius, maximum bend.
 TUNING = {
-    "tail": (10.82, 9.6, 1.15, 0.042, 0.62),
-    "ribbon": (13.75, 9.65, 1.66, 0.014, 0.58),
+    "tail": (10.15, 9.25, 1.03, 0.042, 0.74),
+    "ribbon": (11.24, 8.95, 1.52, 0.014, 0.71),
     "fringe": (25.0, 11.6, 0.88, 0.002, 0.23),
     "bang": (34.0, 13.0, 0.71, 0.002, 0.124),
     "drop": (18.7, 10.25, 0.51, 0.005, 0.45),
-    "coat": (14.6, 10.55, 1.47, 0.018, 0.5),
-    "skirt": (20.6, 12.82, 1.03, 0.014, 0.39),
-    "sleeve": (13.42, 11.25, 1.36, 0.013, 0.49),
+    "coat": (12.95, 10.2, 1.33, 0.018, 0.609),
+    "skirt": (17.9, 12.24, 1.06, 0.014, 0.46),
+    "sleeve": (11.62, 10.27, 1.17, 0.013, 0.605),
 }
 CONTACTS = {
     "tail": [0, 1, 4, 5, 6, 7],
@@ -36,6 +36,7 @@ class Strip:
     def __init__(self, joint, prefix, base, points, kind, seed):
         self.path = list(map(V, points))
         self.kind = kind
+        self.seed = seed
         self.names = [joint(prefix + str(i), base, p) for i, p in enumerate(self.path)]
         self.n = len(self.path) - 1
         assert min((p - q).length for p, q in zip(self.path, self.path[1:])) > 0.0001
@@ -47,11 +48,25 @@ class Strip:
 
     def settings(self):
         kind = self.kind
+        # Keep the three tracks of one sleeve coherent. Long locks lag behind
+        # the short ones and light ribbon ends have less rotational resistance.
+        freq, drag, wind, radius, limit = TUNING[kind]
+        length = sum((b - a).length for a, b in zip(self.path, self.path[1:]))
+        if kind == "tail":
+            gain = max(0.86, min(1.18, (0.94 / length) ** 0.48))
+            freq *= gain * (1 + 0.024 * ((self.seed * 3) % 5 - 2))
+            drag *= gain**0.46
+            limit *= gain**-0.42
+        elif kind in ("coat", "ribbon"):
+            gain = max(0.88, min(1.14, (0.475 / length) ** 0.26))
+            freq *= gain
+            drag *= gain**0.45
+            wind *= 1 + 0.028 * ((self.seed * 5) % 7 - 3)
         item = dict(
             nodes=self.names,
             kind=kind,
             contact=CONTACTS[kind],
-            tuning=TUNING[kind],
+            tuning=(freq, drag, wind, radius, limit),
             cloth=kind in {"coat", "sleeve", "skirt"},
             buoyancy={
                 "tail": 8.72,

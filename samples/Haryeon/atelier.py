@@ -2332,8 +2332,8 @@ for s in (-1, 1):
             seal = face_height(x, c) + (-0.00058 if top else 0.00038) * reach
             # At closure the row carrying the lashes folds over. Preserve the
             # edge thickness instead of stretching the painted lid across the eye.
-            tip = 0.621 if top else 0.29
-            fold = 0.41 if top else 0.64
+            tip = 0.752 if top else 0.31
+            fold = 0.326 if top else 0.57
             rest = (seal - base_y) - (y - base_y) * (1 - fold)
             if t > tip:
                 rest = (
@@ -2351,7 +2351,7 @@ for s in (-1, 1):
                 * (1 - smooth((t - 0.78) / 0.22))
             )
             thickness = (
-                0.00133 + (0.00149 if top else 0.00065) * (1 - t) ** 2
+                0.00133 + (0.00122 if top else 0.00061) * (1 - t) ** 2
             ) * edge_fade
             p = (s * x, y, z + thickness - 0.00032)
             end = (s * x, h, depth + thickness - 0.00032)
@@ -2476,6 +2476,7 @@ def ease(a, b, t):
     return v * v * (3 - 2 * v)
 
 
+from acting import Performance  # noqa: E402
 from motion import key, write_camera  # noqa: E402
 
 C = Quaternion((1, 0, 0), pi / 2)
@@ -2507,6 +2508,8 @@ def xyz(n, p):
 
 
 def pose(n, x=0, y=0, z=0, move=None, scale=None, rotation=None):
+    if n.startswith(("Thigh", "Knee")):
+        x, y, z = performance.leg(n, (x, y, z))
     p = rig.pose.bones[n]
     angle = rotation if rotation is not None else rot(x, y, z)
     local[n] = (angle, V(move) if move is not None else V())
@@ -2567,6 +2570,8 @@ def reach(s, wrist, pole, orientation):
 
 
 def block(t):
+    global performance
+    performance = Performance(t)
     # Lower the centre of mass before the turn. Pelvis, shoulders, head and
     # hand finish the movement on different beats. The spell suspends the jump.
     pitch, yaw, roll, lift = key(
@@ -2619,7 +2624,8 @@ def block(t):
             (13.4, 0, 0),
         ],
     )
-    pose(root, pitch, yaw, roll, move=(drift, lift, depth))
+    pose_angles, location = performance.pelvis((pitch, yaw, roll), (drift, lift, depth))
+    pose(root, *pose_angles, move=location)
     inhale = (
         exp(-(((t - 7.51) / 0.323) ** 2))
         - 0.67 * exp(-(((t - 8.27) / 0.39) ** 2))
@@ -2680,6 +2686,9 @@ def block(t):
             (13.4, 0, 0, 0),
         ],
     )
+    lean, turn, tilt, bow, torque, bank = performance.spine(
+        lean, turn, tilt, bow, torque, bank
+    )
     pose(
         body,
         0.53 * lean - 0.85 * inhale,
@@ -2725,6 +2734,7 @@ def block(t):
             (13.4, 0, 0, 1),
         ],
     )
+    x, y, z = performance.head((x, y, z))
     pose(throat, 0.36 * x, 0.39 * y, 0.32 * z)
     pose(head, 0.64 * x, 0.61 * y, 0.68 * z)
     smile, raiseBrow = key(
@@ -2771,13 +2781,42 @@ def block(t):
             (13.4, 0, 0),
         ],
     )
+    # A short held wink, then a soft, asymmetric smile. Jaw aperture and
+    # corner elevation are independent, so she can grin without opening wide.
+    mischief = exp(-(((t - 7.753) / 0.202) ** 2))
+    wink = ease(8.058, 8.159, t) * (1 - ease(8.267, 8.435, t))
+    chuckle = exp(-(((t - 8.402) / 0.152) ** 2))
+    knowing = exp(-(((t - 11.168) / 0.246) ** 2))
+    reply = exp(-(((t - 11.776) / 0.234) ** 2))
+    gazeX += (
+        0.00215 * exp(-(((t - 7.565) / 0.113) ** 2))
+        - 0.00166 * mischief
+        + 0.00125 * knowing
+    )
+    gazeY += 0.00093 * chuckle - 0.00121 * knowing
     jaw = (
         smile
         - 0.065 * exp(-(((t - 11.157) / 0.123) ** 2))
         + 0.032 * exp(-(((t - 11.582) / 0.105) ** 2))
     )
+    jaw = max(
+        0.004,
+        jaw
+        - 0.165 * mischief
+        - 0.247 * wink
+        + 0.08 * chuckle
+        - 0.244 * knowing
+        - 0.269 * reply,
+    )
     pose("Jaw", move=(0, -0.005 * jaw, 0.002 * jaw))
-    pose("Smile", move=(0, -0.0305 * jaw, -0.0026 * max(0, jaw) ** 1.87))
+    pose(
+        "Smile",
+        move=(
+            -0.00125 * mischief + 0.00064 * chuckle,
+            -0.0261 * jaw,
+            -0.0026 * max(0, jaw) ** 1.87,
+        ),
+    )
     for s in (-1, 1):
         sh = str(s)
         liftCheek = exp(-(((t - 7.92 - 0.04 * s) / 0.25) ** 2)) + exp(
@@ -2786,13 +2825,23 @@ def block(t):
         pose(
             "Cheek" + sh,
             move=(
-                s * (smile * 0.001 + 0.0007 * liftCheek),
-                smile * -0.0076 - 0.00054 * s + 0.00081 * liftCheek,
+                s
+                * (
+                    smile * 0.0016
+                    + 0.0007 * liftCheek
+                    + 0.00155 * wink
+                    + 0.00085 * chuckle
+                ),
+                -jaw * 0.0067
+                + 0.00092 * liftCheek
+                + 0.00121 * reply
+                + 0.0017 * wink
+                + s * (0.0024 * mischief + 0.00136 * knowing - 0.0014 * wink - 0.00053),
                 0.001,
             ),
         )
         # Relax the lids on the downbeat. Reopen with the gaze still lowered,
-        # then let the iris settle on the viewer. Keep both eyes in phase.
+        # then let the iris settle on the viewer. The eye by the fan winks while the opposite brow rises.
         blink = key(
             t + 0.001 * s,
             [
@@ -2805,12 +2854,8 @@ def block(t):
                 (7.78, 0.042),
                 (8.065, 0.012),
                 (8.53, 0.074),
-                (8.763, 0.043),
-                (8.811, 0.137),
-                (8.875, 0.998),
-                (8.901, 1),
-                (8.954, 0.455),
-                (9.014, 0.118),
+                (8.729, 0.038),
+                (8.927, 0.066),
                 (9.101, 0.039),
                 (9.414, 0.21),
                 (10.09, 0.106),
@@ -2824,12 +2869,25 @@ def block(t):
                 (13.11, 0.09),
             ],
         )[0]
+        if s < 0:
+            blink += (1 - blink) * wink
+        else:
+            blink += (1 - blink) * (0.082 * wink + 0.051 * chuckle)
+        quirk = (
+            s * (0.00275 * wink - 0.0021 * mischief + 0.00157 * knowing)
+            + 0.00113 * chuckle
+            - 0.0013 * reply
+        )
         pose(
             "Brow" + sh,
             0,
             0,
-            s * (raiseBrow * 460 - blink * 0.71),
-            move=(0, raiseBrow * 0.83 + 0.00055 * s * liftCheek - 0.00086 * blink, 0),
+            s * (raiseBrow * 440 - blink * 1.13 + quirk * 720),
+            move=(
+                0,
+                raiseBrow * 0.83 + 0.00055 * s * liftCheek - 0.0012 * blink + quirk,
+                0,
+            ),
         )
         down = 0.0062 * blink + 0.0013 * exp(-(((t - 7.453) / 0.09) ** 2))
         pose(
@@ -2844,7 +2902,13 @@ def block(t):
         )
         for stem, amt, height in [
             ("Lid", blink, -0.058),
-            ("Under", blink + (1 - blink) * (0.12 * smile + 0.092 * liftCheek), 0.024),
+            (
+                "Under",
+                blink
+                + (1 - blink)
+                * (0.15 * smile + 0.095 * liftCheek + 0.086 * chuckle + 0.047 * reply),
+                0.024,
+            ),
         ]:
             pose(stem + sh, move=(0, amt * height, 0))
             pose(stem + "Out" + sh, move=(0, 0, 0.04 * amt))
@@ -2907,9 +2971,10 @@ def block(t):
                     (13.57, 0, 0, 13),
                 ],
             )
-            reach(
-                s, wrist, (-0.65 + 0.22 * sweep, -1, -0.27 - 0.17 * wing), rot(*angle)
+            wrist, pole, angle = performance.wrist(
+                s, wrist, (-0.65 + 0.22 * sweep, -1, -0.27 - 0.17 * wing), angle
             )
+            reach(s, wrist, pole, rot(*angle))
         else:
             # Draw in with a relaxed shoulder, lead the offer with the elbow,
             # then protract the shoulder blade as the wrist travels forward.
@@ -2988,13 +3053,14 @@ def block(t):
                     (13.44, -26, -24, -22),
                 ],
             )
-            reach(
-                s, wrist, (0.69 + swivel * 0.4, -1, -0.48 + swivel * 0.3), rot(*angle)
+            wrist, pole, angle = performance.wrist(
+                s, wrist, (0.69 + swivel * 0.4, -1, -0.48 + swivel * 0.3), angle
             )
+            reach(s, wrist, pole, rot(*angle))
         for j in range(4):
             id = "Finger%s.%d" % (s, j)
             if s > 0:
-                x = t - [0, 0.023, 0.049, 0.082][j]
+                x = t - [0, 0.018, 0.044, 0.074][j]
                 close = key(
                     x,
                     [
@@ -3009,20 +3075,22 @@ def block(t):
                         (10.405, 0.191),
                         (10.794, 0.38),
                         (11.031, 0.644),
-                        (11.184, 0.515),
-                        (11.365, 0.165),
-                        (11.469, 0.055),
-                        (11.779, 0.158),
-                        (11.936, 0.142),
+                        (11.119, 0.49),
+                        (11.308, 0.197),
+                        (11.472, 0.060),
+                        (11.789, 0.193),
+                        (11.984, 0.148),
                         (12.515, 0.38),
                     ],
                 )[0]
-                extension = exp(-(((x - 11.374) / 0.145) ** 2))
+                extension = exp(-(((x - 11.409) / 0.185) ** 2))
                 spread = [19, 3, -11, -27][j] * (1 - 0.79 * close) + [6, 0.5, -3, -8][
                     j
                 ] * extension
-                trail = exp(-(((x - 11.297) / 0.127) ** 2)) * (1 + 0.12 * j)
-                grip = close * (1 + 0.065 * j)
+                trail = exp(-(((x - 11.222) / 0.158) ** 2)) * (1 + 0.12 * j)
+                grip = close * (1 + 0.076 * j) + 0.073 * (j / 3) ** 1.3 * exp(
+                    -(((x - 11.675) / 0.212) ** 2)
+                )
                 pose(id, 0, -(33 * grip + [-9, -6, -2, 1][j]), spread)
                 pose(id + ".PIP", 0, -(50 * grip + 6 + j * 2.4 + 11 * trail), 0)
                 pose(id + ".DIP", 0, -(23 * grip + 3 + j * 1.3 + 8 * trail), 0)
@@ -3048,7 +3116,7 @@ def block(t):
                     (10.99, 0.67),
                     (11.132, 0.541),
                     (11.385, 0.119),
-                    (11.546, 0.076),
+                    (11.52, 0.08),
                     (11.976, 0.119),
                     (12.54, 0.291),
                 ],
@@ -3185,7 +3253,7 @@ for frame in [1, *range(253, 829), 1051]:
 for name, samples_for_joint in angles.items():
     p = rig.pose.bones[name]
     sigma = (
-        2.52
+        3.15
         if name.startswith(("Arm", "Elbow", "Wrist"))
         else 2.13
         if name.startswith(
