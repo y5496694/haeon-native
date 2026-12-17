@@ -1,0 +1,1 @@
+aiedue-appstore-pack @ git+https://github.com/y5496694/aiedue-appstore-pack.git@v1.0.0

@@ -1,0 +1,5 @@
+numpy>=2
+shapely>=2.1
+mercantile>=1.2
+scipy>=1.14
+opencv-python-headless>=4.9

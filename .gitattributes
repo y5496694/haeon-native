@@ -5,3 +5,8 @@
 *.glb binary
 *.blend binary
 *.hvg binary
+*.gz binary
+*.hit binary
+*.wasm binary
+*.npy binary
+*.jpg binary

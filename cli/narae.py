@@ -63,7 +63,7 @@ def account(a):
         if want_store:
             import appstore
 
-            appstore.login(user, password)
+            appstore.authenticate(appstore.client(), bird)
         del password
     r = session(bird)
     return dict(

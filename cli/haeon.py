@@ -521,6 +521,10 @@ def start_service(job, script):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "flight":
+        import flight
+
+        return flight.command(a, data(a.ops))
     if cmd == "appstore":
         import appstore
 
@@ -1240,6 +1244,7 @@ def dispatch(a):
 
 
 HELP = {
+    "flight": "Build, simulate or photograph the Gwanghyewon flight sample.",
     "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
     "narae": "Validate the signed-in Narae Bird session or sign in interactively.",
     "deploy": "Publish a game and its results server through Narae Domain.",
@@ -1298,17 +1303,37 @@ def parser():
         q = sub.add_parser(name, help=help_, description=help_)
         table[name] = q
         add = q.add_argument
+        if name == "flight":
+            add("action", choices=["build", "simulate", "capture"])
+            add("--out")
+            add("--place", type=int, choices=range(1, 10), default=1)
+            add("--ops", default="[]", help="Control array or @route.json")
+            add("--dusk", action="store_true")
+            continue
         if name == "appstore":
-            add("action", choices=["login", "logout", "status", "inspect", "upload"])
-            add("apk", nargs="?")
-            add("--tools", help="Android build-tools directory")
-            add("--name", help="Store display title")
-            add("--description")
-            add("--dry-run", action="store_true", help="Plan only, no login or writes")
-            add("--publish", action="store_true", help="Create a public download and catalog listing")
-            add("--update", action="store_true", help="Update an existing Haeon listing")
             add(
-                "--allow-debug", action="store_true", help="Allow an explicitly labelled public debug build"
+                "action",
+                choices=[
+                    "list",
+                    "show",
+                    "verify",
+                    "mine",
+                    "inspect",
+                    "check",
+                    "publish",
+                    "login",
+                    "logout",
+                ],
+            )
+            add("apk", nargs="?", help="APK file or package name")
+            add("--tools", help="Android build-tools directory")
+            add("--name")
+            add("--description")
+            add("--confirm", action="store_true", help="Approve public release")
+            add(
+                "--pack-login",
+                action="store_true",
+                help="Use the official CLI session instead of Bird",
             )
             continue
         if name == "narae":
@@ -1734,6 +1759,11 @@ def call(argv, stream=False):
         a = top.parse_args(argv)
         if stream and a.cmd in ("narae", "appstore") and a.action == "login":
             raise Invalid("Use an interactive terminal to sign in")
+        if stream and a.cmd == "appstore" and a.pack_login:
+            require(
+                os.getenv("AIEDUE_ADMIN_ID") and os.getenv("AIEDUE_ADMIN_PASSWORD"),
+                "RPC cannot prompt for store credentials",
+            )
         return {"ok": True, **dispatch(a)}
     except Exception as e:
         return dict(ok=False, error=type(e).__name__, message=str(e))

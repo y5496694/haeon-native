@@ -1,55 +1,25 @@
-# 에이두 앱스토어에 Android 게임 올리기
+# 에이두 앱스토어
 
-`appstore`는 [에이두 앱스토어](https://aiedue.ddns.net/appstore/)의 Android APK 저장소와 공개 앱 목록을 사용합니다. 웹 게임과 기록 서버는 [나래 도메인 배포 가이드](narae.md)를 따르세요. 앱스토어에 올린 앱은 웹 게임과 별도로 업데이트합니다.
-
-## 1. 관리자 계정 연결
-
-Windows에서 터미널을 열고 다음 명령을 실행합니다. 에이두 관리자 ID와 암호를 한 번 입력하면 나래버드와 앱스토어에 각각 로그인합니다.
+해온은 [공식 CLI v1.0.0](https://github.com/y5496694/aiedue-appstore-pack/tree/v1.0.0)과 관리자별 등록 API를 사용합니다. Python 3.11 이상이 필요합니다. 프로젝트 내부 설치는 아래와 같습니다.
 
 ```powershell
-.\haeon.cmd narae login --appstore
-.\haeon.cmd appstore status
+python -m pip install --target .haeon/store-pack -r requirements-store.txt
+.\haeon.cmd appstore list
+.\haeon.cmd appstore show net.aiedue.appstore
 ```
 
-나래버드에 이미 로그인했다면 `.\haeon.cmd appstore login`을 실행하고 ID 입력에서 Enter를 누르면 현재 나래 관리자 ID를 사용합니다. 에이두 관리자 ID를 직접 입력해도 됩니다. 두 서비스의 세션이 달라 앱스토어에 처음 연결하거나 세션이 만료되면 암호가 필요합니다. 대화형 로그인은 RPC에서 실행하지 않습니다.
+## 내 앱 확인
 
-앱스토어는 관리자 역할과 전용 저장소 접근을 확인한 뒤 Windows 자격 증명 관리자에 세션 토큰을 보관합니다. 다음부터 같은 Windows 사용자로 실행한 CLI와 에이전트가 이 세션을 사용합니다. `.\haeon.cmd appstore logout`은 이 PC에 해온이 저장한 스토어 세션만 삭제합니다. 빌드 서버에서는 비밀 관리자로 `HAEON_AIEDUE_TOKEN` 환경 변수를 주입할 수 있습니다. 환경 변수가 로컬 세션보다 우선합니다. 명령 인자나 프로젝트, 에이전트 대화에 암호나 토큰을 넣지 마세요.
+공개 목록과 상세 조회는 로그인 없이 가능합니다. `appstore verify PACKAGE`는 APK 전체를 내려받아 크기와 SHA-256을 검사합니다. 먼저 크기를 확인하세요.
 
-## 2. 서명된 APK 준비
+등록 작업에는 현재 PC의 나래버드 관리자 세션을 사용합니다. `appstore mine`으로 게시자와 소유 앱을 확인하세요. 세션이 없으면 사용자 터미널에서 `narae login --appstore`를 실행합니다. 나래 세션을 사용할 수 없으면 `mine`, `check`, `publish`에 `--pack-login`을 지정하여 공식 CLI의 일회성 인증을 사용하세요. 이때 대화형 터미널의 입력 또는 승인된 비밀 관리자의 환경 변수로 인증합니다. 비밀번호와 토큰을 채팅, 명령행 인자, 저장소에 기록하지 마세요.
 
-JDK와 Android SDK의 `JAVA_HOME`, `ANDROID_SDK_ROOT`를 설정합니다. APK 검사에는 Build Tools 35.0.0의 aapt2와 apksigner가 필요합니다. 다른 경로라면 `--tools`로 지정합니다. 직접 빌드할 때는 [Android 제작 환경](advanced.md)도 필요합니다.
+## 검사와 등록
 
-```powershell
-.\haeon.cmd android examples/Marea --bundle dev.haeon.horizon --abi both --version-code 15 --version-name 1.0.0 --keystore D:\keys\game.jks --key-alias game --out game.apk
-.\haeon.cmd appstore inspect game.apk
-```
+1. `appstore inspect game.apk`로 로컬 서명, 패키지명, 버전, 해시를 확인합니다. JDK와 Android build-tools가 필요합니다. 기본 경로를 쓰지 않으면 `--tools`로 디렉터리를 지정합니다. 디버그 빌드는 등록 대상에서 제외합니다.
+2. `list`, `show PACKAGE`, `mine`으로 현재 게시자와 소유 여부를 대조합니다. 다른 관리자의 앱과 관리형 앱에는 등록을 진행하지 않습니다. 업데이트에는 같은 서명과 더 높은 버전 코드가 필요합니다.
+3. 서버 검사에 동의한 경우 `appstore check game.apk --name "게임 이름" --description "변경 내용과 주의사항"`을 실행합니다. APK를 실제로 전송합니다. 크기는 최대 128 MiB입니다. 서버의 서명과 게시자, 버전, 해시, 공개 여부를 확인하세요.
+4. 해당 파일의 공개 등록을 명시적으로 승인받았을 때만 같은 인자로 `appstore publish game.apk --name "게임 이름" --description "변경 내용과 주의사항" --confirm`을 한 번 실행합니다. 게시자는 서버가 결정합니다. 변경된 APK는 처음부터 검사하세요.
+5. `published`와 `download.verified`를 각각 확인합니다. 요청이 중단되거나 시간 초과가 나면 다시 올리기 전에 `show PACKAGE`로 실제 상태를 조회합니다. [스토어](https://aiedue.ddns.net/appstore/)에서 아이콘, 버전, 게시자와 받기 링크를 확인하고 실기기 설치 및 실행 여부를 구분해 기록합니다.
 
-위 키 파일과 별칭은 예시입니다. 본인의 배포용 키를 사용하세요. 비밀 관리자로 `HAEON_KEYSTORE_PASSWORD`를 설정합니다. 키 암호가 별도라면 `HAEON_KEY_PASSWORD`도 설정합니다. 앞으로 업데이트할 때 같은 키가 필요합니다.
-
-기본 Android 빌드는 디버그 서명을 사용합니다. 공개하려면 `--allow-debug`가 필요하며 앱 설명에 디버그 표시가 붙습니다. 테스트 키로 공개하면 나중에 배포 키로 같은 패키지를 갱신할 수 없습니다. 서명이 없는 APK는 검사에서 거부합니다.
-
-## 3. 검사, 전송, 게시
-
-각 명령은 독립적으로 실행할 수 있습니다. 일반적인 공개 배포는 첫 번째로 계획을 확인한 뒤 세 번째 명령으로 진행합니다.
-
-```powershell
-.\haeon.cmd appstore upload game.apk --publish --dry-run --name "나래 호라이즌"
-.\haeon.cmd appstore upload game.apk
-.\haeon.cmd appstore upload game.apk --publish --name "나래 호라이즌" --description "해안 순환도로 3랩 타임 어택"
-```
-
-- `--dry-run`은 서버에 쓰지 않습니다. `--publish`를 함께 주면 공개 목록을 읽어 패키지명 충돌을 검사합니다.
-- `upload`만 실행하면 전용 저장소에 APK를 넣고 재다운로드해 크기와 SHA-256을 확인합니다. 공개 공유 링크를 새로 만들거나 목록을 갱신하지 않습니다.
-- `--publish`는 업로드, 다운로드 링크 생성과 검증, 목록 갱신, 공개 항목 확인까지 실행합니다. 결과의 `published`가 참이면 `apk.url`로 다운로드할 수 있습니다.
-- 이미 해온으로 게시한 앱은 같은 서명으로 `versionCode`를 높이고 `--publish --update`를 사용합니다. 새 버전에도 표시 이름과 설명을 지정하세요. 이전 공유 파일은 자동으로 지우지 않습니다.
-- 스토어는 파일과 목록을 별도 요청으로 처리합니다. 공개 링크를 생성한 뒤 목록 갱신이 실패하면 파일이나 공유 링크가 남을 수 있습니다. 다른 게시자가 작업 중이라면 먼저 목록을 확인하세요. CLI는 쓰기 직전 목록을 다시 확인하고 서버가 ETag를 제공하면 조건부 쓰기를 요청합니다. 같은 파일의 활성 링크가 있다면 재사용합니다.
-
-## 에이전트 검증
-
-`schema cli`로 인자를 조회합니다. 예를 들어 RPC 입력 한 줄로 배포 계획을 검사할 수 있습니다.
-
-```json
-{"id":1,"argv":["appstore","upload","game.apk","--publish","--dry-run"]}
-```
-
-`python -B tests/test_appstore.py`는 서버에 연결하지 않고 전송과 검증을 시험합니다. 실제 서명된 파일을 테스트에 쓰려면 `HAEON_STORE_QA_APK`에 APK 경로, `HAEON_STORE_QA_TOOLS`에 Android Build Tools 폴더를 지정하세요.
+이전 버전의 공유 카탈로그 직접 수정 명령은 종료했습니다. 기존 로컬 저장소의 스토어 자격증명은 `appstore logout`으로 정리할 수 있습니다. 나래 관리자 세션은 나래버드에서 관리합니다.
