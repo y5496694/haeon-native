@@ -49,6 +49,8 @@
 
 ## 모션캡처 출처와 다시 만들기
 
+엔진의 [기본 모션캡처 라이브러리](mocap.md)에는 이 장면의 피루엣과 팔 뻗기를 포함한 여섯 동작이 있습니다. `haeon.cmd mocap list`로 확인하세요.
+
 [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/)에서 두 동작의 촬영 데이터를 가져왔습니다. 시퀀스에 맞게 시간을 조절하고 하련의 체격과 공중 동작에 맞게 수정했습니다.
 
 | 촬영본 | 사용 구간 | 하련에게 적용한 동작 |

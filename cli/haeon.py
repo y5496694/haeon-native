@@ -521,6 +521,10 @@ def start_service(job, script):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "mocap":
+        import mocap
+
+        return mocap.command(a)
     if cmd == "summon":
         import summon
 
@@ -1248,6 +1252,7 @@ def dispatch(a):
 
 
 HELP = {
+    "mocap": "Search, import, sample and export captured body motion for Blender and Haeon.",
     "summon": "Play back and export the Haryeon skeletal animation, summon and award.",
     "flight": "Build, simulate or photograph the Mansung campus flight sample.",
     "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
@@ -1308,6 +1313,11 @@ def parser():
         q = sub.add_parser(name, help=help_, description=help_)
         table[name] = q
         add = q.add_argument
+        if name == "mocap":
+            import mocap
+
+            mocap.arguments(add)
+            continue
         if name == "summon":
             add("action", choices=["build", "capture", "render"])
             add("--out", required=True)
@@ -1756,7 +1766,7 @@ def catalog():
                     "nargs": a.nargs if a.nargs is not None else 1,
                     "required": a.required,
                     "default": a.default,
-                    "choices": a.choices,
+                    "choices": list(a.choices) if a.choices is not None else None,
                     "help": a.help,
                 }
                 for a in q._actions

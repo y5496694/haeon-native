@@ -3,72 +3,15 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation as R
 
-
-def apply(matrix, vec):
-    return np.einsum("...ij,...j->...i", matrix, vec)
-
-
-def inv(m):
-    return m.swapaxes(-1, -2)
-
-
-def xyz(deg):
-    return R.from_euler("xyz", deg, degrees=True).as_matrix()
-
-
-def read(base, name):
-    source = Path(base)
-    subject = name.split("_")[0]
-    text = (source / (subject + ".asf")).read_text("ascii")
-    data, tree = text.split(":hierarchy")
-    bones = {}
-    for entry in data.split(":bonedata")[1].split("begin")[1:]:
-        d = {
-            fields[0]: fields[1:]
-            for line in entry.splitlines()
-            if (fields := line.split())
-        }
-        if d["axis"][-1] != "XYZ":
-            raise ValueError("expected XYZ")
-        bones[d["name"][0]] = (
-            np.array(d["direction"], float) * float(d["length"][0]),
-            xyz(np.array(d["axis"][:3], float)),
-            ["rx ry rz".split().index(k) for k in d.get("dof", [])],
-        )
-    seq = {}
-    frames = 0
-    for line in (source / (name + ".amc")).read_text("ascii").splitlines():
-        if not line or line[0] in "#:":
-            continue
-        key, *a = line.split()
-        if key.isdigit():
-            frames += 1
-            if int(key) != frames:
-                raise ValueError("gaps in AMC capture")
-        else:
-            seq.setdefault(key, []).append(a)
-    root = np.array(seq["root"], float)
-    if root.shape != (frames, 6):
-        raise ValueError("bad root")
-    positions = {"root": root[:, :3]}
-    rotation = {"root": xyz(root[:, 3:])}
-    for line in tree.split("begin")[1].split("end")[0].strip().splitlines():
-        parent, *children = line.split()
-        for b in children:
-            offset, cs, axes = bones[b]
-            angles = np.zeros((frames, 3))
-            if axes:
-                angles[:, axes] = np.array(seq[b], float)
-            # Acclaim specifies row vectors. Here transformations act on columns.
-            rotation[b] = rotation[parent] @ cs @ xyz(angles) @ cs.T
-            positions[b] = positions[parent] + apply(rotation[b], offset)
-    return positions, rotation
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cli"))
+from acclaim import apply, inv, read, xyz  # noqa: E402
 
 
 def yaw(m):
@@ -136,7 +79,7 @@ def collect(folder, clip, start, stop):
                     np.arccos(np.clip((upper * lower).sum(axis=1), -1, 1)),
                 ]
             )
-    # Only the time-trimmed, body-relative performance features are shipped.
+    # Keep only the body-relative features used by Haryeon here.
     return dict(
         clip=clip,
         first=start,
