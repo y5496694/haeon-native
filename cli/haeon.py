@@ -1555,7 +1555,7 @@ def parser():
                     "--keystore", help="Release keystore, password via HAEON_KEYSTORE_PASSWORD"
                 )
                 add("--key-alias", help="Signing key alias")
-                add("--version-code", type=int, default=14)
+                add("--version-code", type=int, default=15)
                 add("--version-name", default=VERSION)
                 add(
                     "--emulator",

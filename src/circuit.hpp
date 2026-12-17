@@ -241,9 +241,18 @@ void World::drive(const Input& input) {
         stick = std::clamp(2 * mag * sinf(error) / ahead / maxTurn + error * .43f, -1.f, 1.f);
         gas = std::clamp((guide - mag) * .8f, -1.f, 1.f);
     }
+    bool drift = input.jump && !automatic && v > 8.f;
     if (!automatic) {
         maxTurn = std::min(2.44f / (1.f + .009f * mag), 23.2f / std::max(4.f, mag));
-        stick = std::copysign(.7f * fabsf(stick) + .30f * stick * stick, stick);
+        if (drift) {
+            // A fixed lateral acceleration cap makes radius grow as speed squared.
+            // Give the velocity vector its own drift turn rate (rad/s), even at
+            // highway speed. Partial stick still selects a wider line.
+            float driftTurn = std::min(2.2f, 2.95f / (1.f + .025f * mag));
+            maxTurn = std::max(maxTurn, driftTurn);
+        } else {
+            stick = std::copysign(.7f * fabsf(stick) + .30f * stick * stick, stick);
+        }
     }
     int bottles = state.integer("nitro"), boost = std::max(0, state.integer("boost") - 1);
     if (recover) boost = 0;
@@ -253,12 +262,21 @@ void World::drive(const Input& input) {
         trigger("nitro");
     }
     float charge = state.num("charge");
-    bool drift = input.jump && !automatic && v > 8.f;
     bool brake = (v > 1 && gas < -.02f) || (v < -.8f && gas > .05f) || input.jump;
     float edge = fabsf(state.num("lateral"));
     bool curb = edge > width - .86f && edge < width + .18f;
     bool grass = edge >= width + .18f;
     float grip = grass ? .49f : curb ? .82f : 1.f;
+    float response = fabsf(stick) < .01f ? .21f : .138f;
+    if (!automatic) {
+        if (fabsf(stick) < .01f)
+            response = fabsf(slip) > .10f ? .32f : .26f;
+        else if (stick * steer < 0)
+            response = drift ? .38f : .32f;
+        else if (drift)
+            response = .245f;
+    }
+    steer += (stick - steer) * response;
     float accel =
         gas > 0 ? gas * (v < -.8f ? 15.f : std::max(3.2f, 9.55f - mag * .082f)) : gas * (v > 1 ? 15.2f : 4.6f);
     // Manual steering turns the velocity vector. Slip rotates the body into that
@@ -268,21 +286,13 @@ void World::drive(const Input& input) {
     accel = accel * grip - 9.8f * grade * dot(direction(travel), tangent);
     if (boost > 0 && gas >= 0) accel += 13.f * grip;
     float drag = .78f + .00071f * v * v + (grass ? 5 + mag * .18f : 0) + (drift ? 4.6f : 0);
+    // Scrub speed progressively as the driver tightens the turn.
+    if (drift) drag += .22f * std::max(0.f, mag - 12.f) * fabsf(steer);
     if (v > 1 && gas < 0 && v + accel * dt < 1) state["reverseWait"] = frame + 16;
     if (v <= 1 && v >= 0 && gas < 0 && frame < state.integer("reverseWait")) v = accel = 0;
     v = std::clamp(v + accel * dt, -12.f, boost ? 86.f : std::max(74.f, v - .24f));
     v = std::copysign(std::max(0.f, fabsf(v) - drag * dt), v);
-    float response = fabsf(stick) < .01f ? .21f : .138f;
-    if (!automatic) {
-        if (fabsf(stick) < .01f)
-            response = .26f;
-        else if (stick * steer < 0)
-            response = .32f;
-        else if (drift)
-            response = .17f;
-    }
-    steer += (stick - steer) * response;
-    float rate = steer * maxTurn * std::clamp(v / 8, -1.f, 1.f) * grip * (drift ? 1.29f : 1.f);
+    float rate = steer * maxTurn * std::clamp(v / 8, -1.f, 1.f) * grip;
     float desiredSlip = steer * sat((mag - 6) / 18) * (drift ? .36f : .053f + sat((mag - 24) / 34) * .047f);
     float slipStep = (desiredSlip - slip) * (drift ? .11f : .084f);
     slip += std::clamp(slipStep, -.032f, .032f);
@@ -409,8 +419,10 @@ void World::drive(const Input& input) {
     state["wrong"] = dot(dir, tangent) * (v < 0 ? -1 : 1) < -.42f && mag > 2;
     state["bend"] = course.bend(next + std::max(18.f, mag));
     float follow = automatic ? h - slip * .22f : travel + slip * .12f;
-    state["camHeading"] = wrap(state.num("camHeading") + wrap(follow - state.num("camHeading")) * .136f);
-    state["roll"] = std::lerp(state.num("roll"), rate * v * .145f, .105f);
+    float tracking = drift ? .21f : .136f;
+    state["camHeading"] = wrap(state.num("camHeading") + wrap(follow - state.num("camHeading")) * tracking);
+    float roll = std::clamp(rate * v * .145f, -5.75f, 5.75f);
+    state["roll"] = std::lerp(state.num("roll"), roll, .105f);
     state["dive"] = std::lerp(state.num("dive"), accel * .101f, .085f);
     state["wheel"] = atanf(rate * c.num("wheelbase") / std::max(mag, 1.f)) * (v < 0 ? -1 : 1);
     state["spin"] = wrap(state.num("spin") + v * dt / c.num("radius"));

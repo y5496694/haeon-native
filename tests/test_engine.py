@@ -201,6 +201,40 @@ class Engine(unittest.TestCase):
             self.assertLess(left[0], 0)
             self.assertLess(side * left[2]["slip"], 0)
 
+    def test_drift_cuts_first_right_hand_bend(self):
+        self.template("marea")
+
+        def corner(steer, ticks, drift):
+            # Same ~149 km/h entry, then coast out of steering under power.
+            ops = [dict(op="step", frames=550, move=[0, 1]), dict(op="state")]
+            for n, x, hold in [(ticks, steer, drift), (90 - ticks, 0, False), (48, 0, False)]:
+                ops.extend([dict(op="step", frames=n, move=[x, 1], jump=hold), dict(op="state")])
+            return [r["snapshot"] for r in self.media(*ops)["results"]]
+
+        entry, turn, apex, exit_row = corner(1, 25, True)
+        _, grip_turn, _, _ = corner(1, 25, False)
+        _, _, partial, partial_exit = corner(0.75, 32, True)
+        self.assertGreater(entry["state"]["speed"], 145)
+        self.assertLess(entry["state"]["lateral"], -3)
+        # Check the arc from actual positions, independent of body and camera rotation.
+        def offset(row):
+            dx = row["at"][0] - entry["at"][0]
+            dz = row["at"][2] - entry["at"][2]
+            h = entry["state"]["heading"]
+            return dx * math.cos(h) + dz * math.sin(h)
+
+        self.assertGreater(offset(turn), 2.5 * offset(grip_turn))
+        self.assertGreater(offset(turn), 3.5)
+        self.assertLess(turn["state"]["speed"], entry["state"]["speed"])
+        self.assertGreater(apex["state"]["lateral"], 5)
+        self.assertLess(apex["state"]["lateral"], 6.5)
+        self.assertGreater(partial["state"]["lateral"], 2)
+        self.assertLess(partial["state"]["lateral"], apex["state"]["lateral"] - 1)
+        for row in (exit_row, partial_exit):
+            self.assertEqual(row["state"]["hits"], 0)
+            self.assertGreater(row["state"]["progress"], 249)
+            self.assertLess(abs(row["state"]["lateral"]), 3)
+
     def test_horizon_drift_boost_and_ghost(self):
         self.template("marea")
         steps = [dict(op="step", frames=300, move=[0, 1])]
