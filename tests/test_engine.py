@@ -648,6 +648,7 @@ class Engine(unittest.TestCase):
         for path in [
             "main.mm",
             "build.py",
+            "copy_game.cmake",
             "world.cpp",
             "animation.cpp",
             "secondary.inl",

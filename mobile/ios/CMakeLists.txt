@@ -13,6 +13,5 @@ target_link_libraries(Haeon PRIVATE "-framework UIKit" "-framework Foundation"
     "-framework GLKit" "-framework OpenGLES" "-framework AVFoundation")
 
 add_custom_command(TARGET Haeon POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/game" "$<TARGET_BUNDLE_DIR:Haeon>/game"
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/copy_game.cmake"
     VERBATIM)
