@@ -1,0 +1,528 @@
+{
+  "format": 1,
+  "title": "별바다의 초대  ·  하련",
+  "assets": {
+    "dancer": "assets/dancer.glb"
+  },
+  "world": {
+    "spawn": [
+      0,
+      0,
+      7
+    ],
+    "gravity": 0.01,
+    "kill_y": -2000,
+    "far": 160,
+    "sun": [
+      -0.51,
+      0.72,
+      0.76
+    ],
+    "shadows": false
+  },
+  "materials": {},
+  "hud": {},
+  "bindings": {},
+  "prefabs": {},
+  "cells": {},
+  "entities": {
+    "Haryeon": {
+      "kind": "model",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "asset": "dancer",
+      "clip": "Starlit",
+      "shadow": false
+    }
+  },
+  "state": {
+    "chapter": "compass"
+  },
+  "sequences": {
+    "invitation": {
+      "length": 1050,
+      "hold": true,
+      "lock": true,
+      "keys": [
+        {
+          "time": 0,
+          "at": [
+            0.61,
+            0.54,
+            4
+          ],
+          "focus": [
+            0,
+            0.84,
+            0
+          ],
+          "fov": 49,
+          "roll": -10,
+          "curve": "spline"
+        },
+        {
+          "time": 98,
+          "at": [
+            0.094,
+            0.9,
+            2.3
+          ],
+          "focus": [
+            0,
+            0.85,
+            0
+          ],
+          "fov": 42,
+          "roll": 4,
+          "curve": "spline"
+        },
+        {
+          "time": 149,
+          "at": [
+            0.02,
+            1,
+            0.64
+          ],
+          "focus": [
+            0,
+            0.99,
+            0
+          ],
+          "fov": 54,
+          "roll": 16,
+          "curve": "cut"
+        },
+        {
+          "time": 150,
+          "at": [
+            -1.23,
+            0.42,
+            1
+          ],
+          "focus": [
+            0,
+            0.84,
+            0
+          ],
+          "fov": 62,
+          "roll": 18,
+          "curve": "smooth"
+        },
+        {
+          "time": 221,
+          "at": [
+            -0.42,
+            0.79,
+            1
+          ],
+          "focus": [
+            0,
+            0.9,
+            0
+          ],
+          "fov": 47,
+          "roll": -6,
+          "curve": "spline"
+        },
+        {
+          "time": 302,
+          "at": [
+            0,
+            1.2,
+            0.6
+          ],
+          "focus": [
+            0,
+            1,
+            0
+          ],
+          "fov": 64,
+          "roll": -18,
+          "curve": "cut"
+        },
+        {
+          "time": 303,
+          "at": [
+            0.47,
+            0.25,
+            1.7
+          ],
+          "focus": [
+            0,
+            0.6,
+            0
+          ],
+          "fov": 39,
+          "roll": -13,
+          "curve": "spline"
+        },
+        {
+          "time": 358,
+          "at": [
+            -0.45,
+            0.93,
+            1.93
+          ],
+          "focus": [
+            0.01,
+            1.14,
+            0.01
+          ],
+          "fov": 39,
+          "roll": -4,
+          "curve": "spline"
+        },
+        {
+          "time": 417,
+          "at": [
+            -0.24,
+            1.31,
+            2.87
+          ],
+          "focus": [
+            0,
+            1.017,
+            0.022
+          ],
+          "fov": 41,
+          "roll": 4,
+          "curve": "cut"
+        },
+        {
+          "time": 418,
+          "at": [
+            0.028,
+            1.663,
+            1.13
+          ],
+          "focus": [
+            -0.013,
+            1.53,
+            0.033
+          ],
+          "fov": 31,
+          "roll": 9,
+          "curve": "spline"
+        },
+        {
+          "time": 457,
+          "at": [
+            0.108,
+            1.642,
+            0.893
+          ],
+          "focus": [
+            -0.027,
+            1.565,
+            0.042
+          ],
+          "fov": 29,
+          "roll": 6,
+          "curve": "spline"
+        },
+        {
+          "time": 501,
+          "at": [
+            0.15,
+            1.558,
+            1.456
+          ],
+          "focus": [
+            -0.088,
+            1.484,
+            0.01
+          ],
+          "fov": 34,
+          "roll": -3,
+          "curve": "spline"
+        },
+        {
+          "time": 551,
+          "at": [
+            0.07,
+            1.46,
+            1.56
+          ],
+          "focus": [
+            -0.16,
+            1.412,
+            0
+          ],
+          "fov": 39,
+          "roll": -7,
+          "curve": "cut"
+        },
+        {
+          "time": 552,
+          "at": [
+            0.67,
+            1.62,
+            2.46
+          ],
+          "focus": [
+            0,
+            1.1,
+            0
+          ],
+          "fov": 42,
+          "roll": -14,
+          "curve": "spline"
+        },
+        {
+          "time": 600,
+          "at": [
+            -0.61,
+            0.78,
+            3.38
+          ],
+          "focus": [
+            0,
+            1.044,
+            0
+          ],
+          "fov": 41,
+          "roll": 8,
+          "curve": "spline"
+        },
+        {
+          "time": 641,
+          "at": [
+            -0.15,
+            0.76,
+            3.19
+          ],
+          "focus": [
+            0,
+            1.09,
+            0
+          ],
+          "fov": 40,
+          "roll": 5,
+          "curve": "spline"
+        },
+        {
+          "time": 691,
+          "at": [
+            0.16,
+            1.1,
+            3.15
+          ],
+          "focus": [
+            0,
+            1.056,
+            0
+          ],
+          "fov": 40,
+          "roll": -5,
+          "curve": "spline"
+        },
+        {
+          "time": 721,
+          "at": [
+            0.17,
+            1.376,
+            1.78
+          ],
+          "focus": [
+            -0.014,
+            1.34,
+            0.07
+          ],
+          "fov": 36,
+          "roll": -6,
+          "curve": "spline"
+        },
+        {
+          "time": 738,
+          "at": [
+            0.16,
+            1.55,
+            0.65
+          ],
+          "focus": [
+            0,
+            1.53,
+            0.08
+          ],
+          "fov": 48,
+          "roll": -3,
+          "curve": "cut"
+        },
+        {
+          "time": 739,
+          "at": [
+            0,
+            1.1,
+            3
+          ],
+          "focus": [
+            0,
+            1,
+            0
+          ],
+          "fov": 43,
+          "roll": 0,
+          "curve": "smooth"
+        },
+        {
+          "time": 1050,
+          "at": [
+            0,
+            1.1,
+            2.86
+          ],
+          "focus": [
+            0,
+            1,
+            0
+          ],
+          "fov": 42,
+          "roll": 0,
+          "curve": "smooth"
+        }
+      ],
+      "events": [
+        {
+          "time": 150,
+          "event": "meteor"
+        },
+        {
+          "time": 223,
+          "event": "ignite"
+        },
+        {
+          "time": 300,
+          "event": "open"
+        },
+        {
+          "time": 417,
+          "event": "closeup"
+        },
+        {
+          "time": 465,
+          "event": "unfold"
+        },
+        {
+          "time": 552,
+          "event": "waltz"
+        },
+        {
+          "time": 647,
+          "event": "salute"
+        },
+        {
+          "time": 727,
+          "event": "splash"
+        },
+        {
+          "time": 775,
+          "event": "award"
+        }
+      ]
+    }
+  },
+  "rules": {
+    "intro": {
+      "on": "start",
+      "actions": [
+        {
+          "op": "sequence",
+          "name": "invitation"
+        }
+      ]
+    },
+    "meteor": {
+      "on": "meteor",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "meteor"
+        }
+      ]
+    },
+    "ignite": {
+      "on": "ignite",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "ignite"
+        }
+      ]
+    },
+    "open": {
+      "on": "open",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "open"
+        }
+      ]
+    },
+    "closeup": {
+      "on": "closeup",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "closeup"
+        }
+      ]
+    },
+    "unfold": {
+      "on": "unfold",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "unfold"
+        }
+      ]
+    },
+    "waltz": {
+      "on": "waltz",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "waltz"
+        }
+      ]
+    },
+    "salute": {
+      "on": "salute",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "salute"
+        }
+      ]
+    },
+    "splash": {
+      "on": "splash",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "splash"
+        }
+      ]
+    },
+    "award": {
+      "on": "award",
+      "actions": [
+        {
+          "op": "set",
+          "key": "chapter",
+          "value": "award"
+        }
+      ]
+    }
+  }
+}

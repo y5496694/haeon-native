@@ -1,0 +1,67 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>별바다의 초대 · 하련</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#05122a;color:white;overflow:hidden}#frame{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}#screen{display:block;width:100%;height:100%;touch-action:none}#note{position:absolute;top:48%;text-align:center;width:100%;font:18px serif;letter-spacing:2px;pointer-events:none}
+
+:root{color-scheme:dark;--gold:#ffdea0;--serif:"Noto Serif KR","Batang",serif;--sans:"Noto Sans KR","Malgun Gothic",sans-serif}
+body{background:#020817;font-family:var(--sans);user-select:none}
+#frame{container-type:inline-size;isolation:isolate;overflow:hidden}
+#frame:fullscreen{background:#010716}body:fullscreen{background:#010716}
+canvas{position:absolute;inset:0}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.74cqw;font:600 max(11px,1.3cqw) var(--sans);letter-spacing:.04em;color:#fff7db;padding:0 1.48cqw;height:3.6cqw;min-height:28px;background:#081836a3;border:1px solid #fff6cf85;border-radius:50px;transition:transform .2s,box-shadow .2s,background .2s}
+button:hover,button:focus-visible{transform:translateY(-1px);background:#20365ee8;box-shadow:0 0 18px #c6faff62;outline:1px solid #ffe5a3}
+button:active{transform:scale(.97)}
+button svg,.brand svg{width:1.49cqw;height:1.49cqw;min-width:14px;min-height:14px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+nav{position:absolute;top:3.6%;right:2.35%;display:flex;align-items:center;gap:.7cqw;transition:opacity .33s}
+nav .round{height:3.12cqw;width:3.12cqw;min-width:28px;padding:0}
+nav .round svg{width:1.6cqw;height:1.6cqw}
+#frame[data-mode="film"].dim nav{opacity:0}
+#frame[data-mode="film"].dim nav:hover,#frame[data-mode="film"].dim nav:focus-within{opacity:1}
+.brand{position:absolute;top:5%;left:3.32%;display:flex;align-items:center;gap:1.22cqw;text-shadow:0 2px 9px #060722}
+.brand svg{color:var(--gold);height:3.32cqw;width:3.32cqw;stroke-width:1.18}
+.brand strong{display:block;font:800 1.64cqw var(--serif);letter-spacing:.15em}
+.brand small{display:flex;align-items:center;gap:1.2cqw;font:500 .79cqw Georgia,serif;letter-spacing:.24em;color:var(--gold);margin-top:.25cqw}
+.brand small:after{content:'';height:1px;background:linear-gradient(to right,#d8ae67,#d8ae6700);width:5cqw}
+#actions{position:absolute;left:6.35%;bottom:12%;display:flex;gap:1cqw;align-items:center;flex-direction:column}
+#summon{background:linear-gradient(#fffbdd,#ffedc3 56%,#efc37c);box-shadow:inset 0 0 0 2px #fffae5,inset 0 0 0 3px #cfa564,0 5px 21px #05132968,0 0 23px #ffd8843d;color:#382847;width:18cqw;height:4.35cqw;min-width:114px;font:900 max(13px,1.61cqw) var(--serif);letter-spacing:.115em}
+#summon svg{width:2.3cqw;height:2.3cqw;margin-left:-.58cqw;stroke:#633741}
+#summon:hover{box-shadow:0 0 32px #ffe4a494,inset 0 0 0 1px white;filter:brightness(1.07)}
+#view{position:absolute;bottom:5.6%;right:3.6%;font-size:max(11px,1.12cqw);height:3.4cqw;box-shadow:0 2px 18px #02072080}
+#view .diamond{height:.5cqw;width:.5cqw;transform:rotate(45deg);background:var(--gold)}
+#studio{position:absolute;display:flex;align-items:center;gap:.86cqw;bottom:3.4%;left:50%;transform:translateX(-50%);padding:.62cqw 1.31cqw;background:#050d29c7;box-shadow:0 5px 26px #081b4188;border:1px solid #e7d9ab63;border-radius:6cqw;white-space:nowrap}
+#studio button{height:2.6cqw;font-size:max(10px,1.06cqw);min-height:22px;padding:0 1.11cqw}
+#studio input{width:22cqw;accent-color:var(--gold);cursor:pointer}
+#studio span{font-size:max(9px,.88cqw);font-variant-numeric:tabular-nums}
+#hint{position:absolute;bottom:4.27%;left:2.44%;font-size:max(9px,.85cqw);color:#fffee3;letter-spacing:.08em;text-shadow:0 1px 5px #040b23,0 1px 7px #040b23;pointer-events:none;transition:opacity 1s}
+[data-mode="film"] .brand,[data-mode="film"] #actions,[data-mode="film"] #view,[data-mode="inspect"] #actions,[data-mode="inspect"] #view,#frame:not([data-mode="film"]) .filmOnly,#frame:not([data-mode="inspect"]) .threeOnly,[data-mode="load"] button,[data-mode="load"] .brand{display:none!important}
+[data-mode="inspect"] canvas{cursor:grab}
+[data-mode="inspect"] canvas:active{cursor:grabbing}
+#note{font-family:var(--serif);font-size:max(13px,1.4cqw)}
+#music.muted path.cone,#music:not(.muted) path.cross{display:none}
+#frame[data-mode="poster"] #actions,#frame[data-mode="award"] #actions{animation:pop .45s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(12px)}}
+@media(max-width:650px){.brand small{font-size:1.22cqw}.brand strong{font-size:2.15cqw}#actions{bottom:10%;left:4.1%}#summon{min-height:24px;font-size:11px;min-width:23cqw}#view{min-height:22px}nav{top:3%}nav button{min-height:24px!important;font-size:10px}nav .round{min-width:24px}#hint{display:none}#studio{max-width:99%}#studio input{width:20cqw}#studio span{display:none}}
+</style></head><body>
+<div id="frame" data-mode="load"><canvas id="screen" width="1920" height="1080"></canvas><span id="note">별바다를 여는 중…</span>
+<div class="brand">
+<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18"/><path d="M24 1L29 18 47 24 29 29 24 47 19 29 1 24 19 18Z" fill="#163961"/><path d="M24 10L26 22 38 24 26 26 24 38 22 26 10 24 22 22Z" fill="#fff2c9"/><path d="M7 7L14 10 10 14ZM41 7L34 10 38 14ZM7 41L14 38 10 34ZM41 41L34 38 38 34Z"/></svg>
+<div><strong id="heading">별바다의 초대</strong><small>HAEON &nbsp;·&nbsp; NATIVE</small></div></div>
+<nav>
+<button id="back" class="threeOnly">돌아가기</button>
+<button class="filmOnly" id="skip">건너뛰기 <svg viewBox="0 0 24 24"><path d="M4 5L12 12 4 19 M12 5L20 12 12 19"/></svg></button>
+<button class="filmOnly round" id="pause" aria-label="일시 정지">Ⅱ</button>
+<button class="round" id="music" title="소리 전환" aria-label="소리 전환"><svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path class="cone" d="M16 8Q20 12 16 16 M19 5Q25 12 19 19"/><path class="cross" d="M16 9L22 15M22 9L16 15"/></svg></button>
+<button class="round" id="full" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24"><path d="M3 9V4H9M15 4H21V9M21 15V20H15M9 20H3V15"/></svg></button>
+</nav>
+<div id="actions"><button id="summon"><svg viewBox="0 0 32 32"><path d="M16 1L19 11 27 5 21 13 31 16 21 19 27 27 19 21 16 31 13 21 5 27 11 19 1 16 11 13 5 5 13 11Z" fill="#c08c46"/><path d="M16 9L19 16 16 23 13 16Z" fill="ivory"/></svg><span id="startLabel">소환하기</span></button></div>
+<button id="view"><svg viewBox="0 0 24 24"><path d="M12 2L21 7V17L12 22 3 17V7ZM3 7L12 12 21 7M12 22V12"/></svg> 3D 감상</button>
+<div id="hint" class="threeOnly">드래그로 회전　·　휠로 확대</div>
+<div id="studio" class="threeOnly"><button id="spin">모션 재생</button><input id="scrub" aria-label="동작 시간" type="range" min="5.12" max="12.14" value="11.4" step=".01"><span id="stamp"></span><button id="face">얼굴</button><button id="body">전신</button><button id="home">초기화</button></div>
+</div>
+<script>@@ENGINE@@</script>
+<script>
+'use strict';
+const WASM="@@WASM@@",FILES=@@FILES@@;
+const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+@@CORE@@
+@@PLAYER@@
+</script></body></html>

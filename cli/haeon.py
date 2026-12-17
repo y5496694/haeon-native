@@ -521,6 +521,10 @@ def start_service(job, script):
 
 def dispatch(a):
     cmd = a.cmd
+    if cmd == "summon":
+        import summon
+
+        return summon.command(a)
     if cmd == "flight":
         import flight
 
@@ -1244,6 +1248,7 @@ def dispatch(a):
 
 
 HELP = {
+    "summon": "Play back and export the Haryeon skeletal animation, summon and award.",
     "flight": "Build, simulate or photograph the Mansung campus flight sample.",
     "appstore": "Inspect, upload or publish a signed APK on the Aiedue App Store.",
     "narae": "Validate the signed-in Narae Bird session or sign in interactively.",
@@ -1303,6 +1308,16 @@ def parser():
         q = sub.add_parser(name, help=help_, description=help_)
         table[name] = q
         add = q.add_argument
+        if name == "summon":
+            add("action", choices=["build", "capture", "render"])
+            add("--out", required=True)
+            add("--time", type=float, default=11.4, help="Frame position in seconds, 0..17.5")
+            add("--model", action="store_true", help="Orbit view instead of story camera")
+            add("--angle", type=float,default=0, help="Model azimuth in degrees")
+            add("--face", action="store_true", help="Use portrait framing")
+            add("--fps", type=int, choices=(30, 60), default=60)
+            add("--width", type=int, choices=(1280,1920), default=1920)
+            continue
         if name == "flight":
             add("action", choices=["build", "simulate", "capture"])
             add("--out")

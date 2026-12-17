@@ -1,0 +1,10 @@
+[
+  {"op":"step","frames": 343},
+  {"op":"state"},
+  {"op":"step","frames": 132},
+  {"op":"pose","id":"Haryeon"},
+  {"op":"step","frames": 209},
+  {"op":"pose","id":"Haryeon"},
+  {"op":"step","frames": 366},
+  {"op":"state"}
+]
