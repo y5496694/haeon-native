@@ -1314,6 +1314,8 @@ def parser():
             add("--time", type=float, default=11.4, help="Frame position in seconds, 0..17.5")
             add("--model", action="store_true", help="Orbit view instead of story camera")
             add("--angle", type=float,default=0, help="Model azimuth in degrees")
+            add("--elevation", type=float, help="Capture from above (+) or below (-), degrees from the horizontal")
+            add("--distance", type=float, help="Capture at this orbit radius in scene units")
             add("--face", action="store_true", help="Follow the head")
             add("--wind", type=float, nargs=3, metavar=("X","Y","Z"), help="World-space wind for capture or render")
             add("--gust", type=float, nargs=3, metavar=("X","Y","Z"), help="Impulse before the captured pose settles")

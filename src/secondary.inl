@@ -61,6 +61,26 @@ void StrandState::configure(const J& config, const vector<string>& names) {
         c.length.resize(n);
         chains.push_back(std::move(c));
     }
+    if (config.has("links")) {
+        const auto& records = config.at("links");
+        require(records.size() <= 8192, "Too many secondary constraints");
+        std::map<int, Point> endpoints;
+        for (int c = 0; c < int(chains.size()); ++c)
+            for (int j = 1; j < int(chains[c].joint.size()); ++j)
+                endpoints[chains[c].joint[j]] = {c, j};
+        auto point = [&](const string& id) {
+            int joint = lookup(id);
+            require(endpoints.contains(joint), "Expected movable strip point: " + id);
+            return endpoints.at(joint);
+        };
+        for (const auto& pair : records.items()) {
+            auto left = point(pair.str("a")), right = point(pair.str("b"));
+            require(left.strip != right.strip, "Link must join two different strips");
+            links.push_back({left, right, std::clamp(pair.num("stiffness", .25f), 0.f, 1.f),
+                             std::clamp(pair.num("clearance"), 0.f, .6f),
+                             std::clamp(pair.num("slack", .07f), 0.f, .6f)});
+        }
+    }
     current.resize(obstacles.size());
     previous = current;
     next = current;
@@ -94,6 +114,7 @@ void StrandState::integrate(const vector<M>& input, M root, bool reset) {
     if (reset) previous = next;
     constexpr int steps = 3;
     constexpr float dt = 1.f / (steps * 60.f);
+    contacts = 0;
     for (int sub = 0; sub < steps; ++sub) {
         float u = float(sub + 1) / steps, t = (elapsed * steps + sub) * dt;
         for (size_t j = 0; j < current.size(); ++j)
@@ -117,7 +138,35 @@ void StrandState::integrate(const vector<M>& input, M root, bool reset) {
                 x[i] += c.velocity[i] * dt;
                 x[i] = target(i) + capped(x[i] - target(i), c.total * c.limit * w);
             }
-            for (int pass = 0; pass < 4; ++pass) {
+        }
+        // Predict every point before coupling adjacent panels. Project seams before
+        // the final length pass so the vertical strips cannot acquire stretch.
+        for (int pass = 0; pass < 4; ++pass) {
+            for (auto& link : links) {
+                auto& a = chains[link.a.strip];
+                auto& b = chains[link.b.strip];
+                const int i = link.a.index, j = link.b.index;
+                V relative = a.x[i] - b.x[j];
+                float distance = relative.len();
+                const V rest = mix(a.last[i] - b.last[j], a.guide[i] - b.guide[j], u);
+                float width = rest.len(), goal = width;
+                if (link.clearance > 0.f) {
+                    goal = std::min(.86f * width, link.clearance * scale);
+                    if (distance >= goal) continue;
+                    ++contacts;
+                } else {
+                    goal = std::clamp(distance, width * (1 - link.slack), width * (1 + link.slack));
+                    if (fabsf(distance - goal) < 1.e-7f) continue;
+                }
+                V dir = distance < 1.e-6f ? rest.unit() : relative / distance;
+                V shift = capped(dir * ((distance - goal) * link.stiffness * .5f), scale * .008f);
+                a.x[i] -= shift;
+                b.x[j] += shift;
+            }
+            for (auto& c : chains) {
+                auto& x = c.x;
+                int n = int(x.size()) - 1;
+                auto target = [&](int i) { return mix(c.last[i], c.guide[i], u); };
                 for (int i = n; i > 1; --i) {
                     V line = x[i] - x[i - 1];
                     V d = (line - line.unit() * c.length[i]) * .46f;
@@ -143,8 +192,10 @@ void StrandState::integrate(const vector<M>& input, M root, bool reset) {
                     x[i] = x[i - 1] + direction * c.length[i];
                 }
             }
-            for (int i = 1; i <= n; ++i)
-                c.velocity[i] = capped((x[i] - c.backup[i]) / dt, scale * 15.f);
+        }
+        for (auto& c : chains) {
+            for (size_t i = 1; i < c.x.size(); ++i)
+                c.velocity[i] = capped((c.x[i] - c.backup[i]) / dt, scale * 15.f);
         }
         impulse *= expf(-dt * 5.85f);
     }
@@ -175,7 +226,9 @@ J StrandState::inspect() const {
         for (size_t i = 1; i < c.x.size(); ++i)
             stretch = std::max(stretch, fabsf((c.x[i] - c.x[i - 1]).len() - c.length[i]));
     }
-    return J{{"enabled", active},
+    return J{{"links", links.size()},
+             {"contactCorrections", active ? contacts : 0},
+             {"enabled", active},
              {"chains", chains.size()},
              {"steps", integrated},
              {"wind", wind.json()},

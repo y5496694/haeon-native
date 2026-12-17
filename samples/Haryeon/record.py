@@ -3,39 +3,69 @@
 import base64
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 
 def record(html, score, destination, fps=60, width=1920, forces=None):
     assert fps in (30, 60)
     total = int(fps * 17.5)
-    with sync_playwright() as pw:
-        b = pw.chromium.launch(
-            channel="chrome",
-            headless=True,
-            args=["--enable-unsafe-swiftshader", "--disable-background-networking"],
-        )
-        page = b.new_page(viewport={"width": width, "height": width * 9 // 16})
+    destination = Path(destination).resolve()
+    with (
+        sync_playwright() as pw,
+        TemporaryDirectory(prefix="haeon-", dir=destination.parent) as tmp,
+    ):
+        target = Path(tmp) / "render.mp4"
         errors = []
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(Path(html).resolve().as_uri())
-        page.wait_for_function("!!window.haeonSummon||window.fail", timeout=45000)
-        page.evaluate(
-            """([size,forces])=>{
-            const f=window.haeonSummon,c=f.canvas;
-            if(f.offline)f.offline();
-            if(forces)f.wind(forces);
-            c.width=size;c.height=size*9/16;
-            window.grab=t=>{
-              let info=f.render(t);
-              const jpg=c.toDataURL("image/jpeg",.973).split(",")[1];
-              if(info.tick!==Math.round(t*60)||f.error()||!jpg)throw Error("Engine draw error at "+t);
-              return jpg;
-            }
-        }""",
-            [width, forces],
-        )
+        restarts = 0
+        browser = None
+
+        def start():
+            nonlocal browser
+            browser = pw.chromium.launch(
+                channel="chrome",
+                headless=True,
+                args=["--enable-unsafe-swiftshader", "--disable-background-networking"],
+            )
+            page = browser.new_page(
+                viewport={"width": width, "height": width * 9 // 16}
+            )
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(Path(html).resolve().as_uri())
+            page.wait_for_function("!!window.haeonSummon||window.fail", timeout=45000)
+            page.evaluate(
+                """([size,forces])=>{
+                const f=window.haeonSummon,c=f.canvas;
+                if(f.offline)f.offline();
+                if(forces)f.wind(forces);
+                c.width=size;c.height=size*9/16;
+                window.grab=t=>{
+                  let info=f.render(t);
+                  // Some drivers return a black composite one tick before the
+                  // WebGL loss event. The first frame intentionally fades from black.
+                  if(t>=5&&t<12.25){
+                    const ctx=c.getContext('2d');
+                    let light=0;
+                    for(const x of [.25,.5,.75]){
+                      const pixel=ctx.getImageData(Math.floor(x*c.width),c.height>>1,1,1).data;
+                      light+=pixel[0]+pixel[1]+pixel[2];
+                    }
+                    if(!light)throw Error('Lost renderer at '+t);
+                  }
+                  const jpg=c.toDataURL("image/jpeg",.973).split(",")[1];
+                  const err=f.error();
+                  if(err===0x9242)throw Error('Lost renderer at '+t);
+                  if(err||info.tick!==Math.round(t*60)||!jpg)throw Error("Engine draw error at "+t);
+                  return jpg;
+                }
+            }""",
+                [width, forces],
+            )
+            return page
+
+        page = start()
         enc = subprocess.Popen(
             [
                 "ffmpeg",
@@ -82,24 +112,49 @@ def record(html, score, destination, fps=60, width=1920, forces=None):
                 "+faststart",
                 "-t",
                 "17.5",
-                str(destination),
+                str(target),
             ],
             stdin=subprocess.PIPE,
         )
         try:
             for i in range(total):
-                data = base64.b64decode(page.evaluate("t=>grab(t)", i / fps))
+                while True:
+                    try:
+                        data = base64.b64decode(page.evaluate("t=>grab(t)", i / fps))
+                        break
+                    except PlaywrightError as err:
+                        # The simulation can seek to any fixed tick from the same
+                        # initial wind. Never write a failed or duplicated frame.
+                        transient = any(
+                            token in str(err).lower()
+                            for token in (
+                                "lost renderer",
+                                "page crashed",
+                                "target crashed",
+                                "browser has been closed",
+                            )
+                        )
+                        if not transient or restarts >= 2:
+                            raise
+                        restarts += 1
+                        browser.close()
+                        page = start()
                 enc.stdin.write(data)
 
         finally:
-            enc.stdin.close()
-            rc = enc.wait()
-            b.close()
-        assert rc == 0 and not errors, (rc, errors)
+            try:
+                enc.stdin.close()
+            finally:
+                rc = enc.wait()
+                browser.close()
+        if rc != 0 or errors:
+            raise RuntimeError((rc, errors))
+        target.replace(destination)
         return dict(
             file=str(destination),
             frames=total,
             fps=fps,
+            restarts=restarts,
             seconds=17.5,
             bytes=Path(destination).stat().st_size,
         )

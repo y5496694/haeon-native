@@ -8,8 +8,17 @@ function guardLayer(layer){
    const resume=mode==='film'&&!paused, t=resume?clock():0;
    if(resume)song.pause();
    try{
-      const fresh=await actorLayer();
-      if(fresh.gl.isContextLost())throw Error('WebGL을 다시 시작할 수 없습니다. 창을 새로고침해 주세요.');
+      // The browser may still be restarting its GPU process at the first notification.
+      let fresh;
+      for(const delay of [0,300,900,1800,3500]){
+         if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+         try{
+            fresh=await actorLayer();
+            if(!fresh.gl.isContextLost())break;
+            fresh=null;
+         }catch{fresh=null}
+      }
+      if(!fresh)throw Error('WebGL을 다시 시작할 수 없습니다. 창을 새로고침해 주세요.');
       actor=fresh;guardLayer(fresh);if(mode==="inspect")applyForces();
       performanceScale=.78;setSize();needsDraw=true;
       if(resume&&mode==='film'&&!paused)playSound(t);

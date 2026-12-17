@@ -23,6 +23,16 @@ struct StrandState {
         float phase = 0, uplift = 0;
         bool cloth = false;
     };
+    struct Point {
+        int strip, index;
+    };
+    struct Link {
+        Point a, b;
+        float stiffness, clearance, slack;
+    };
+    // Crosswise cloth seams and unilateral separation limits for overlapping locks.
+    vector<Link> links;
+    int contacts = 0;
     vector<Chain> chains;
     vector<Obstacle> obstacles;
     vector<Capsule> previous, next, current;

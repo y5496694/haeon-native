@@ -23,8 +23,42 @@ def module(name):
     return m
 
 
+def orbit_camera(a):
+    custom = a.elevation is not None or a.distance is not None
+    require(
+        not custom or a.action == "capture",
+        "Use --elevation and --distance with capture",
+    )
+    if a.elevation is not None:
+        require(-90 < a.elevation < 90, "Elevation must be between -90 and 90 degrees")
+    if a.distance is not None:
+        require(
+            math.isfinite(a.distance) and a.distance > 0,
+            "Use a positive finite camera distance",
+        )
+    if a.action != "capture" or not (
+        a.model or a.face or a.hand or a.angle != 0 or custom
+    ):
+        return None
+    require(math.isfinite(a.angle), "Invalid azimuth")
+    return {
+        "a": math.radians(a.angle),
+        "b": 0.04 if a.elevation is None else math.radians(a.elevation),
+        "d": a.distance
+        if a.distance is not None
+        else 1.03
+        if a.face
+        else 0.57
+        if a.hand
+        else 3.58,
+        "y": 1.55 if a.face else 1.04,
+        "focus": "face" if a.face else a.hand,
+    }
+
+
 def command(a):
     require(a.out, "Specify --out")
+    camera = orbit_camera(a)
     require(not (a.face and a.hand), "Select either --face or --hand")
     require(
         a.action == "capture" or (a.advance is None and a.gust is None),
@@ -87,14 +121,14 @@ def command(a):
                 tab.goto(page.as_uri())
                 tab.wait_for_function("!!window.haeonSummon?.offline", timeout=45000)
                 data = tab.evaluate(
-                    """([t,width,model,angle,face,hand,forces,settle])=>{
+                    """([t,width,camera,forces,settle])=>{
                     const h=haeonSummon;
                     h.offline();
                     h.canvas.width=width;h.canvas.height=width*9/16;
                     h.wind(forces);
                     h.scene(t);
                     const stats=h.wind(settle);
-                    let info=h.render(t,model?'inspect':'film',{a:angle,b:.04,d:face?1.03:hand ? .57 : 3.58,y:face?1.55:1.04,focus:face?"face":hand});
+                    let info=h.render(t,camera?'inspect':'film',camera);
                     const jpg=h.canvas.toDataURL('image/jpeg',.973).split(',')[1];
                     if(h.error()||!jpg)throw Error("WebGL draw error");
                     return [{...info,physics:stats},jpg];
@@ -102,10 +136,7 @@ def command(a):
                     [
                         a.time,
                         a.width,
-                        bool(a.model or a.face or a.hand or a.angle != 0),
-                        math.radians(a.angle),
-                        a.face,
-                        a.hand,
+                        camera,
                         forces,
                         settle,
                     ],

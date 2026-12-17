@@ -11,24 +11,24 @@ from mathutils import Vector as V
 
 # Spring frequency, drag, wind gain, contact radius, maximum bend.
 TUNING = {
-    "tail": (11.65, 6.8, 1.29, 0.042, 0.62),
+    "tail": (10.35, 7.3, 1.24, 0.042, 0.62),
     "ribbon": (13.4, 7.2, 1.83, 0.014, 0.58),
     "fringe": (25.0, 11.6, 0.88, 0.002, 0.23),
     "bang": (34.0, 13.0, 0.71, 0.002, 0.124),
     "drop": (19.0, 8.0, 0.49, 0.005, 0.45),
     "coat": (14.2, 7.6, 1.61, 0.018, 0.5),
     "skirt": (21.0, 10.0, 1.07, 0.014, 0.39),
-    "sleeve": (16.4, 8.2, 1.31, 0.013, 0.49),
+    "sleeve": (13.3, 8.6, 1.53, 0.013, 0.49),
 }
 CONTACTS = {
-    "tail": [0, 1],
+    "tail": [0, 1, 4, 5, 6, 7],
     "drop": [0],
     "fringe": [0],
     "bang": [],
     "ribbon": [0, 1, 2, 3],
-    "coat": [2, 3],
+    "coat": [2, 3, 8, 9],
     "skirt": [2, 3],
-    "sleeve": [1, 2, 3],
+    "sleeve": [1, 2, 3, 6, 7],
 }
 
 
@@ -55,7 +55,7 @@ class Strip:
             cloth=kind in {"coat", "sleeve", "skirt"},
             buoyancy={
                 "tail": 8.72,
-                "sleeve": 3.6,
+                "sleeve": 6.20,
                 "coat": 9.2,
                 "skirt": 6.5,
                 "bang": 8.1,
@@ -71,11 +71,46 @@ class Strip:
                 *[
                     min(1, max(0.0, (s * x + 0.158) / 0.154))
                     * front
-                    * (1.17 if kind == "coat" else 1.12)
+                    * (0.96 if kind == "coat" else 1.065)
                     for s in (-1, 1)
                 ],
             ]
         return item
+
+
+def constraints(strips):
+    # Couple like stations across the width of each sleeve. Bias ties resist shear.
+    # Unilateral limits separate adjacent hair bundles without locking their tips.
+    links = []
+
+    def seam(a, b, k, slack):
+        for p, q in zip(a.names[1:], b.names[1:]):
+            links.append(dict(a=p, b=q, stiffness=k, slack=slack))
+        if a.kind == "sleeve":
+            for p, q in zip(a.names[1:-1], b.names[2:]):
+                links.append(dict(a=p, b=q, stiffness=0.085, slack=0.11))
+            for p, q in zip(a.names[2:], b.names[1:-1]):
+                links.append(dict(a=p, b=q, stiffness=0.085, slack=0.11))
+
+    sleeves = [s for s in strips if s.kind == "sleeve"]
+    for j in range(0, len(sleeves), 3):
+        mid, back, front = sleeves[j : j + 3]
+        seam(mid, back, 0.29, 0.045)
+        seam(mid, front, 0.29, 0.045)
+        seam(back, front, 0.12, 0.16)
+    pleats = [s for s in strips if s.kind == "skirt"]
+    for i, p in enumerate(pleats):
+        seam(p, pleats[i - 1], 0.18, 0.102)
+    locks = [s for s in strips if s.kind == "tail"]
+    for i, p in enumerate(locks):
+        for j, q in enumerate(locks[:i]):
+            for k in range(2, 8):
+                for z in range(max(2, k - 1), min(8, k + 2)):
+                    gap = (0.101 if i < 4 else 0.046) * (1.0 - 0.63 * (k / 7) ** 2)
+                    links.append(
+                        dict(a=p.names[k], b=q.names[z], clearance=gap, stiffness=0.22)
+                    )
+    return links
 
 
 def write_rig(path, strips):
@@ -84,6 +119,7 @@ def write_rig(path, strips):
     doc = json.loads(data[20 : 20 + n])
     rig = {
         "start": 252,
+        "links": constraints(strips),
         "capsules": [
             dict(
                 a="Head",
@@ -100,6 +136,9 @@ def write_rig(path, strips):
                 r=0.124,
             ),
             *[dict(a=f"Thigh{s}", b=f"Knee{s}", r=0.083) for s in (-1, 1)],
+            *[dict(a=f"Arm{s}", b=f"Elbow{s}", r=0.061) for s in (-1, 1)],
+            *[dict(a=f"Elbow{s}", b=f"Wrist{s}", r=0.041) for s in (-1, 1)],
+            *[dict(a=f"Knee{s}", b=f"Ankle{s}", r=0.048) for s in (-1, 1)],
         ],
         "strips": [s.settings() for s in strips],
     }

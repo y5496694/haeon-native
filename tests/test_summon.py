@@ -54,6 +54,41 @@ class HaryeonTests(unittest.TestCase):
         )
         self.assertEqual(len(g["images"]), 2)
 
+    def test_inspection_camera(self):
+        import math
+        from argparse import Namespace
+
+        def camera(**args):
+            opts = dict(
+                action="capture",
+                model=False,
+                face=False,
+                hand=None,
+                angle=0,
+                elevation=None,
+                distance=None,
+            )
+            return summon.orbit_camera(Namespace(**(opts | args)))
+
+        self.assertIsNone(camera())
+        self.assertEqual(camera(face=True)["d"], 1.03)
+        self.assertEqual(camera(hand="open")["focus"], "open")
+        self.assertEqual(camera(elevation=0)["b"], 0)
+        view = camera(face=True, angle=-2, elevation=-12, distance=0.996)
+        self.assertEqual(view["focus"], "face")
+        self.assertAlmostEqual(view["a"], math.radians(-2))
+        self.assertAlmostEqual(view["b"], math.radians(-12))
+        self.assertEqual(view["d"], 0.996)
+        for invalid in (
+            dict(elevation=90),
+            dict(distance=0),
+            dict(elevation=float("nan")),
+            dict(distance=float("inf")),
+            dict(distance=1, action="render"),
+        ):
+            with self.assertRaises(summon.Invalid):
+                camera(**invalid)
+
     def test_cue_times(self):
         seq = self.project["sequences"]["invitation"]
         self.assertEqual(seq["length"], 1050)
@@ -97,7 +132,10 @@ class HaryeonTests(unittest.TestCase):
             + [{"op": "wind", "id": "Haryeon", "gust": [12, 0, 0], "advance": 12}, pose]
         )
         self.assertEqual(before["elapsed"], after["elapsed"])
-        self.assertEqual(gust["chains"], 62)
+        self.assertEqual(gust["chains"], 66)
+        self.assertEqual(gust["links"], 356)
+        self.assertGreater(gust["contactCorrections"], 0)
+        self.assertEqual(disabled["contactCorrections"], 0)
         self.assertLess(gust["maxStretch"], 1e-5)
         self.assertLess(settled["maxStretch"], 1e-5)
         self.assertEqual(settled["steps"] - gust["steps"], 270)
@@ -115,6 +153,10 @@ class HaryeonTests(unittest.TestCase):
             "Silk7",
             "Fringe7.5",
             "Sleeve1.5",
+            "SleeveFront1.5",
+            "SleeveBack1.5",
+            "SleeveFront-1.6",
+            "SleeveBack-1.6",
             "Hem3.4",
             "Pleat1.2",
             "Knot1.4",
@@ -194,7 +236,9 @@ class HaryeonTests(unittest.TestCase):
                     2 * math.acos(min(1.0, abs(sum(x * y for x, y in zip(a, b)))))
                     for a, b in zip(values, values[1:])
                 ]
-                self.assertLess(max(turns), math.radians(16), n)
+                # Full extension must ease in, including the salute at 11.32s.
+                limit = 8 if n.startswith(("Elbow", "Wrist")) else 16
+                self.assertLess(max(turns), math.radians(limit), n)
         thumb = channel("Thumb1.1")
         self.assertGreater(max(math.dist(thumb[0], v) for v in thumb), 0.005)
         self.assertNotEqual(channel("Finger1.2.DIP"), channel("Finger1.0.DIP"))
@@ -202,8 +246,28 @@ class HaryeonTests(unittest.TestCase):
         strips = rig["strips"]
         simulated = [name for strip in strips for name in strip["nodes"]]
         self.assertEqual(len(set(simulated)), len(simulated))
-        self.assertEqual(len(strips), 62)
-        self.assertEqual(len(simulated), 330)
+        self.assertEqual(len(strips), 66)
+        self.assertEqual(len(simulated), 360)
+        self.assertEqual(len(rig["capsules"]), 10)
+        self.assertEqual(len(rig["links"]), 356)
+        kinds = {name: strip["kind"] for strip in strips for name in strip["nodes"]}
+        counts = {}
+        pairs = set()
+        for link in rig["links"]:
+            a, b = link["a"], link["b"]
+            self.assertNotEqual(a, b)
+            self.assertEqual(kinds[a], kinds[b])
+            pair = frozenset((a, b))
+            self.assertNotIn(pair, pairs)
+            pairs.add(pair)
+            kind = kinds[a]
+            counts[kind] = counts.get(kind, 0) + 1
+            self.assertTrue(0 < link["stiffness"] <= 1)
+            if kind == "tail":
+                self.assertTrue(0 < link["clearance"] <= 0.11)
+            else:
+                self.assertTrue(0 <= link["slack"] < 1)
+        self.assertEqual(counts, {"sleeve": 96, "skirt": 20, "tail": 240})
         self.assertTrue(set(simulated).isdisjoint({k for k, path in tracks}))
         self.assertTrue(
             {
