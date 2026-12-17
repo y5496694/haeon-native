@@ -258,7 +258,40 @@ class HaryeonTests(unittest.TestCase):
             )
             return [v for k, v in zip(t, p) if 5 < k < 12.25]
 
+        parents = {
+            g["nodes"][child]["name"]: node["name"]
+            for node in g["nodes"]
+            for child in node.get("children", [])
+        }
+        self.assertEqual(parents["Thorax"], "Spine")
+        for name in ("Clavicle-1", "Clavicle1", "Neck"):
+            self.assertEqual(parents[name], "Thorax")
+        self.assertNotEqual(channel("Spine"), channel("Thorax"))
+
+        # Compare actual animated displacements with the first (closed) pose.
+        def openness(side):
+            positions = channel("Lid" + side, "translation")
+            distances = [math.dist(positions[0], p) for p in positions]
+            travel = max(distances)
+            self.assertGreater(travel, 0.01)
+            return [d / travel for d in distances]
+
+        a, b = openness("1"), openness("-1")
+        self.assertLess(max(abs(x - y) for x, y in zip(a, b)), 0.05)
+        for values in (a, b):
+
+            def at(seconds):
+                return values[round(60 * seconds) - 301]
+
+            self.assertLess(at(7.33), 0.01)
+            self.assertTrue(0.31 < at(7.45) < 0.79)
+            self.assertGreater(at(7.62), 0.95)
+            self.assertLess(at(8.88), 0.04)
+            self.assertGreater(at(9.1), 0.93)
+            self.assertGreater(min(values[round(10.6 * 60) - 301 :]), 0.77)
         for name in (
+            "Eye1",
+            "Eye-1",
             "Lid1",
             "Under-1",
             "Jaw",

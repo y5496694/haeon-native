@@ -57,7 +57,8 @@ def joint(n, p, at):
 
 root = joint("Voyager", None, (0, 0.92, 0))
 body = joint("Spine", root, (0, 1.0, 0))
-throat = joint("Neck", body, (0, 1.404, 0))
+chest = joint("Thorax", body, (0, 1.157, -0.012))
+throat = joint("Neck", chest, (0, 1.404, 0))
 head = joint("Head", throat, (0, 1.476, 0))
 
 
@@ -414,10 +415,10 @@ def expression(t, u):
         * smooth((1.657 - y) / 0.02)
     )
     eye = (
-        smooth((abs(x) - 0.005) / 0.01)
-        * smooth((0.112 - abs(x)) / 0.019)
-        * smooth((y - 1.554) / 0.016)
-        * smooth((1.617 - y) / 0.013)
+        smooth((abs(x) - 0.023) / 0.019)
+        * smooth((0.081 - abs(x)) / 0.017)
+        * smooth((y - 1.554) / 0.025)
+        * smooth((1.613 - y) / 0.014)
         * (1 - brows)
     )
     jaw = 0.55 * smooth((1.54 - y) / 0.028)
@@ -449,80 +450,6 @@ def surfaceZ(x, y):
     )[2]
 
 
-# Real moving lids cover a stationary iris. The lash edge remains thick at full closure.
-for s in [-1, 1]:
-    sh = str(s)
-    joint("Brow" + sh, head, (0.053 * s, 1.63, 0.11))
-    upper = joint("Lid" + sh, head, (0.052 * s, 1.609, 0.121))
-    lower = joint("Under" + sh, head, (0.052 * s, 1.569, 0.115))
-    for top, jname in [(True, upper), (False, lower)]:
-
-        def lid(t, u):
-            x = 0.009 + 0.097 * u
-            dy = sin(u * pi)
-            base = 1.576 + 0.003 * u - 0.003 * dy
-            y = base + (0.036 if top else -0.013) * dy**0.66
-            # Hidden when open, pushed forward into contact when closing.
-            y = lerp(y, 1.626 if top else 1.558, t)
-            z = surfaceZ(x, y) - 0.00076 - 0.0016 * t
-            return (s * x, y, z)
-
-        def lidweight(t, u):
-            w = sin(pi * u) ** 0.66 * (1 - t**1.65)
-            return {head: 1 - w, jname: w}
-
-        grid(
-            lidweight,
-            "Portrait",
-            10,
-            40,
-            lid,
-            lambda t, u: (
-                0.5 + 0.035 * s * u,
-                0.61 + 0.036 * t if top else 0.45 - 0.017 * t,
-            ),
-            False,
-            top != (s > 0),
-        )
-
-    def lash(t, u):
-        x = 0.014 + 0.087 * t
-        y = 1.576 + 0.003 * t - 0.003 * sin(pi * t) + 0.0355 * sin(pi * t) ** 0.66
-        return x * s, y, surfaceZ(x, y) - 0.00103
-
-    def lashW(t, u):
-        w = sin(pi * t) ** 0.66
-        return {head: 1 - w, upper: w}
-
-    tube(
-        lashW,
-        "291734",
-        [
-            (
-                *lash(i / 40, 0),
-                0.00006 + 0.0024 * sin(pi * i / 40) ** 0.67 * (0.59 + i / 40),
-            )
-            for i in range(41)
-        ],
-        8,
-        0.5,
-        2,
-    )
-    for j in range(4):
-        t = 0.705 + j * 0.045
-        x, y, z = lash(t, 0)
-        tube(
-            lashW(t, 0),
-            "291734",
-            [
-                (x, y, z, 0.0016),
-                (x + s * 0.005, y + 0.001, z - 0.003, 0.001),
-                (x + s * 0.012, y + 0.006, z - 0.009, 0.0001),
-            ],
-            6,
-            0.51,
-            2,
-        )
 # Animated arched smile with separate corners, ivory upper teeth and a warm tongue.
 for s in [-1, 1]:
     joint("Cheek" + str(s), head, (s * 0.027, 1.533, 0.11))
@@ -1864,7 +1791,7 @@ for s in (-1, 1):
         )
     jewel(foot, x, 0.099, 0.067, 0.49)
     # arms, gathered sleeve cap, fitted undergloves and wide embroidered silk
-    collar = joint("Clavicle" + str(s), body, (0.041 * s, 1.369, 0))
+    collar = joint("Clavicle" + str(s), chest, (0.041 * s, 1.369, 0))
     arm = joint("Arm" + str(s), collar, (0.16 * s, 1.349, 0))
     low = joint("Elbow" + str(s), arm, (0.43 * s, 1.349, 0.015))
     hand = joint("Wrist" + str(s), low, (0.677 * s, 1.349, 0.023))
@@ -2336,6 +2263,137 @@ def shape(v, n):
     )
 
 
+# Sculpt the lash and lid margins directly on the portrait. The third and
+# fourth columns are the lower margin and the resting line at full closure.
+# These landmarks are in the unmirrored half of the portrait's UV space.
+margins = [
+    (0.068, 0.479, 0.479, 0.479),
+    (0.105, 0.478, 0.478, 0.478),
+    (0.13, 0.453, 0.498, 0.480),
+    (0.158, 0.432, 0.5, 0.484),
+    (0.19, 0.416, 0.502, 0.487),
+    (0.222, 0.406, 0.506, 0.488),
+    (0.25, 0.404, 0.509, 0.487),
+    (0.28, 0.405, 0.508, 0.483),
+    (0.31, 0.411, 0.502, 0.476),
+    (0.341, 0.427, 0.487, 0.465),
+    (0.36, 0.444, 0.469, 0.456),
+    (0.375, 0.451, 0.451, 0.449),
+    (0.407, 0.441, 0.441, 0.441),
+    (0.462, 0.421, 0.421, 0.421),
+]
+
+
+@lru_cache(None)
+def facial_at(x, v):
+    radius = splined(profile, v)[0]
+    params = (v - 1.48) / 0.282, 0.5 + math.asin(min(0.999, x / radius)) / TAU
+    a, b = faceUV(*params)
+    return a - 0.5, 1 - b, headPoint(*params)[2]
+
+
+@lru_cache(None)
+def face_height(x, v):
+    lo, hi = 1.547, 1.633
+    for _ in range(13):
+        y = (lo + hi) * 0.5
+        if facial_at(x, y)[1] > v:
+            lo = y
+        else:
+            hi = y
+    return (lo + hi) * 0.5
+
+
+for s in (-1, 1):
+    sh = str(s)
+    joint("Brow" + sh, head, (0.053 * s, 1.63, 0.11))
+    for top, stem in [(True, "Lid"), (False, "Under")]:
+        pivot = (0.052 * s, 1.606 if top else 1.572, 0.117)
+        ctrl = joint(stem + sh, head, pivot)
+        out = joint(stem + "Out" + sh, head, pivot)
+        back = joint(stem + "Back" + sh, head, pivot)
+        stroke = -0.058 if top else 0.024
+
+        # Correct depth along the curved cheek. Separate positive and negative
+        # displacement bones keep every weight non-negative in the GLB skin.
+        @lru_cache(None)
+        def lid(t, u):
+            x = 0.015 + 0.087 * u
+            q = facial_at(x, 1.59)[0]
+            a, b, c = splined(margins, q)
+            edge = min(a, b) if top else max(a, b)
+            # Turn the corner as an unbroken wing. At rest the upper and lower
+            # ribbons overlap by a fraction of a millimetre under the lashes.
+            reach = smooth((q - 0.078) / 0.045) * smooth((0.447 - q) / 0.084)
+            base_y = face_height(x, edge)
+            fixed = face_height(x, 0.312 if top else 0.567)
+            y = lerp(base_y, fixed, t)
+            tx, ty, z = facial_at(x, y)
+            seal = face_height(x, c) + (-0.00058 if top else 0.00038) * reach
+            # At closure the row carrying the lashes folds over. Preserve the
+            # edge thickness instead of stretching the painted lid across the eye.
+            tip = 0.621 if top else 0.29
+            fold = 0.41 if top else 0.64
+            rest = (seal - base_y) - (y - base_y) * (1 - fold)
+            if t > tip:
+                rest = (
+                    ((seal - base_y) - (fixed - base_y) * tip * (1 - fold))
+                    * (1 - t)
+                    / (1 - tip)
+                )
+            offset = rest * reach + (seal - base_y) * (1 - reach) * (1 - t)
+            # Roll over the globe without pulling the skin at the canthus.
+            h = y + (min(0, offset) if top else max(0, offset))
+            depth = facial_at(x, h)[2]
+            edge_fade = (
+                smooth(u / 0.09)
+                * smooth((1 - u) / 0.09)
+                * (1 - smooth((t - 0.78) / 0.22))
+            )
+            thickness = (
+                0.00133 + (0.00149 if top else 0.00065) * (1 - t) ** 2
+            ) * edge_fade
+            p = (s * x, y, z + thickness - 0.00032)
+            end = (s * x, h, depth + thickness - 0.00032)
+            delta = (shape(end, head) - shape(p, head)) / 0.803
+            lift = max(0, delta.y / stroke)
+            bulge = abs(delta.z) / 0.04
+            assert lift + bulge < 1
+            w = {
+                head: 1 - lift - bulge,
+                ctrl: lift,
+                out if delta.z > 0 else back: bulge,
+            }
+            return p, w, (0.5 + s * tx, 1 - ty)
+
+        grid(
+            lambda v, u: lid(v, u)[1],
+            "Portrait",
+            25,
+            72,
+            lambda v, u: lid(v, u)[0],
+            lambda v, u: lid(v, u)[2],
+            False,
+            top != (s > 0),
+        )
+        lid.cache_clear()
+facial_at.cache_clear()
+face_height.cache_clear()
+
+# The lower spine bears the sash. Above it, blend into the rib cage so
+# neck and clavicles can follow a separate, delayed counter-rotation.
+for i, w in enumerate(weights):
+    if isinstance(w, str):
+        if w != body:
+            continue
+        w = {body: 1.0}
+    if body in w:
+        amount = smooth((pts[i].z - 1.055) / 0.171)
+        mix = dict(w)
+        mix[chest] = w[body] * amount
+        mix[body] = w[body] * (1 - amount)
+        weights[i] = mix
+
 for i, w in enumerate(weights):
     x, depth, y = pts[i]
     p = V((x, y, -depth))
@@ -2486,7 +2544,7 @@ def reach(s, wrist, pole, orientation):
     # Soften the approach to full extension. A hard reach limit introduces
     # an angular jerk when the law-of-cosines solution straightens.
     limit = l1 + l2 - 0.002
-    soft = 0.064 if s > 0 else 0.024
+    soft = 0.079 if s > 0 else 0.038
     dist = max(0.08, target.length)
     if dist > limit - soft:
         dist = limit - soft * exp(-(dist - limit + soft) / soft)
@@ -2516,24 +2574,25 @@ def block(t):
         [
             (0, 4, -166, 11, 0.25),
             (5.08, 4, -166, 11, 0.25),
-            (5.59, 7, -139, 12, 0.209),
-            (6.21, 1, -69, 3, 0.101),
-            (6.76, -3, -17, -3, 0.007),
-            (7.14, 3.6, 6, -5, -0.014),
+            (5.38, 7, -159, 14, 0.23),
+            (5.93, 6, -107, 6, 0.165),
+            (6.39, 1, -46, 1, 0.064),
+            (6.77, -5, -10, -5, -0.004),
+            (7.087, 2.7, 5, -5, -0.026),
             (7.72, 1, 12, -1, 0.009),
             (8.32, -2, 16, 2.5, 0.028),
-            (8.81, -4, 24, -5.5, 0.047),
-            (9.105, 1, 15, -2, 0.007),
-            (9.315, 5, -7, 5, -0.051),
-            (9.60, 3, -86, 1, 0.038),
-            (9.93, -3, -204, -7, 0.149),
-            (10.21, -7, -300, -11, 0.192),
-            (10.46, -8, -361, -14, 0.163),
-            (10.64, -5.5, -374, -11, 0.106),
-            (10.89, -2, -355, -16, 0.059),
-            (11.245, -6, -324, -26, 0.088),
-            (11.47, -6, -321.8, -27.2, 0.095),
-            (11.83, -4.7, -323, -24.5, 0.071),
+            (8.77, -4, 26, -6, 0.049),
+            (9.037, 0, 18, -4, 0.02),
+            (9.294, 7, -9, 5, -0.062),
+            (9.57, 5, -62, 7, 0.006),
+            (9.848, 1, -173, -1, 0.12),
+            (10.126, -6, -292, -12, 0.201),
+            (10.397, -9, -361, -16, 0.176),
+            (10.588, -6, -377, -12, 0.122),
+            (10.869, 2, -358, -15, 0.041),
+            (11.172, -4, -330, -24.7, 0.08),
+            (11.454, -6, -321.2, -27.9, 0.099),
+            (11.84, -3.8, -325, -23.1, 0.062),
             (12.42, -3, -337, -7, 0.077),
             (13.3, 0, -360, 0, 0.015),
         ],
@@ -2591,12 +2650,49 @@ def block(t):
             (13.3, -2, 1, 0),
         ],
     )
+    # The abdomen starts to uncoil first. The upper back catches up over
+    # the passing leg. Decelerate against the free arm, then follow through.
+    bow, torque, bank = key(
+        t,
+        [
+            (0, 0, 0, 0),
+            (5.38, 4.5, -9, -4),
+            (5.96, 1, -13, -1),
+            (6.41, -3, 6, 2),
+            (6.81, 2, 8, 4),
+            (7.19, 3, -2, 0),
+            (7.68, -1.1, -2, -0.8),
+            (8.16, -2, 1, -0.3),
+            (8.64, -3, 4, -1),
+            (9.03, 2, 1, 2),
+            (9.36, 6, 7, 1.8),
+            (9.59, 3, 13, 5),
+            (9.82, -1, 4, 1),
+            (10.12, -4, -12, -5),
+            (10.38, -1, -5, -2),
+            (10.59, 1, 7, 3),
+            (10.821, 4, 1, 3),
+            (11.037, 6, -9, -3),
+            (11.246, 1, -5, -1.7),
+            (11.45, -0.7, 0.35, 0.3),
+            (11.72, 1, 3, 1),
+            (12.12, 2, -2, -1),
+            (13.4, 0, 0, 0),
+        ],
+    )
     pose(
         body,
-        lean - inhale * 1.4,
-        turn,
-        tilt,
-        move=(0, 0.0058 * inhale, 0.0028 * inhale),
+        0.53 * lean - 0.85 * inhale,
+        0.47 * turn,
+        0.6 * tilt,
+        move=(0, 0.004 * inhale, 0.0028 * inhale),
+    )
+    pose(
+        chest,
+        0.47 * lean - 0.86 * inhale + bow,
+        0.53 * turn + torque,
+        0.4 * tilt + bank,
+        move=(0, 0.002 * inhale, 0.002 * inhale),
     )
     # Spot the viewer, look into the turn, then reacquire the viewer before the arm arrives.
     x, y, z = key(
@@ -2610,17 +2706,19 @@ def block(t):
             (7.57, 3, -13, 11),
             (7.974, -6, -23, 5),
             (8.345, -3.4, -19, 2.1),
-            (8.8, 1, -14, 7),
-            (9.14, 6, -22, 5),
-            (9.38, 8, -33, 3),
-            (9.774, -1, -26, 1),
-            (10.165, -4, 18, 7),
-            (10.46, 1, 25, 9),
-            (10.728, 6, 17, 1),
-            (10.901, 10, 7, -4),
-            (11.105, 0, -27, 6),
-            (11.316, -17.5, -49, 23.2),
-            (11.437, -19.3, -51.4, 25.4),
+            (8.8, 2, -13, 7),
+            (9.073, 8, -23, 4),
+            (9.336, 8, -14, -4),
+            (9.615, -1, 26, -6),
+            (9.76, -6, 25, -8),
+            (10.035, -3, -29, 5),
+            (10.21, 3, -22, 6),
+            (10.506, 4.5, 16, 8),
+            (10.722, 5.5, 12, 1),
+            (10.909, 6, 6, -3),
+            (11.085, -4, -20, 6),
+            (11.305, -16.75, -45, 21.5),
+            (11.461, -19, -50.7, 24.5),
             (11.65, -16.35, -50, 24.3),
             (11.847, -14, -48, 25.7),
             (12.33, 3, -15, 5),
@@ -2693,31 +2791,64 @@ def block(t):
                 0.001,
             ),
         )
-        blink = 1 - ease(7.316, 7.638, t + 0.009 * s)
-        for stamp, down, hold, up, amount in [
-            (8.691, 0.078, 0.022, 0.142, 1),
-            (9.912, 0.088, 0.045, 0.127, 0.95),
-            (10.966, 0.075, 0.025, 0.147, 1),
-        ]:
-            bt = t + 0.004 * s
-            blink += (
-                amount
-                * ease(stamp - down, stamp, bt)
-                * (1 - ease(stamp + hold, stamp + hold + up, bt))
-            )
+        # Relax the lids on the downbeat. Reopen with the gaze still lowered,
+        # then let the iris settle on the viewer. Keep both eyes in phase.
+        blink = key(
+            t + 0.001 * s,
+            [
+                (0, 1.0),
+                (7.35, 1.0),
+                (7.398, 0.835),
+                (7.458, 0.39),
+                (7.527, 0.084),
+                (7.621, 0.006),
+                (7.78, 0.042),
+                (8.065, 0.012),
+                (8.53, 0.074),
+                (8.763, 0.043),
+                (8.811, 0.137),
+                (8.875, 0.998),
+                (8.901, 1),
+                (8.954, 0.455),
+                (9.014, 0.118),
+                (9.101, 0.039),
+                (9.414, 0.21),
+                (10.09, 0.106),
+                (10.57, 0.014),
+                (10.842, 0.103),
+                (10.972, 0.175),
+                (11.16, 0.033),
+                (11.393, 0.003),
+                (11.862, 0.055),
+                (12.293, 0.013),
+                (13.11, 0.09),
+            ],
+        )[0]
         pose(
             "Brow" + sh,
             0,
             0,
-            s * raiseBrow * 547,
-            move=(0, raiseBrow + 0.00095 * s * liftCheek, 0),
+            s * (raiseBrow * 460 - blink * 0.71),
+            move=(0, raiseBrow * 0.83 + 0.00055 * s * liftCheek - 0.00086 * blink, 0),
         )
-        pose("Eye" + sh, move=(gazeX, gazeY, 0))
-        pose("Lid" + sh, move=(0, -0.0359 * blink, 0.0125 * blink))
+        down = 0.0062 * blink + 0.0013 * exp(-(((t - 7.453) / 0.09) ** 2))
         pose(
-            "Under" + sh,
-            move=(0, 0.0134 * blink + 0.00155 * smile * (1 - blink), 0.0091 * blink),
+            "Eye" + sh,
+            move=(
+                gazeX * (1 - 0.76 * blink),
+                gazeY * (1 - blink) - down,
+                -0.0035 * blink
+                - 0.58 * abs(gazeX)
+                - 0.00052 * exp(-(((t - 7.465) / 0.086) ** 2)),
+            ),
         )
+        for stem, amt, height in [
+            ("Lid", blink, -0.058),
+            ("Under", blink + (1 - blink) * (0.12 * smile + 0.092 * liftCheek), 0.024),
+        ]:
+            pose(stem + sh, move=(0, amt * height, 0))
+            pose(stem + "Out" + sh, move=(0, 0, 0.04 * amt))
+            pose(stem + "Back" + sh, move=(0, 0, -0.04 * amt))
         rise = exp(-(((t - 7.271) / 0.54) ** 2))
         sweep = exp(-(((t - 9.54) / 0.56) ** 2))
         if s < 0:
@@ -2742,12 +2873,13 @@ def block(t):
                     (7.883, -0.515, 1.398, 0.276),
                     (8.37, -0.612, 1.547, 0.119),
                     (8.793, -0.553, 1.632, 0.022),
-                    (9.355, -0.475, 1.386, 0.25),
-                    (9.92, -0.243, 1.241, 0.324),
-                    (10.34, -0.362, 1.463, 0.337),
+                    (9.33, -0.474, 1.387, 0.258),
+                    (9.737, -0.185, 1.289, 0.307),
+                    (10.187, -0.272, 1.435, 0.345),
+                    (10.427, -0.478, 1.558, 0.239),
                     (10.689, -0.577, 1.618, 0.112),
-                    (10.989, -0.586, 1.53, -0.149),
-                    (11.363, -0.486, 1.331, -0.356),
+                    (10.992, -0.557, 1.481, -0.176),
+                    (11.403, -0.485, 1.325, -0.366),
                     (11.601, -0.511, 1.345, -0.34),
                     (11.835, -0.51, 1.368, -0.321),
                     (12.54, -0.538, 1.582, -0.087),
@@ -2775,86 +2907,125 @@ def block(t):
                     (13.57, 0, 0, 13),
                 ],
             )
-            reach(s, wrist, (-0.65, -1, -0.27), rot(*angle))
-        else:
-            offer = exp(-(((t - 11.23) / 0.222) ** 2))
-            pose(
-                "Clavicle1",
-                -3.5 * offer,
-                -4 - 8 * accent - 6 * sweep - 3.9 * offer,
-                3 + 3 * accent + 1.8 * inhale + 2.5 * offer,
+            reach(
+                s, wrist, (-0.65 + 0.22 * sweep, -1, -0.27 - 0.17 * wing), rot(*angle)
             )
+        else:
+            # Draw in with a relaxed shoulder, lead the offer with the elbow,
+            # then protract the shoulder blade as the wrist travels forward.
+            raise_arm, slide, roll_arm, swivel = key(
+                t,
+                [
+                    (0, 0, 0, 0, 0),
+                    (5.51, 2, 2, 4, 0.14),
+                    (6.32, -4, 4, -3, -0.25),
+                    (7.38, 2, 0, -2, -0.08),
+                    (8.46, -4, 4, 5, 0.22),
+                    (9.05, -1, 5, 4, 0.25),
+                    (9.45, 4, -6, -5, -0.12),
+                    (9.95, 0, -11, -6, -0.16),
+                    (10.49, -4, 3, 6, 0.16),
+                    (10.78, 1, 5, -1, 0.33),
+                    (10.984, 5, -5, -5, 0.16),
+                    (11.207, -3, -14, 3, -0.15),
+                    (11.405, -5, -15, 7, -0.32),
+                    (11.592, -2, -13, 5, -0.18),
+                    (11.961, 1, -8, 3, 0.04),
+                    (13.5, 1, 0, 1, 0),
+                ],
+            )
+            pose("Clavicle1", raise_arm, -4 + slide, 3 + 1.8 * inhale + roll_arm)
             wrist = key(
                 t,
                 [
                     (0, 0.402, 0.949, 0.068),
-                    (6.54, 0.426, 1.041, 0.231),
-                    (7.56, 0.431, 1.015, 0.192),
-                    (8.29, 0.604, 1.19, 0.167),
-                    (8.764, 0.596, 1.417, 0.122),
-                    (9.151, 0.419, 1.367, 0.288),
-                    (9.623, 0.172, 1.204, 0.269),
-                    (10.055, 0.367, 1.109, 0.301),
-                    (10.538, 0.583, 1.343, 0.124),
-                    (10.866, 0.439, 1.196, 0.284),
-                    (11.085, 0.29, 1.186, 0.397),
-                    (11.398, 0.114, 1.255, 0.565),
-                    (11.589, 0.101, 1.276, 0.579),
-                    (11.826, 0.134, 1.266, 0.545),
-                    (12.27, 0.393, 1.319, 0.419),
+                    (5.37, 0.416, 1.065, -0.007),
+                    (5.91, 0.462, 1.117, 0.106),
+                    (6.428, 0.402, 1.025, 0.166),
+                    (6.955, 0.278, 1.059, 0.273),
+                    (7.516, 0.386, 1.01, 0.229),
+                    (8.273, 0.6, 1.181, 0.164),
+                    (8.797, 0.602, 1.426, 0.09),
+                    (9.164, 0.482, 1.37, 0.259),
+                    (9.51, 0.199, 1.271, 0.288),
+                    (9.764, 0.147, 1.212, 0.293),
+                    (10.159, 0.341, 1.14, 0.305),
+                    (10.467, 0.544, 1.327, 0.15),
+                    (10.677, 0.452, 1.285, 0.221),
+                    (10.891, 0.225, 1.208, 0.295),
+                    (10.999, 0.115, 1.214, 0.351),
+                    (11.21, 0.079, 1.271, 0.461),
+                    (11.432, 0.121, 1.276, 0.568),
+                    (11.583, 0.129, 1.25, 0.575),
+                    (11.831, 0.157, 1.251, 0.536),
+                    (12.27, 0.407, 1.338, 0.374),
                     (13.48, 0.482, 1.134, 0.25),
                 ],
             )
+            # Palm rotation trails the arm. Leave a small residual bend at
+            # extension and let the wrist relax as the body passes the apex.
             angle = key(
                 t,
                 [
                     (0, -16, -13, -54),
-                    (6.93, -11, -48, -55),
+                    (5.57, -20, 4, -36),
+                    (6.293, -3, -27, -45),
+                    (6.94, -21, -53, -62),
                     (7.79, -23, -33, -32),
                     (8.47, -41, -19, -11),
                     (8.87, -36, -14, 11),
-                    (9.41, -9, -78, -26),
-                    (10.25, -32, -43, -41),
-                    (10.6, -29, -24, -24),
-                    (10.974, -54, -59, -38),
-                    (11.161, -40, -63, -45),
-                    (11.456, 1, -32, -40),
-                    (11.616, 3, -30, -37),
-                    (11.87, -2, -33, -39),
-                    (12.24, -37, -53, -38),
+                    (9.42, -14, -67, -17),
+                    (9.92, -16, -77, -32),
+                    (10.271, -33, -38, -49),
+                    (10.468, -36, -25, -14),
+                    (10.727, -51, -46, -22),
+                    (11.003, -63, -84, -24),
+                    (11.184, -53, -76, -29),
+                    (11.432, -5, -34, -35),
+                    (11.561, 3.5, -30, -41),
+                    (11.835, -7, -38, -36),
+                    (12.279, -32, -55, -28),
                     (13.44, -26, -24, -22),
                 ],
             )
-            reach(s, wrist, (0.86, -1, -0.32), rot(*angle))
+            reach(
+                s, wrist, (0.69 + swivel * 0.4, -1, -0.48 + swivel * 0.3), rot(*angle)
+            )
         for j in range(4):
             id = "Finger%s.%d" % (s, j)
             if s > 0:
-                x = t - [0, 0.014, 0.036, 0.057][j]
+                x = t - [0, 0.023, 0.049, 0.082][j]
                 close = key(
                     x,
                     [
                         (0, 0.29),
-                        (6.35, 0.42),
-                        (7.63, 0.66),
-                        (8.6, 0.095),
-                        (9.28, 0.74),
-                        (10.44, 0.27),
-                        (10.939, 0.72),
-                        (11.119, 0.462),
-                        (11.36, 0.02),
-                        (11.59, 0.049),
-                        (11.91, 0.087),
-                        (12.52, 0.27),
+                        (5.75, 0.468),
+                        (6.272, 0.316),
+                        (6.87, 0.467),
+                        (7.53, 0.594),
+                        (8.61, 0.139),
+                        (9.14, 0.257),
+                        (9.7, 0.615),
+                        (10.405, 0.191),
+                        (10.794, 0.38),
+                        (11.031, 0.644),
+                        (11.184, 0.515),
+                        (11.365, 0.165),
+                        (11.469, 0.055),
+                        (11.779, 0.158),
+                        (11.936, 0.142),
+                        (12.515, 0.38),
                     ],
                 )[0]
-                extension = exp(-(((x - 11.305) / 0.151) ** 2))
-                spread = [35, 4, -26, -57][j] * (1 - 0.86 * close) + [2, 0, -3, -6][
+                extension = exp(-(((x - 11.374) / 0.145) ** 2))
+                spread = [19, 3, -11, -27][j] * (1 - 0.79 * close) + [6, 0.5, -3, -8][
                     j
                 ] * extension
-                trail = exp(-(((x - 11.232) / 0.098) ** 2)) * (1 + 0.18 * j)
-                pose(id, 0, -(34 * close + [-13, -9, -2, 6][j]), spread)
-                pose(id + ".PIP", 0, -(57 * close + 7 + j * 2.6 + 7 * trail), 0)
-                pose(id + ".DIP", 0, -(28 * close + 3 + j * 1.85 + 5.5 * trail), 0)
+                trail = exp(-(((x - 11.297) / 0.127) ** 2)) * (1 + 0.12 * j)
+                grip = close * (1 + 0.065 * j)
+                pose(id, 0, -(33 * grip + [-9, -6, -2, 1][j]), spread)
+                pose(id + ".PIP", 0, -(50 * grip + 6 + j * 2.4 + 11 * trail), 0)
+                pose(id + ".DIP", 0, -(23 * grip + 3 + j * 1.3 + 8 * trail), 0)
             else:
                 grip = (
                     3 * rise
@@ -2874,15 +3045,15 @@ def block(t):
                     (8.59, 0.105),
                     (9.32, 0.65),
                     (10.431, 0.296),
-                    (10.945, 0.64),
-                    (11.085, 0.489),
-                    (11.329, 0.061),
-                    (11.645, 0.023),
+                    (10.99, 0.67),
+                    (11.132, 0.541),
+                    (11.385, 0.119),
+                    (11.546, 0.076),
                     (11.976, 0.119),
                     (12.54, 0.291),
                 ],
             )[0]
-            pose("Thumb1.0", 7 - 13 * close, -5 - 19 * close, 24 - 23 * close)
+            pose("Thumb1.0", 7 - 13 * close, -5 - 19 * close, 20 - 20 * close)
             pose("Thumb1.1", 5, -26 * close, 1 - 3 * close)
             pose("Thumb1.2", 0, -19 * close, 9 - 9 * close)
         else:
@@ -2897,9 +3068,9 @@ def block(t):
                     (6.92, -9, 6, -7),
                     (8.7, -23, 14, -8),
                     (9.279, -39, 18, -3),
-                    (9.871, -51, 23, 8),
-                    (10.303, -58, 23, 8),
-                    (10.77, -31, 13, -3),
+                    (9.816, -60, 14, 2),
+                    (10.214, -52, 16, 6),
+                    (10.762, -35, 15, -10),
                     (11.383, -11, 8, -30),
                     (11.8, -10, 9, -31),
                     (12.5, -19, 14, -13),
@@ -2914,9 +3085,9 @@ def block(t):
                     (6.87, -27, -8, 7),
                     (8.78, -8, -6, 5),
                     (9.247, -24, -15, -8),
-                    (9.74, 4, -17, -21),
-                    (10.256, 15, -21, -21),
-                    (10.711, -14, -17, -23),
+                    (9.681, 9, -17, -19),
+                    (10.107, 13, -19, -12),
+                    (10.666, -9, -15, -23),
                     (11.281, -68, -2, -14),
                     (11.84, -70, -2, -16),
                     (12.6, -21, 6, -5),
@@ -2934,10 +3105,12 @@ def block(t):
                     (6.75, 23, 0, 0),
                     (8.68, 44 if s > 0 else 17, 0, 0),
                     (9.33, 53 if s > 0 else 31, 0, 3),
-                    (10.246, 79 if s < 0 else 69, 0, 3),
-                    (10.849, 94 if s < 0 else 44, 0, 2),
-                    (11.392, 14 if s > 0 else 103, 0, 1),
-                    (11.84, 14 if s > 0 else 105, 0, 2),
+                    (9.805, 55 if s < 0 else 72, 0, 3),
+                    (10.286, 78 if s < 0 else 62, 0, 4),
+                    (10.747, 88 if s < 0 else 55, 0, 3),
+                    (11.014, 99 if s < 0 else 39, 1, 2),
+                    (11.508, 12 if s > 0 else 103, 0, 1),
+                    (11.965, 24 if s > 0 else 97, 0, 2),
                     (13.6, 13, 0, 0),
                 ],
             ),
@@ -3016,7 +3189,17 @@ for name, samples_for_joint in angles.items():
         if name.startswith(("Arm", "Elbow", "Wrist"))
         else 2.13
         if name.startswith(
-            ("Voyager", "Spine", "Neck", "Head", "Thigh", "Knee", "Ankle", "Clavicle")
+            (
+                "Voyager",
+                "Spine",
+                "Thorax",
+                "Neck",
+                "Head",
+                "Thigh",
+                "Knee",
+                "Ankle",
+                "Clavicle",
+            )
         )
         else 1.46
         if name.startswith(("Rib", "Solstice", "Finger", "Thumb"))
