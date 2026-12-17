@@ -422,6 +422,7 @@ def ios(a, root, game, refs):
         scene(base / "game", root, game, refs, a.ops)
         for path in (
             list((HOME / "src").glob("*.hpp"))
+            + list((HOME / "src").glob("*.inl"))
             + [HOME / "src" / (n + ".cpp") for n in CORE]
             + [HOME / "mobile/runtime.cpp", HOME / "mobile/runtime.hpp"]
         ):

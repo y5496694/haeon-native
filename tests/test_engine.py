@@ -650,6 +650,7 @@ class Engine(unittest.TestCase):
             "build.py",
             "world.cpp",
             "animation.cpp",
+            "secondary.inl",
             "runtime.cpp",
             "runtime.hpp",
             "virtual.cpp",
