@@ -60,7 +60,7 @@ struct Renderer::Impl {
     vector<Buffers> meshes;
     vector<ComPtr<ID3D11Buffer>> surfaces;
     std::map<string, ComPtr<ID3D11ShaderResourceView>> maps;
-    Target hdr, depth, shadow, glow, output, overlay;
+    Target wet, wetDepth, hdr, depth, shadow, glow, output, overlay;
     ComPtr<ID3D11Texture2D> staging;
     vector<Instance> packed;
     vector<UINT> offsets;
@@ -350,7 +350,8 @@ struct Renderer::Impl {
         D3D11_VIEWPORT vp{float(x), 0, float(w), float(h), 0, 1};
         ctx->RSSetViewports(1, &vp);
     }
-    void batches(const Scene& scene, bool cast, bool prepass = false, bool outline = false) {
+    void batches(const Scene& scene, bool cast, bool prepass = false, bool outline = false,
+                 bool mirrored = false) {
         if (!cast) {
             ctx->VSSetConstantBuffers(2, 1, pass[outline ? 2 : 0].GetAddressOf());
             ctx->PSSetConstantBuffers(2, 1, pass[outline ? 2 : 0].GetAddressOf());
@@ -363,6 +364,7 @@ struct Renderer::Impl {
             if (cast && !d.shadow) continue;
             auto& mesh = meshes.at(d.mesh);
             auto& mat = scene.materials.at(d.material);
+            if (mirrored && (mat.style == 13 || mat.style == 16)) continue;
             if (outline && mat.style != 5) continue;
             if (prepass && (mat.style == 10 || mat.style == 11 || !mat.albedo.empty() || mat.opacity < 1))
                 continue;
@@ -435,6 +437,16 @@ struct Renderer::Impl {
         }
         if (!fullPath) upload(w, scene);
         auto f = globals(w, scene);
+        bool night = w.settings().yes("afterglow") && !rt;
+        if (night) {
+            f.raySettings.w = -1;
+            f.raySettings.y = -1.f - sat(fabsf(w.state.num("velocity")) / 42);
+            f.display.z = std::min(14.f, f.display.z);
+            const auto& car = w.entities.at("car0");
+            f.lights[14].positionRange = {car.pos, 0};
+            f.lights[14].axis = {car.rot * front, 0};
+            f.lights[15].positionRange = {w.player.feet, w.state.yes("motorOn") ? 0.f : 1.f};
+        }
         if (w.data.has("circuit") && !rt)
             f.raySettings.y = -1.f - (w.won ? 0.f : sat(w.state.num("speed") / 230));
         if (rt)
@@ -469,6 +481,33 @@ struct Renderer::Impl {
                     ctx->VSSetConstantBuffers(2, 1, pass[i].GetAddressOf());
                     batches(scene, true);
                 }
+            }
+            if (night) {
+                // Reflect the camera and its entire basis about the road plane.
+                int mw = rw / 2, mh = rh / 2;
+                if (!wet.color) {
+                    wet = makeTarget(mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                    wetDepth = makeTarget(mw, mh, DXGI_FORMAT_R32_TYPELESS);
+                }
+                Frame mirrored = f;
+                mirrored.eyeTime.y *= -1;
+                mirrored.upTan.y *= -1;
+                mirrored.rightTan.y *= -1;
+                mirrored.forwardFar.y *= -1;
+                mirrored.raySettings.w = -2;
+                ctx->PSSetShaderResources(11, 1, none);
+                ctx->UpdateSubresource(frame.Get(), 0, nullptr, &mirrored, 0, 0);
+                viewport(mw, mh);
+                ctx->OMSetRenderTargets(1, wet.color.GetAddressOf(), nullptr);
+                ctx->PSSetShaderResources(8, 1, maps[w.settings().str("environment")].GetAddressOf());
+                screen(skyPS.Get());
+                ctx->ClearDepthStencilView(wetDepth.depth.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+                ctx->OMSetRenderTargets(1, wet.color.GetAddressOf(), wetDepth.depth.Get());
+                ctx->PSSetShaderResources(0, 1, shadow.srv.GetAddressOf());
+                batches(scene, false, false, false, true);
+                ctx->OMSetRenderTargets(0, nullptr, nullptr);
+                ctx->PSSetShaderResources(11, 1, wet.srv.GetAddressOf());
+                ctx->UpdateSubresource(frame.Get(), 0, nullptr, &f, 0, 0);
             }
             viewport(rw, rh);
             ctx->OMSetRenderTargets(1, hdr.color.GetAddressOf(), nullptr);

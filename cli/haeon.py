@@ -231,7 +231,15 @@ def check_save(s, game):
         state="state",
         won="bool",
     ).items():
-        check(s[k], t, "save." + k)
+        if k == "state" and game.get("world", {}).get("afterglow") and isinstance(s[k], dict):
+            # Only the four runtime transforms have vector-valued state.
+            scalar = s[k].copy()
+            for name in ("goal", "car", "entryPoint", "patrol"):
+                if name in scalar:
+                    check(scalar.pop(name), "v3", "save.state." + name)
+            check(scalar, t, "save.state")
+        else:
+            check(s[k], t, "save." + k)
     for k in ["inside", "hidden", "fired", "bodies"]:
         require(isinstance(s.get(k), dict), "Invalid save." + k)
     for b in s["bodies"].values():

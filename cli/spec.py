@@ -73,7 +73,7 @@ OPS = {
     "benchmark": "frames?:ticks",
     "quit": "",
 }
-WORLD = """toon:toon geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
+WORLD = """afterglow:bool toon:toon geometryIO:ioworkers rayTextureMB:texmem rayDenoise:filterpasses rayBackend:raymode rayBounces:raydepth rayAccumulate:samples playerSpawns:spawns spawnSpacing:pos geometryPages:pagecount pixelError:pos raytrace:bool rayRange:pos rayBudget:raybudget rayShadows:bool rayRoughness:unit tile:pos rings:rings environment:id ibl:nonneg spawn:v3 look:v2 gravity:pos radius:pos height:pos substeps:substeps iterations:iterations speed:pos sprint:pos jump:pos eye:pos far:pos fov:fov kill_y:num
 sun:v3 clouds:unit zenith:color horizon:color sunlight:color ambient:color fill:nonneg energy:nonneg
 shadows:bool fog:nonneg mist:color exposure:pos volume:nonneg scatter:unit contrast:pos saturation:nonneg bloom:nonneg"""
 ENTITY = """blendSpace:blendSpace motionSet:motionSet animator:graph paged:bool origin:v3 prefab:id kind:kind at:v3 rot:v3 scale:size size:size sides:sides tip:nonneg mat:id shadow:bool
@@ -706,6 +706,24 @@ def compile_project(root, raw):
                 ),
                 "Keep gameplay targets resident",
             )
+    if world.get("afterglow"):
+        required = {"hero", "caseBox", "caseLine", "caseLight"}
+        required.update(f"ped{i}" for i in range(22))
+        for i in range(25):
+            required.add(f"car{i}")
+            required.update(f"car{i}w{k}" for k in range(4))
+        for side in (-1, 1):
+            required.update((f"beacon{side}", f"flash{side}"))
+            for i in (0, 24):
+                required.update((f"car{i}head{side}", f"car{i}tail{side}"))
+        require(required <= set(game["entities"]), "Afterglow needs the complete street and vehicle kit")
+        hero = refs.get(names["hero"].get("asset"), {})
+        require(
+            {"Idle", "Walk", "Run", "Jump", "Reach", "Sneak"} <= set(hero.get("animations", [])),
+            "Afterglow needs all six actor clips",
+        )
+        for cue in ("motor", "air", "skid", "siren", "rain", "radio", "chime", "end", "step", "clutch", "thud"):
+            asset(cue, "audio")
     game.pop("prefabs")
     game["revision"] = digest([raw, refs])
     return game, refs

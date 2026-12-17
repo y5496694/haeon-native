@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "afterglow.hpp"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <mmsystem.h>
@@ -182,6 +183,7 @@ const void* Hud::race(const World& w) {
         return std::to_string(ms / 60000) + ":" + std::to_string(100 + ms / 1000 % 60).substr(1) + "." +
                std::to_string(1000 + ms % 1000).substr(1);
     };
+#include "shift_hud.inl"
     int laps = w.data.at("circuit").integer("laps");
     if (ready || summary) {
         for (int j = 0; j < 3; j++)
@@ -323,12 +325,12 @@ const void* Hud::draw(const World& w) {
         auto& e = w.entities.at(target.text());
         if (e.loaded && e.visible) id += e.id;
     }
-    if (w.data.has("circuit") && !w.won) id += std::to_string(w.frame);
+    if ((w.settings().yes("afterglow") || w.data.has("circuit")) && !w.won) id += std::to_string(w.frame);
     if (id == cache) return nullptr;
     cache = id;
     std::memset(bits, 0, size_t(width) * height * 4);
     if (!w.hud) return bits;
-    if (w.data.has("circuit")) return race(w);
+    if (w.settings().yes("afterglow") || w.data.has("circuit")) return race(w);
     auto u = [&](float a) { return int(a * scale + .5f); };
     int mid = width / 2;
     if (w.won) {
@@ -475,6 +477,21 @@ struct Sound::Mixer {
                 auto& clip = clips.at(e.asset);
                 float gain = powf(10.f, e.db * .05f), pan = 0;
                 float rate = 1;
+                if (w.settings().yes("afterglow") && e.loop) {
+                    bool driving = w.state.yes("motorOn");
+                    if (e.asset == "motor") {
+                        rate = std::clamp(w.state.num("rpm", 950) / 3000, .31f, 2.8f);
+                        gain *= driving ? .49f + .51f * w.state.num("load") : 0;
+                    }
+                    if (e.asset == "air") gain *= sat(w.state.num("speed") / 140);
+                    if (e.asset == "radio") gain *= driving && !w.state.yes("radioOff") ? 1 : 0;
+                    if (e.asset == "skid") gain *= driving ? w.state.num("scrub") : 0;
+                    if (e.asset == "siren")
+                        gain *= w.state.yes("alert")
+                                    ? sat(1 - (vec(w.state.at("patrol")) - w.player.feet).len() / 81)
+                                    : 0;
+                    if (w.paused) gain *= .2f;
+                }
                 if (w.data.has("circuit") && e.loop) {
                     if (e.asset == "motor") {
                         rate = std::clamp(w.state.num("rpm", 950) / 3000, .31f, 2.9f);
@@ -549,6 +566,13 @@ Window::Window(int w, int h, const string& title, bool grab) {
     require(handle != nullptr, "Create window failed");
     RAWINPUTDEVICE raw{1, 2, 0, handle};
     RegisterRawInputDevices(&raw, 1, sizeof(raw));
+    if (title.find("AFTERGLOW") != string::npos) {
+        RECT desktop{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &desktop, 0);
+        SetWindowPos(handle, nullptr, (desktop.right + desktop.left - rect.right + rect.left) / 2,
+                     (desktop.bottom + desktop.top - rect.bottom + rect.top) / 2, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER);
+    }
     ShowWindow(handle, SW_SHOW);
     UpdateWindow(handle);
     if (grab) lock(true);
@@ -641,7 +665,7 @@ Input Window::readInput(World& w) {
     Input keys{float(held['D'] - held['A']), float(held['W'] - held['S']), held[VK_SHIFT], pressed(VK_SPACE),
                pressed('E')};
     if (pressed(VK_LBUTTON) && w.data.has("gallery")) keys.use = true;
-    if (w.data.has("circuit")) {
+    if (w.data.has("circuit") || (w.settings().yes("afterglow") && w.state.yes("motorOn"))) {
         keys.side = std::clamp(keys.side + float(held[VK_RIGHT] - held[VK_LEFT]), -1.f, 1.f);
         keys.forward = std::clamp(keys.forward + float(held[VK_UP] - held[VK_DOWN]), -1.f, 1.f);
         keys.jump = held[VK_SPACE];

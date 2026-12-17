@@ -36,6 +36,7 @@ Texture2D<float4> bloom : register(t5);
 Texture2D<float> depthMap : register(t6);
 Texture2D<float4> overlay : register(t7);
 Texture2D<float4> environmentMap : register(t8);
+Texture2D<float4> pavementReflection : register(t11);
 SamplerState wrapTex : register(s0);
 SamplerState clampTex : register(s1);
 SamplerComparisonState depthCompare : register(s2);
@@ -139,7 +140,14 @@ float3 sky(float3 d, bool clouds) {
     c+=sun*(.0022/(gap+.0016)+9*(1-smoothstep(.00105,.00121,gap)));
     return c;
 }
-float4 SkyPS(Quad q):SV_Target { return float4(sky(viewRay(q.uv),true),1); }
+float4 SkyPS(Quad q):SV_Target { float3 d=viewRay(q.uv);
+    if(raySettings.w < 0) {
+        float h=saturate(d.y);
+        float cloud=fbm(d.xz*2.1/(h+.09)+eyeTime.w*.001);
+        float3 dusk=lerp(float3(.25,.32,.41),float3(.023,.047,.116),sqrt(saturate(h*1.59)));
+        return float4(dusk*(.49+.83*cloud)+float3(.23,.084,.026)*pow(max(0,-d.z),5)*exp(-h*7),1);
+    }
+    return float4(sky(d,true),1); }
 
 float shadowPCF(float3 position,float3 normal){
     if(shadowX.w==0)return 1;
@@ -213,6 +221,7 @@ float4 MainPS(RasterData i):SV_Target{
     }
     float3 base=baseRough.rgb;
     float rough=baseRough.w,metal=params.x,ao=1;
+    if(params.z==13) uv=pos.xz*.218;
     float4 tex=albedo.Sample(wrapTex,uv);
     if(flags.x>0)base*=pow(max(tex.rgb,0),2.2);
     clip(flags.w*lerp(1,tex.a,flags.x)-hash(floor(i.screen.xy))*.9999);
@@ -229,6 +238,69 @@ float4 MainPS(RasterData i):SV_Target{
         float s=sign(du.x*dv.y-du.y*dv.x);
         float3 nt=normals.Sample(wrapTex,uv).xyz*2-1;
         if(dot(t,t)>.0000000001 && dot(b,b)>.0000000001)n=normalize(n*nt.z+s*(normalize(t)*nt.x+normalize(b)*nt.y));
+    }
+    float damp=0;
+    if(params.z==13){
+        float2 p=pos.xz;
+        float2 grid=abs(frac(p/84+.5)-.5)*84;
+        float x=min(grid.x,grid.y), y=max(grid.x,grid.y);
+        float2 lane=grid.x<grid.y?p.xy:p.yx;
+        float worn=saturate(tex.r*2.86+.21*noise(p*27));
+        float crosswalk=step(8.65,y)*step(y,11.9)*step(x,7.64)*step(.41,frac(x*.97));
+        float dash=step(abs(x-4),.086)*step(frac(lane.y/7.),.52)*step(14.,y);
+        float stopbar=step(abs(y-13),.17)*step(x,7.6);
+        float yellow=(step(abs(x-.137),.055)+step(abs(x-7.71),.07))*step(12.9,y);
+        float paint=saturate(dash+stopbar+crosswalk+yellow)*worn;
+        base=lerp(base,lerp(float3(.46,.52,.54),float3(.88,.42,.045),yellow),paint);
+        float2 manhole=float2(x-2.91,y-18.5);
+        float lid=length(manhole);
+        base=lerp(base,float3(.022,.026,.031)*(.6+.38*sin(lid*176)),1-smoothstep(.32,.335,lid));
+        float tire=abs(frac((x+.01)*.25)-.5);
+        damp=smoothstep(.27,.71,noise(p*.59)*.35+noise(p*.19)*.45+noise(p*4)*.15+.14*step(.085,abs(tire-.21)));
+        base*=.93-.49*damp;
+        n=normalize(lerp(float3(0,1,0),n,.31-.24*damp));
+        rough=.52-.29*damp;metal=0;
+    }
+    if(params.z==16){
+        float2 a=abs(frac(pos.xz*float2(1.66,2.49))-.5);
+        base*=.71+noise(pos.xz*36)*.31;
+        base*=1-.7*smoothstep(.466,.495,max(a.x,a.y));
+        rough=.345;
+    }
+    if(params.z==17){
+        float2 wall=float2(pos.x+pos.z,pos.y);
+        base*=(.55+.55*noise(wall*5)+.18*noise(wall*91))*(.68+.41*noise(wall*float2(4,.35)));
+    }
+    if(params.z==14 || params.z==15){
+        // Recessed rooms and shop interiors behind the glazing.
+        float2 p=float2(abs(n.x)>.5?pos.z:pos.x,pos.y-4);
+        bool shop=params.z==15;
+        float2 t=shop?float2(p.x/1.40,(pos.y-.1)/2.91):p/float2(2.1,3.4);
+        float2 cell=floor(t), a=frac(t);
+        float seed=hash(cell+floor(pos.xz*.013)*31);
+        float2 inward=float2(abs(n.x)>.5?v.z:v.x,v.y)/max(.3,dot(n,v));
+        float2 rear=a-inward*.36;
+        float2 e=abs(a-.5);
+        float shade=step(.16,a.y)*step(a.y,.86)*step(.029,a.x)*step(a.x,.971);
+        float open=step(.43,seed);
+        float blind=lerp(1,.32+.27*step(.47,frac(a.y*23)),step(.81,seed)*step(.6,a.y));
+        float3 room=lerp(float3(.64,.82,1),float3(1,.615,.309),hash(cell+6));
+        float ceiling=step(.88,rear.y)*step(rear.y,.94)*step(abs(rear.x-.5),.396);
+        float furn=step(.3+hash(floor(rear*float2(9,1)))*.19,rear.y);
+        float interior=lerp(.024,.165,furn)+ceiling*1.22;
+        interior*=.28+.72*step(abs(rear.x-.5),.47);
+        float3 reflected=probe(reflect(-v,n),2)*(.34+.52*pow(1-saturate(dot(v,n)),3));
+        if(shop){
+            float2 shelving=rear*float2(12,6);
+            float goods=hash(floor(shelving)+seed);
+            float bottles=step(.14,frac(shelving.x))*step(frac(shelving.y),.68);
+            float3 rack=lerp(float3(.16,.1,.07),room*goods,bottles)*(.7+.3*sin(shelving.y*6.28));
+            float3 c=lerp(rack,room*(.38+ceiling*1.9),step(.69,rear.y));
+            return float4(fog(c*(.13+.82*open)+reflected*.72,v,dist),1);
+        }
+        float3 c=lerp(float3(.017,.024,.041),reflected+room*interior*open*blind,shade);
+        c*=1-.68*step(.486,e.x);
+        return float4(fog(c,v,dist),1);
     }
     if(params.z==12){
         float2 leather=(pos.xy+.71*pos.z)*815;
@@ -361,6 +433,23 @@ float4 MainPS(RasterData i):SV_Target{
         cel+=rimTint.rgb*rimTint.a*smoothstep(.52,.92,1-saturate(dot(n,v)))*saturate(.55+nl);
         color=lerp(color,cel,toon.w);
     }
+    if(params.z==13 && raySettings.w == -1){
+        float2 screenUV=float2(dot(-v,rightTan.xyz)/rightTan.w,-dot(-v,upTan.xyz)/upTan.w)/max(.001,dot(-v,forwardFar.xyz))*.5+.5;
+        float2 p=pos.xz;
+        float2 offset=float2(noise(p*16.4)-.5,noise(p*31)-.5);
+        float roughSpread=.034-.028*damp;
+        float2 q=screenUV+(offset+float2(.2,.47)*(tex.r-.5))*roughSpread;
+        float3 mirror=0;
+        [unroll]for(int b=-3;b<=3;b++)mirror+=pavementReflection.SampleLevel(clampTex,q+float2(b*.0006,b*roughSpread*.218),0).rgb;
+        float f=.09+.39*damp+.25*pow(1-saturate(dot(v,n)),4);
+        color=color*.77+mirror*(f/7);
+        float3 car=pos-lights[14].positionRange.xyz;
+        float2 a=lights[14].axis.xz;
+        float2 rel=float2(dot(car.xz,a),dot(car.xz,float2(-a.y,a.x)));
+        float contact=1-smoothstep(.78,1.27,length(rel/float2(2.45,1.18)));
+        float boots=1-smoothstep(.12,.83,length(pos.xz-lights[15].positionRange.xz));
+        color*=1-.88*max(contact,boots*lights[15].positionRange.w);
+    }
     if(params.z==4)color=base;
     color+=params.y*base;
     return float4(fog(color,v,dist),1);
@@ -429,6 +518,10 @@ float4 ResolvePS(Quad i):SV_Target {
     c=pow(c,1/2.2);
     c=(c-.5)*grade.y+.5;
     c=lerp(luminance(c),c,grade.z);
+    if(raySettings.w<0){
+        c+=.024*(hash(floor(i.p.xy)+frac(eyeTime.w))-.5);
+        c+=float3(.006,.012,.026)*(1-saturate(luminance(c)*3));
+    }
     float4 hud=overlay.SampleLevel(clampTex,uv,0);
     return float4(saturate(c)*(1-hud.a)+hud.rgb,1);
 }

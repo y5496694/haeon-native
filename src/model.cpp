@@ -124,6 +124,13 @@ Model Scene::loadModel(const fs::path& file, const string& name) {
         if (label == "GhostEdge") mat.emission = 3.2f;
         if (label == "Nappa") mat.style = 12;
         if (label.starts_with("Coat")) mat.style = 6;
+        if (building && building->settings().yes("afterglow")) {
+            if (label == "Road") mat.style = 13;
+            if (label == "Room") mat.style = 14;
+            if (label == "Shop") mat.style = 15;
+            if (label == "Tile") mat.style = 16;
+            if (label == "Concrete" || label == "Grit") mat.style = 17;
+        }
         if (label == "Asphalt") mat.style = 7;
         if (label == "Cliff" || label == "Ground" || label == "Hills" || label == "Grass" || label == "Ridge" ||
             label == "Stone")

@@ -283,6 +283,16 @@ int run(int argc, wchar_t** argv) {
         } else {
             fs::path folder = executableFolder() / "game";
             request = J{{"folder", utf8(folder)}, {"play", true}};
+            // Choose an integer 16:9 client area that fits the work area.
+            if (fs::exists(folder / "game.json") &&
+                readJson(folder / "game.json").at("world").yes("afterglow")) {
+                RECT desktop{};
+                SystemParametersInfoW(SPI_GETWORKAREA, 0, &desktop, 0);
+                int scale = std::clamp(std::min(int(desktop.right - desktop.left - 48) / 16,
+                                                int(desktop.bottom - desktop.top - 80) / 9),
+                                       40, 96);
+                request["resolution"] = A{scale * 16, scale * 9};
+            }
             for (int i = 1; i < argc; i++) {
                 std::wstring arg = argv[i];
                 if (arg == L"--headless")

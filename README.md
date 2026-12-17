@@ -16,6 +16,7 @@ A 2D and 3D engine with a JSON command line for authoring, replay, rendering and
 
 | 제작 대상 | 빠른 시작 |
 |---|---|
+| [잔광 · 도심과 부두의 추격전](examples/Afterglow/README.md) | `.\haeon.cmd run examples/Afterglow --quality high` · E 승차 · M 지도 |
 | 나래 호라이즌 | `.\haeon.cmd run examples/Marea --quality high` · W 출발 · G 시범 주행 |
 | PULSE 광학 훈련장 | `.\haeon.cmd run examples/Pulse` |
 | 블렌더 원본과 프로젝트 복제 | `.\haeon.cmd init .\Field --template pulse` |

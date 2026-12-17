@@ -4,6 +4,7 @@
 #include "gallery.hpp"
 #include "circuit.hpp"
 #include "plane.hpp"
+#include "afterglow.hpp"
 
 namespace hn {
 static constexpr float dt = 1.f / 60;
@@ -85,6 +86,7 @@ World::World(J project, fs::path dir, const J& save) : data(std::move(project)),
         sequenceStep(false);
     if (data.has("circuit")) startRace();
     galleryStep({}, false);
+    if (settings().yes("afterglow")) afterglow::update(*this, {}, false);
 }
 fs::path World::asset(const string& key) const {
     auto name = data.at("assets").str(key);
@@ -179,6 +181,7 @@ void World::look(const J& a) {
     }
 }
 Camera World::camera() const {
+    if (settings().yes("afterglow")) return afterglow::camera(*this);
     Camera cam;
     cam.eye = player.feet + up * settings().num("eye", 1.61f);
     cam.fov = settings().num("fov", 68);
@@ -520,6 +523,10 @@ void World::tick(Input input) {
     pump();
     if (!ready(player.feet)) return;
     ++frame;
+    if (settings().yes("afterglow")) {
+        afterglow::update(*this, input, true);
+        return;
+    }
     if (shot.has("sequence") && sequence().yes("lock", true)) {
         if (input.use) stopSequence();
         input = {};

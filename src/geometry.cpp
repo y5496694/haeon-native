@@ -182,6 +182,7 @@ Scene::Scene(const World& w) {
         surfaces[id] = int(materials.size());
         materials.push_back(m);
     }
+    building = &w;
     auto glbStart = materials.size();
     for (auto& [key, rel] : w.data.at("assets").fields())
         if (path(rel.text()).extension() == ".glb") models[key] = loadModel(w.asset(key), key);
@@ -191,7 +192,6 @@ Scene::Scene(const World& w) {
         for (size_t i = glbStart; i < materials.size(); i++)
             materials[i].style = 5;
     }
-    building = &w;
     std::set<string> streamed;
     for (auto& [key, p] : w.pages)
         for (auto& [id, d] : p.values.fields())
@@ -365,6 +365,10 @@ void Scene::collect(const World& w, float aspect, bool full, int height) {
                                   d.num("range", 10),
                                   d.str("kind") == "spot" ? cosf(d.num("angle", 45) * rad) : -2});
             } else if (!part.model.empty()) {
+                // Only use the compact actor bound for this example's skinned people.
+                if (w.settings().yes("afterglow") && !e.clip.empty() && part.farRange > 0 &&
+                    (tx.p - view.eye).sq() > (part.farRange + 3) * (part.farRange + 3))
+                    continue;
                 const auto& model = models.at(part.model);
                 vector<NodePose> resolved;
                 auto pose = model.pose(e.clip, (w.frame - e.clipStart) / 60.f, e.anim, w.frame, &resolved);

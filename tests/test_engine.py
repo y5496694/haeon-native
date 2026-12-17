@@ -82,6 +82,20 @@ class Engine(unittest.TestCase):
     def media(self, *ops, fail=False, extra=()):
         return self.cli("simulate", *extra, "--ops", "-", doc=ops, fail=fail)
 
+    def test_afterglow_contract(self):
+        self.root = HOME / "examples" / "Afterglow"
+        route = json.loads((self.root / "route.json").read_text(encoding="utf8"))
+        save = self.base / "midway.json"
+        halfway = len(route) // 2
+        first = self.media(*route[:halfway], extra=("--save", save))
+        self.assertTrue(first["snapshot"]["state"]["motorOn"])
+        restored = self.media(*route[halfway:], extra=("--load", save))["snapshot"]
+        clean = self.media(*route)["snapshot"]
+        self.assertEqual(clean["state"]["stage"], 5)
+        self.assertEqual(restored["state"], clean["state"])
+        self.assertGreater(clean["state"]["payout"], 0)
+        self.assertFalse(clean["state"]["motorOn"])
+
     def test_sprite_quests(self):
         for template in ("glade", "harbor"):
             self.template(template)
