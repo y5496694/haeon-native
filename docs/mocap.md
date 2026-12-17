@@ -1,6 +1,6 @@
 # 해온 기본 모션캡처 라이브러리
 
-저장소 루트의 `haeon.cmd mocap` 또는 `python cli/haeon.py mocap`으로 실행합니다. 설치된 여섯 동작은 Python 표준 라이브러리만으로 검색, 샘플링, 검증과 내보내기가 가능합니다. 새 프로젝트도 같은 엔진에서 이 동작들을 바로 쓸 수 있습니다. 게임 빌드에는 프로젝트에서 선택한 모델과 애니메이션을 넣습니다.
+저장소 루트의 `haeon.cmd mocap` 또는 `python cli/haeon.py mocap`으로 실행합니다. 설치된 일곱 동작은 Python 표준 라이브러리만으로 검색, 샘플링, 검증과 내보내기가 가능합니다. 새 프로젝트도 같은 엔진에서 이 동작들을 바로 쓸 수 있습니다. 게임 빌드에는 프로젝트에서 선택한 모델과 애니메이션을 넣습니다.
 
 | ID | 동작 | 원본 프레임 수 | 주파수 |
 | --- | --- | ---: | ---: |
@@ -10,11 +10,13 @@
 | 16_01 | 점프 | 322 | 120 Hz |
 | 05_02 | 팔 표현과 피루엣 | 1,123 | 120 Hz |
 | 15_06 | 앞으로 기울이며 팔 뻗기 | 3,604 | 120 Hz |
+| 105_18 | 주변을 살피며 조심스럽게 걷기 | 3,363 | 120 Hz |
 
 ## 찾기와 검증
 
 ```powershell
 .\haeon.cmd mocap list
+.\haeon.cmd mocap search "조심걷기 두리번"
 .\haeon.cmd mocap search "팔 뻗기" --limit 10
 .\haeon.cmd mocap search walk --offset 10 --limit 10
 .\haeon.cmd mocap info 05_02

@@ -36,10 +36,12 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["id"], "16_01")
 
     def test_offline(self):
-        self.assertEqual(self.cmd("list")["total"], 6)
+        self.assertEqual(self.cmd("list")["total"], 7)
+        self.assertEqual(self.cmd("search", "조심걷기 두리번")["items"][0]["id"], "105_18")
+        self.assertEqual(self.cmd("info", "105_18")["frames"], 3363)
         self.assertEqual(self.cmd("search", "피루엣")["items"][0]["id"], "05_02")
         self.assertEqual(self.cmd("search", "팔 뻗기")["items"][0]["id"], "15_06")
-        self.assertEqual(self.cmd("verify")["verified"], 6)
+        self.assertEqual(self.cmd("verify")["verified"], 7)
         self.assertEqual(self.cmd("sample", "07_01", "--start", 0.5)["frame"], 61)
         self.assertFalse(self.cmd("fetch", "09_01")["added"])
         self.assertFalse(self.cmd("info", "07_02")["installed"])

@@ -14,8 +14,10 @@ from spec import require
 ROOT = Path(__file__).resolve().parents[1]
 DIR = ROOT / "motion"
 SOURCE = "https://mocap.cs.cmu.edu/subjects"
-STARTER = ("140_06", "07_01", "09_01", "16_01", "05_02", "15_06")
+STARTER = ("140_06", "07_01", "09_01", "16_01", "05_02", "15_06", "105_18")
 TAGS = {
+    "조심걷기": "carefulwalk",
+    "두리번": "lookingaround",
     "대기": "idle",
     "걷기": "walk",
     "걷다": "walk",

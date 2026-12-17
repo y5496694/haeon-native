@@ -9,7 +9,7 @@ description: Haeon Native 자체 C++ 엔진에서 CLI로 Blender 모델, 컷신,
 
 ## 모션캡처
 
-- [기본 라이브러리](../../../docs/mocap.md)는 엔진에 포함된다. 동작 제작 전 `mocap list`와 `mocap search "팔 뻗기"`로 검색한다. 기본 설치는 6개다. 목록의 2,435개 전부가 설치된 것으로 설명하지 않는다.
+- [기본 라이브러리](../../../docs/mocap.md)는 엔진에 포함된다. 동작 제작 전 `mocap list`와 `mocap search "팔 뻗기"`로 검색한다. 기본 설치는 7개다. 주변을 살피며 걷는 105_18은 `mocap search "조심걷기"`로 찾는다. 목록의 2,435개 전부가 설치된 것으로 설명하지 않는다.
 - `mocap info 05_02`로 길이와 원본을 확인하고 `mocap sample 05_02 --start 5.6`으로 자세를 읽는다. 미설치 항목은 선택한 동작 하나만 `mocap fetch ID` 또는 `mocap import ID --source DIR`로 추가한다. 저장된 파일은 `mocap verify`로 검사한다.
 - `mocap export 07_01 --fps 60 --in-place --out walk.bvh`로 Blender용 모션을 만든다. 해온 T 자세는 `mocap apply 07_01 --model actor.glb --name Walk --out assets/actor-walk.glb`로 클립을 추가한다. 손가락과 표정은 별도로 연출한다.
 
