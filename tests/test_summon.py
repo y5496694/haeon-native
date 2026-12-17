@@ -89,6 +89,46 @@ class HaryeonTests(unittest.TestCase):
             with self.assertRaises(summon.Invalid):
                 camera(**invalid)
 
+    def test_motion_curves_and_cuts(self):
+        import tempfile
+
+        motion = summon.module("motion")
+        for shot in motion.SHOTS:
+            for point in shot:
+                self.assertEqual(
+                    [round(n, 6) for n in motion.key(point[0], shot)], list(point[1:])
+                )
+        points = [(0, 0.2), (0.1, 0.7), (0.73, 1.1), (1.4, -0.31), (5.6, -0.31)]
+
+        def v(t):
+            return motion.key(t, points)[0]
+
+        h = 0.00001
+        for t, value in points[1:-1]:
+            self.assertAlmostEqual(v(t), value, places=8)
+            left = (3 * v(t) - 4 * v(t - h) + v(t - 2 * h)) / (2 * h)
+            right = (-3 * v(t) + 4 * v(t + h) - v(t + 2 * h)) / (2 * h)
+            self.assertAlmostEqual(left, right, places=5)
+
+            def accel(s):
+                return (
+                    2 * v(t) - 5 * v(t + s) + 4 * v(t + 2 * s) - v(t + 3 * s)
+                ) / s**2
+
+            self.assertLess(abs(accel(h) - accel(-h)), 0.002)
+        self.assertAlmostEqual(v(2), -0.31)
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "project.json"
+            config.write_text(json.dumps(self.project), encoding="utf8")
+            motion.write_camera(config)
+            self.assertEqual(
+                json.loads(config.read_text(encoding="utf8")), self.project
+            )
+        keys = self.project["sequences"]["invitation"]["keys"]
+        self.assertEqual(
+            [k["time"] for k in keys if k["curve"] == "cut"], [149, 302, 417, 551, 738]
+        )
+
     def test_cue_times(self):
         seq = self.project["sequences"]["invitation"]
         self.assertEqual(seq["length"], 1050)
@@ -134,7 +174,15 @@ class HaryeonTests(unittest.TestCase):
         self.assertEqual(before["elapsed"], after["elapsed"])
         self.assertEqual(gust["chains"], 66)
         self.assertEqual(gust["links"], 356)
-        self.assertGreater(gust["contactCorrections"], 0)
+        # Contact is reported per tick. A lock can have separated again by tick 12.
+        _, *burst = simulate(
+            [ops[0], pose, dict(ops[2], advance=1)]
+            + [{"op": "wind", "id": "Haryeon", "advance": 1}] * 11
+            + [pose]
+        )
+        self.assertEqual(burst[-1]["joints"], after["joints"])
+        self.assertGreater(sum(frame["contactCorrections"] for frame in burst[:-1]), 0)
+        self.assertTrue(all(frame["maxStretch"] < 1e-5 for frame in burst[:-1]))
         self.assertEqual(disabled["contactCorrections"], 0)
         self.assertLess(gust["maxStretch"], 1e-5)
         self.assertLess(settled["maxStretch"], 1e-5)
@@ -237,8 +285,11 @@ class HaryeonTests(unittest.TestCase):
                     for a, b in zip(values, values[1:])
                 ]
                 # Full extension must ease in, including the salute at 11.32s.
-                limit = 8 if n.startswith(("Elbow", "Wrist")) else 16
-                self.assertLess(max(turns), math.radians(limit), n)
+                arm = n.startswith(("Elbow", "Wrist"))
+                self.assertLess(max(turns), math.radians(5 if arm else 16), n)
+                if arm:
+                    change = max(abs(b - a) for a, b in zip(turns, turns[1:]))
+                    self.assertLess(change, math.radians(1.0), n)
         thumb = channel("Thumb1.1")
         self.assertGreater(max(math.dist(thumb[0], v) for v in thumb), 0.005)
         self.assertNotEqual(channel("Finger1.2.DIP"), channel("Finger1.0.DIP"))
